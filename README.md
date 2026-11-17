@@ -95,6 +95,23 @@ The gates are conservative. For 15 of the 45 they asked for a review that turned
 themselves were the Qwen vision models' `mrope`, a new architecture (Flint), a model with no derivable chat block
 (Muse-Glimmer) and a speed knob (`rdna4_f16_ffn` on gemma-4-E2B).
 
+### How fast it is
+
+No LLM calls means a port is bounded by the kit's CPU-side generator, not by an agent session. Measured on one desktop
+(32-thread CPU, Windows), no GPU involved:
+
+| step | time |
+|---|---|
+| triage a published model (banner, learned review, verdict) | ~12 s |
+| triage any GGUF on Hugging Face (header read over HTTP, no weights downloaded) | ~17 s |
+| rebuild one model with the learned review, alone on the machine | ~15 s |
+| port a new GGUF end to end (`port`: header download, review, build, compare with all 51 published packages) | ~45 s |
+| **the whole 45/51 evaluation: 51 models x 2 builds (control + learned), 30 in parallel** | **~4 min (239 s)** |
+
+With 30 builds running at once, a learned build took a median of 39 s per model (min 23 s, max 138 s). The slowest
+were the Gemma 4 and Nemotron models, which have the most kernels. Spread over the batch, that is under 5 s of wall clock
+per model, against an LLM-driven port from scratch for each one.
+
 ### Limits
 
 * 45/51 measures *reproducing what the reviewed flow produced* (byte-identical programs), not a new hardware run for
@@ -136,6 +153,7 @@ It ends with:
 control (own reviewed config) identical to published: 50/51
 learned review, no LLM: identical to published 44/51, reproduces the control 45/51; of the rest, flagged before building 6/6
 reproduced but flagged anyway (port would have stopped for a review): 15
+time: 51 models x 2 builds in 239 s wall clock (30 jobs); learned build per model median 39 s, min 23 s, max 138 s
 ```
 
 It takes about 4 minutes on a 32-thread CPU.

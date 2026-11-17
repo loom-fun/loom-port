@@ -292,11 +292,12 @@ def evaluate(a):
     slugs = [s for s in a.slugs.split(",") if s] or sorted(models)
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
-    results = {}
+    results, t0 = {}, time.time()
     with cf.ProcessPoolExecutor(a.jobs) as ex:
         futs = [ex.submit(rebuild, s, models[s], mode, out) for s in slugs for mode in ("own", "learned")]
         for f in cf.as_completed(futs):
             s, mode, r, dt = f.result()
+            r["seconds"] = round(dt, 1)
             results.setdefault(s, {})[mode] = r
             state = r.get("error", "")[:120] or ("IDENTICAL" if r["identical"] else f"differs, {r['hit']}/{r['want']} kernels")
             print(f"{mode:8} {s:50} {state}  {dt:.0f}s", flush=True)
@@ -334,6 +335,9 @@ def evaluate(a):
     print(f"learned review, no LLM: identical to published {tot['identical']}/{n}, reproduces the control "
           f"{tot['reproduced']}/{n}; of the rest, flagged before building {tot['flagged']}/{n - tot['reproduced']}")
     print(f"reproduced but flagged anyway (port would have stopped for a review): {tot['stopped']}")
+    secs = sorted(r["learned"]["seconds"] for r in results.values() if "learned" in r)
+    print(f"time: {len(results)} models x 2 builds in {time.time() - t0:.0f} s wall clock ({a.jobs} jobs); learned build per model "
+          f"median {secs[len(secs) // 2]:.0f} s, min {secs[0]:.0f} s, max {secs[-1]:.0f} s")
     json.dump(results, open(os.path.join(out, "evaluate.json"), "w"), indent=1)
 
 
