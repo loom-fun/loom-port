@@ -1,4 +1,4 @@
-# loom-reuse: port models to Loom by reusing what loom-fun already published
+# loom-next: port models to Loom by reusing what loom-fun already published
 
 **Converted 45/51 models with no LLM in the loop.** Each of the 51 models published on
 [huggingface.co/loom-fun](https://huggingface.co/loom-fun) was hidden from the corpus in turn and rebuilt using only
@@ -19,7 +19,7 @@ precise to-do list instead of a whole port.
 
 ---
 
-## How it works, in simple words
+## How it works
 
 ### The key observation
 
