@@ -98,19 +98,19 @@ themselves were the Qwen vision models' `mrope`, a new architecture (Flint), a m
 ### How fast it is
 
 No LLM calls means a port is bounded by the kit's CPU-side generator, not by an agent session. Measured on one desktop
-(32-thread CPU, Windows), no GPU involved:
+(32-thread CPU, Windows), no GPU involved.
 
-| step | time |
-|---|---|
-| triage a published model (banner, learned review, verdict) | ~12 s |
-| triage any GGUF on Hugging Face (header read over HTTP, no weights downloaded) | ~17 s |
-| rebuild one model with the learned review, alone on the machine | ~15 s |
-| port a new GGUF end to end (`port`: header download, review, build, compare with all 51 published packages) | ~45 s |
-| **the whole 45/51 evaluation: 51 models x 2 builds (control + learned), 30 in parallel** | **~4 min (239 s)** |
+**One new model: ~45 s from Hugging Face repo to Loom package.** That is the whole `port` command: it reads the GGUF
+header over HTTP (no weights downloaded), applies the learned review, builds with the kit (~15 s of it) and compares
+every kernel with the 51 published packages. The GitHub workflow takes about the same.
 
-With 30 builds running at once, a learned build took a median of 39 s per model (min 23 s, max 138 s). The slowest
-were the Gemma 4 and Nemotron models, which have the most kernels. Spread over the batch, that is under 5 s of wall clock
-per model, against an LLM-driven port from scratch for each one.
+**Optional preview:** `triage` alone, without building, takes ~17 s for a Hugging Face repo (~12 s for a published
+model). `port` doesn't need it.
+
+**The whole 45/51 evaluation: ~4 min (239 s).** It runs 102 builds (each of the 51 models rebuilt twice, control and
+learned) with no HTTP or triage, 30 at a time. Sharing the CPU slows each build from ~15 s to a median of 39 s
+(23 s to 138 s; the slowest are Gemma 4 and Nemotron, which have the most kernels). Batching is why the total works out
+to under 5 s per model, even though no single model is that fast.
 
 ### Limits
 
