@@ -59,9 +59,37 @@ The `huihui-ai` repo has no GGUF, so `mradermacher/Huihui-Qwen3-8B-abliterated-v
 ## Takeaways
 
 * **Fine-tunes:** fine-tunes that keep the base model's chat format port with no LLM. Fine-tunes that change the
-  template (safety classifiers, a custom gpt-oss format) are caught by the kit's chat probes.
+  template are caught by the kit's chat probes. This covers safety classifiers, and gpt-oss-safeguard, which ships
+  OpenAI's original gpt-oss template rather than the Unsloth-fixed one the published gpt-oss-20b uses.
 * **New sizes:** a new size of a published family works when it uses the same features, as with Qwen2.5 and Qwen3.5.
   Gemma 3 above 1B adds RoPE scaling, so it's flagged.
 * **Not tested:** the 6 stopped models weren't forced through to check that building them would actually have
   failed.
 * **Speed:** speed wasn't measured. Packages are built without a drafter, so they have no speculative decoding.
+
+## Next steps
+
+Kernels were never the problem: even the 6 stopped models had 93–100% of their kernels published. Every stop came
+from a missing kit feature or from config and chat-template metadata, which points to these fixes:
+
+1. **Learn which kit warnings past reviewers accepted.** Fixes Qwen3-VL-2B.
+   * Both published Qwen3-VL packages (4B and 8B) trip the same `rope_type 'neox' is a guess` warning, and their
+     reviewers kept the kit's value.
+   * The other setting the 2B needed, `mrope`, is already learned.
+   * Treating these warnings as resolved would also remove 9 of the 15 unnecessary stops in the
+     [51-model evaluation](evaluation.md).
+2. **Inherit the chat template from the base model.**
+   * Huihui's GGUF has no `tokenizer.chat_template`, but its header names `Qwen/Qwen3-8B`, which is published, as its
+     base model.
+   * gpt-oss-safeguard's template differs from the published gpt-oss-20b's only by Unsloth's known fixes (tool-call
+     arguments, `developer_instructions`, thinking in history).
+   * In both cases, reusing the base model's reviewed chat block should work. The GPU agent gate has to confirm it.
+3. **Add linear RoPE scaling to the loom-skills porting kit (`loom-port-llm`).** This unlocks Gemma 3 4B, 12B and 27B.
+   The 27B also needs its query scale. loom-next can't fix this on its own.
+4. **Report non-chat models as out of scope.** Qwen3Guard is a classifier, so it shouldn't count as a failed port.
+5. **Run on the GPU inside the loop.** The check takes 40 s to 11 min per model, and the Halo already has a GitHub
+   Actions runner. Feeding each verified port back into the corpus as a new reviewed example turns "kernels match" into
+   "it ran", and gives the learned rules more support.
+
+Steps 1–3 should take this set from 5 working models to 10, with Qwen3Guard out of scope. That's a projection until
+each model passes the gates.
