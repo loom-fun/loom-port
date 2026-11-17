@@ -1,0 +1,2539 @@
+{
+ "bartowski-Qwen2.5-0.5B-Instruct-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 255,
+   "got": 255,
+   "hit": 255,
+   "lines_hit": 39905,
+   "lines": 39905,
+   "missing": [],
+   "diff_keys": [
+    "model_id"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 255,
+   "got": 255,
+   "hit": 255,
+   "lines_hit": 39905,
+   "lines": 39905,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "identical": true,
+   "want": 255,
+   "got": 255,
+   "hit": 255,
+   "lines_hit": 39905,
+   "lines": 39905,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "bartowski-LFM3-1.7B-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 310,
+   "got": 310,
+   "hit": 310,
+   "lines_hit": 52312,
+   "lines": 52312,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 310,
+   "got": 310,
+   "hit": 310,
+   "lines_hit": 52312,
+   "lines": 52312,
+   "missing": [],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": "ggml-org-LFM3-Omni-2B-loom",
+   "identical": true,
+   "want": 310,
+   "got": 310,
+   "hit": 310,
+   "lines_hit": 52312,
+   "lines": 52312,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "bartowski-Qwen2.5-1.5B-Instruct-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 251,
+   "got": 251,
+   "hit": 251,
+   "lines_hit": 44078,
+   "lines": 44078,
+   "missing": [],
+   "diff_keys": [
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": "bartowski-Qwen2.5-7B-Instruct-loom",
+   "identical": true,
+   "want": 251,
+   "got": 251,
+   "hit": 251,
+   "lines_hit": 44078,
+   "lines": 44078,
+   "missing": [],
+   "diff_keys": []
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 251,
+   "got": 251,
+   "hit": 251,
+   "lines_hit": 44078,
+   "lines": 44078,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "XHToken-Spark-X2.5-4B-loom": {
+  "sibling": {
+   "ref": "bartowski-Spark-X2.6-4B-loom",
+   "identical": true,
+   "want": 259,
+   "got": 259,
+   "hit": 259,
+   "lines_hit": 44328,
+   "lines": 44328,
+   "missing": [],
+   "diff_keys": []
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 259,
+   "got": 259,
+   "hit": 259,
+   "lines_hit": 44328,
+   "lines": 44328,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 259,
+   "got": 259,
+   "hit": 259,
+   "lines_hit": 44328,
+   "lines": 44328,
+   "missing": [],
+   "diff_keys": [
+    "model_id"
+   ]
+  }
+ },
+ "bartowski-Qwen2.5-7B-Instruct-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 251,
+   "got": 251,
+   "hit": 251,
+   "lines_hit": 44226,
+   "lines": 44226,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 251,
+   "got": 251,
+   "hit": 251,
+   "lines_hit": 44226,
+   "lines": 44226,
+   "missing": [],
+   "diff_keys": [
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": "bartowski-Qwen2.5-32B-Instruct-loom",
+   "identical": true,
+   "want": 251,
+   "got": 251,
+   "hit": 251,
+   "lines_hit": 44226,
+   "lines": 44226,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "bartowski-Ornith-1.5-9B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 410,
+   "got": 316,
+   "hit": 298,
+   "lines_hit": 43924,
+   "lines": 75334,
+   "missing": [
+    "bind_request",
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "epoch",
+    "g_attention_split",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "sibling": {
+   "ref": "unsloth-Qwen3.5-9B-loom",
+   "identical": false,
+   "want": 410,
+   "got": 410,
+   "hit": 401,
+   "lines_hit": 58173,
+   "lines": 75334,
+   "missing": [
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_rope_info",
+    "g_qk_rope_store",
+    "g_spec_accept",
+    "llm_advance",
+    "llm_dflash_propose",
+    "llm_dflash_warm",
+    "llm_verify"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 410,
+   "got": 410,
+   "hit": 410,
+   "lines_hit": 75334,
+   "lines": 75334,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom": {
+  "sibling": {
+   "ref": null,
+   "identical": true,
+   "want": 247,
+   "got": 247,
+   "hit": 247,
+   "lines_hit": 37728,
+   "lines": 37728,
+   "missing": [],
+   "diff_keys": []
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 247,
+   "got": 247,
+   "hit": 247,
+   "lines_hit": 37728,
+   "lines": 37728,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 247,
+   "got": 247,
+   "hit": 247,
+   "lines_hit": 37728,
+   "lines": 37728,
+   "missing": [],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  }
+ },
+ "bartowski-Spark-X2.6-4B-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 286,
+   "got": 286,
+   "hit": 286,
+   "lines_hit": 51591,
+   "lines": 51591,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 286,
+   "got": 286,
+   "hit": 286,
+   "lines_hit": 51591,
+   "lines": 51591,
+   "missing": [],
+   "diff_keys": [
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": "XHToken-Spark-X2.5-4B-loom",
+   "identical": true,
+   "want": 286,
+   "got": 286,
+   "hit": 286,
+   "lines_hit": 51591,
+   "lines": 51591,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "ggml-org-LFM3-Omni-2B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 269,
+   "got": 269,
+   "hit": 269,
+   "lines_hit": 43745,
+   "lines": 43745,
+   "missing": [],
+   "diff_keys": [
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": "bartowski-LFM3-1.7B-loom",
+   "identical": true,
+   "want": 269,
+   "got": 269,
+   "hit": 269,
+   "lines_hit": 43745,
+   "lines": 43745,
+   "missing": [],
+   "diff_keys": []
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 269,
+   "got": 269,
+   "hit": 269,
+   "lines_hit": 43745,
+   "lines": 43745,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "bartowski-Nanbeige4.3-33B-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 241,
+   "got": 241,
+   "hit": 241,
+   "lines_hit": 73167,
+   "lines": 73167,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "unsloth-Llama-3.2-3B-Instruct-loom",
+   "identical": false,
+   "want": 241,
+   "got": 241,
+   "hit": 239,
+   "lines_hit": 72812,
+   "lines": 73167,
+   "missing": [
+    "g_qk_rope_store",
+    "g_qk_rope_store_lv"
+   ],
+   "diff_keys": [
+    "rope_freq_factors"
+   ]
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 241,
+   "got": 241,
+   "hit": 241,
+   "lines_hit": 73167,
+   "lines": 73167,
+   "missing": [],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  }
+ },
+ "bartowski-Qwen3.8-27B-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 503,
+   "got": 503,
+   "hit": 503,
+   "lines_hit": 100701,
+   "lines": 100701,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 503,
+   "got": 452,
+   "hit": 436,
+   "lines_hit": 64319,
+   "lines": 100701,
+   "missing": [
+    "chat_image_limits",
+    "chat_message",
+    "g_embed",
+    "g_mtp_prepare",
+    "g_qk_rope_store",
+    "g_spec_accept",
+    "llm_advance",
+    "llm_mtp_propose",
+    "llm_mtp_warm",
+    "llm_storage",
+    "llm_verify",
+    "plain_encode_epoch"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "sibling": {
+   "ref": "ggml-org-Qwen3.6-27B-loom",
+   "identical": false,
+   "want": 503,
+   "got": 504,
+   "hit": 496,
+   "lines_hit": 69961,
+   "lines": 100701,
+   "missing": [
+    "g_mtp_prepare",
+    "g_qk_rope_store",
+    "g_spec_accept",
+    "llm_advance",
+    "llm_mtp_propose",
+    "llm_mtp_warm",
+    "llm_verify"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  }
+ },
+ "bartowski-Qwen2.5-32B-Instruct-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 251,
+   "got": 251,
+   "hit": 251,
+   "lines_hit": 52102,
+   "lines": 52102,
+   "missing": [],
+   "diff_keys": [
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": "bartowski-Qwen2.5-7B-Instruct-loom",
+   "identical": true,
+   "want": 251,
+   "got": 251,
+   "hit": 251,
+   "lines_hit": 52102,
+   "lines": 52102,
+   "missing": [],
+   "diff_keys": []
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 251,
+   "got": 251,
+   "hit": 251,
+   "lines_hit": 52102,
+   "lines": 52102,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "bartowski-MiniCPM-V-4.7-35B-A3B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 289,
+   "got": 289,
+   "hit": 289,
+   "lines_hit": 49398,
+   "lines": 49398,
+   "missing": [],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 289,
+   "got": 289,
+   "hit": 289,
+   "lines_hit": 49398,
+   "lines": 49398,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "bartowski-Ornith-1.5-35B-A3B-loom",
+   "identical": true,
+   "want": 289,
+   "got": 289,
+   "hit": 289,
+   "lines_hit": 49398,
+   "lines": 49398,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "InternScience-Sage-A1.5-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 364,
+   "got": 313,
+   "hit": 297,
+   "lines_hit": 44093,
+   "lines": 70986,
+   "missing": [
+    "chat_image_limits",
+    "chat_message",
+    "g_embed",
+    "g_mtp_prepare",
+    "g_qk_rope_store",
+    "g_spec_accept",
+    "llm_advance",
+    "llm_mtp_propose",
+    "llm_mtp_warm",
+    "llm_storage",
+    "llm_verify",
+    "plain_encode_epoch"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 364,
+   "got": 364,
+   "hit": 364,
+   "lines_hit": 70986,
+   "lines": 70986,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "bartowski-Ornith-1.5-35B-A3B-loom",
+   "identical": false,
+   "want": 364,
+   "got": 365,
+   "hit": 357,
+   "lines_hit": 49735,
+   "lines": 70986,
+   "missing": [
+    "g_mtp_prepare",
+    "g_qk_rope_store",
+    "g_spec_accept",
+    "llm_advance",
+    "llm_mtp_propose",
+    "llm_mtp_warm",
+    "llm_verify"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  }
+ },
+ "bartowski-Ornith-1.5-35B-A3B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 468,
+   "got": 357,
+   "hit": 340,
+   "lines_hit": 57920,
+   "lines": 94326,
+   "missing": [
+    "bind_request",
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "epoch",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_publish"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "sibling": {
+   "ref": "bartowski-Ornith-1.5-122B-loom",
+   "identical": false,
+   "want": 468,
+   "got": 468,
+   "hit": 459,
+   "lines_hit": 71559,
+   "lines": 94326,
+   "missing": [
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_rope_info",
+    "g_qk_rope_store",
+    "g_spec_accept",
+    "llm_advance",
+    "llm_dflash_propose",
+    "llm_dflash_warm",
+    "llm_verify"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 468,
+   "got": 468,
+   "hit": 468,
+   "lines_hit": 94326,
+   "lines": 94326,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "ggml-org-Qwen3-1.7B-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 246,
+   "got": 246,
+   "hit": 246,
+   "lines_hit": 40854,
+   "lines": 40854,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 246,
+   "got": 246,
+   "hit": 246,
+   "lines_hit": 40854,
+   "lines": 40854,
+   "missing": [],
+   "diff_keys": [
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": "ggml-org-Qwen3-4B-loom",
+   "identical": true,
+   "want": 246,
+   "got": 246,
+   "hit": 246,
+   "lines_hit": 40854,
+   "lines": 40854,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "ggml-org-LFM2.5-24B-A2B-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 273,
+   "got": 273,
+   "hit": 273,
+   "lines_hit": 41553,
+   "lines": 41553,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": null,
+   "identical": true,
+   "want": 273,
+   "got": 273,
+   "hit": 273,
+   "lines_hit": 41553,
+   "lines": 41553,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 273,
+   "got": 273,
+   "hit": 273,
+   "lines_hit": 41553,
+   "lines": 41553,
+   "missing": [],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  }
+ },
+ "ggml-org-Qwen3-4B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 337,
+   "got": 255,
+   "hit": 246,
+   "lines_hit": 37284,
+   "lines": 74992,
+   "missing": [
+    "bind_request",
+    "encode_epoch",
+    "epoch",
+    "g_attention_split",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_ctx_split",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_publish"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 337,
+   "got": 337,
+   "hit": 337,
+   "lines_hit": 74992,
+   "lines": 74992,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "unsloth-Qwen3-8B-loom",
+   "identical": true,
+   "want": 337,
+   "got": 337,
+   "hit": 337,
+   "lines_hit": 74992,
+   "lines": 74992,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "ggml-org-Qwen2.5-VL-7B-Instruct-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 298,
+   "got": 298,
+   "hit": 298,
+   "lines_hit": 49507,
+   "lines": 49507,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 298,
+   "got": 251,
+   "hit": 241,
+   "lines_hit": 36853,
+   "lines": 49507,
+   "missing": [
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "g_embed",
+    "g_qk_rope_store",
+    "llm_advance",
+    "llm_storage",
+    "plain_prepare_input",
+    "prepare_input",
+    "publish_epoch",
+    "sel1_v_gemm_f16_store_1280x1280_rdna3",
+    "sel1_v_gemm_f16_store_1280x1280_rdna4"
+   ],
+   "diff_keys": [
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "sibling": {
+   "ref": null,
+   "identical": false,
+   "want": 298,
+   "got": 299,
+   "hit": 296,
+   "lines_hit": 42858,
+   "lines": 49507,
+   "missing": [
+    "g_qk_rope_store",
+    "llm_advance"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  }
+ },
+ "ggml-org-gemma-3-1b-it-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 262,
+   "got": 262,
+   "hit": 262,
+   "lines_hit": 43734,
+   "lines": 43734,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 262,
+   "got": 262,
+   "hit": 262,
+   "lines_hit": 43734,
+   "lines": 43734,
+   "missing": [],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": null,
+   "identical": true,
+   "want": 262,
+   "got": 262,
+   "hit": 262,
+   "lines_hit": 43734,
+   "lines": 43734,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "ggml-org-Qwen3-14B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 251,
+   "got": 251,
+   "hit": 251,
+   "lines_hit": 46607,
+   "lines": 46607,
+   "missing": [],
+   "diff_keys": [
+    "model_id"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 251,
+   "got": 251,
+   "hit": 251,
+   "lines_hit": 46607,
+   "lines": 46607,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "unsloth-Qwen3-8B-loom",
+   "identical": true,
+   "want": 251,
+   "got": 251,
+   "hit": 251,
+   "lines_hit": 46607,
+   "lines": 46607,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "ggml-org-Flint-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 373,
+   "got": 274,
+   "hit": 264,
+   "lines_hit": 40999,
+   "lines": 87479,
+   "missing": [
+    "bind_request",
+    "encode_epoch",
+    "epoch",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_chain",
+    "g_dfl_conv",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_publish"
+   ],
+   "diff_keys": [
+    "chat",
+    "drafter",
+    "extra_eos_ids",
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": null,
+   "identical": false,
+   "want": 373,
+   "got": 373,
+   "hit": 371,
+   "lines_hit": 87193,
+   "lines": 87479,
+   "missing": [
+    "g_embed",
+    "g_head_select"
+   ],
+   "diff_keys": [
+    "chat",
+    "extra_eos_ids"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 373,
+   "got": 373,
+   "hit": 373,
+   "lines_hit": 87479,
+   "lines": 87479,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 208,
+   "got": 208,
+   "hit": 208,
+   "lines_hit": 45193,
+   "lines": 45193,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 208,
+   "got": 208,
+   "hit": 208,
+   "lines_hit": 45193,
+   "lines": 45193,
+   "missing": [],
+   "diff_keys": [
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": "unsloth-Llama-3.2-3B-Instruct-loom",
+   "identical": false,
+   "want": 208,
+   "got": 208,
+   "hit": 206,
+   "lines_hit": 44838,
+   "lines": 45193,
+   "missing": [
+    "g_qk_rope_store",
+    "g_qk_rope_store_lv"
+   ],
+   "diff_keys": [
+    "rope_freq_factors"
+   ]
+  }
+ },
+ "ggml-org-Laguna-XS-2.1-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 383,
+   "got": 338,
+   "hit": 328,
+   "lines_hit": 58843,
+   "lines": 97360,
+   "missing": [
+    "bind_request",
+    "encode_epoch",
+    "epoch",
+    "g_attention_split",
+    "g_attention_split_h48",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_ctx_split",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 383,
+   "got": 383,
+   "hit": 383,
+   "lines_hit": 97360,
+   "lines": 97360,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": null,
+   "identical": true,
+   "want": 383,
+   "got": 383,
+   "hit": 383,
+   "lines_hit": 97360,
+   "lines": 97360,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "unsloth-Llama-3.2-3B-Instruct-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 219,
+   "got": 219,
+   "hit": 219,
+   "lines_hit": 50259,
+   "lines": 50259,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 219,
+   "got": 219,
+   "hit": 219,
+   "lines_hit": 50259,
+   "lines": 50259,
+   "missing": [],
+   "diff_keys": [
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "identical": true,
+   "want": 219,
+   "got": 219,
+   "hit": 219,
+   "lines_hit": 50259,
+   "lines": 50259,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "unsloth-Qwen3-0.6B-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 250,
+   "got": 250,
+   "hit": 250,
+   "lines_hit": 42666,
+   "lines": 42666,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 250,
+   "got": 250,
+   "hit": 250,
+   "lines_hit": 42666,
+   "lines": 42666,
+   "missing": [],
+   "diff_keys": [
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": "ggml-org-Qwen3-4B-loom",
+   "identical": true,
+   "want": 250,
+   "got": 250,
+   "hit": 250,
+   "lines_hit": 42666,
+   "lines": 42666,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 490,
+   "got": 350,
+   "hit": 334,
+   "lines_hit": 49242,
+   "lines": 98877,
+   "missing": [
+    "bind_request",
+    "chat_begin",
+    "chat_end",
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "epoch",
+    "format_chat_begin",
+    "format_chat_end",
+    "format_chat_message",
+    "g_dfl_add_norm",
+    "g_dfl_attention"
+   ],
+   "diff_keys": [
+    "assistant",
+    "context_length",
+    "drafter",
+    "model_id",
+    "vision"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 490,
+   "got": 490,
+   "hit": 490,
+   "lines_hit": 98877,
+   "lines": 98877,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "identical": false,
+   "want": 490,
+   "got": 490,
+   "hit": 489,
+   "lines_hit": 98659,
+   "lines": 98877,
+   "missing": [
+    "g_head_select"
+   ],
+   "diff_keys": [
+    "context_length",
+    "extra_eos_ids"
+   ]
+  }
+ },
+ "unsloth-Qwen3-4B-Instruct-2507-loom": {
+  "own": {
+   "ref": null,
+   "identical": false,
+   "want": 254,
+   "got": 255,
+   "hit": 254,
+   "lines_hit": 47248,
+   "lines": 47248,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 254,
+   "got": 255,
+   "hit": 251,
+   "lines_hit": 47086,
+   "lines": 47248,
+   "missing": [
+    "chat_begin",
+    "chat_end",
+    "chat_reasoning"
+   ],
+   "diff_keys": [
+    "chat",
+    "drafter",
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": "ggml-org-Qwen3-4B-loom",
+   "identical": false,
+   "want": 254,
+   "got": 255,
+   "hit": 251,
+   "lines_hit": 47086,
+   "lines": 47248,
+   "missing": [
+    "chat_begin",
+    "chat_end",
+    "chat_reasoning"
+   ],
+   "diff_keys": [
+    "chat"
+   ]
+  }
+ },
+ "unsloth-Ornith-1.0-9B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 345,
+   "got": 294,
+   "hit": 284,
+   "lines_hit": 41472,
+   "lines": 54522,
+   "missing": [
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "g_embed",
+    "g_qk_rope_store",
+    "llm_advance",
+    "llm_storage",
+    "plain_prepare_input",
+    "prepare_input",
+    "publish_epoch",
+    "sel1_v_gemm_f16_store_1152x3456_rdna3",
+    "sel1_v_gemm_f16_store_1152x3456_rdna4"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 345,
+   "got": 345,
+   "hit": 345,
+   "lines_hit": 54522,
+   "lines": 54522,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "bartowski-Ornith-1.5-9B-loom",
+   "identical": false,
+   "want": 345,
+   "got": 346,
+   "hit": 343,
+   "lines_hit": 46991,
+   "lines": 54522,
+   "missing": [
+    "g_qk_rope_store",
+    "llm_advance"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  }
+ },
+ "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 341,
+   "got": 227,
+   "hit": 216,
+   "lines_hit": 24099,
+   "lines": 75870,
+   "missing": [
+    "bind_request",
+    "encode_epoch",
+    "epoch",
+    "g_attention_flash2",
+    "g_attention_flash2_deep",
+    "g_attention_flash2_partial",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_ctx_split",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 341,
+   "got": 341,
+   "hit": 341,
+   "lines_hit": 75870,
+   "lines": 75870,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "identical": true,
+   "want": 341,
+   "got": 341,
+   "hit": 341,
+   "lines_hit": 75870,
+   "lines": 75870,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "ggml-org-Muse-Glimmer-30B-loom": {
+  "inspect": {
+   "error": "build: config has no 'chat' block: fill it from the model's chat template first (chat_probe.py)",
+   "ref": null
+  },
+  "sibling": {
+   "error": "build: config has no 'chat' block: fill it from the model's chat template first (chat_probe.py)",
+   "ref": null
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 415,
+   "got": 415,
+   "hit": 415,
+   "lines_hit": 85672,
+   "lines": 85672,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "ggml-org-Qwen3.6-27B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 392,
+   "got": 259,
+   "hit": 241,
+   "lines_hit": 31949,
+   "lines": 86399,
+   "missing": [
+    "bind_request",
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "epoch",
+    "g_attention_split",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 392,
+   "got": 392,
+   "hit": 392,
+   "lines_hit": 86399,
+   "lines": 86399,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "bartowski-Ornith-1.5-9B-loom",
+   "identical": false,
+   "want": 392,
+   "got": 392,
+   "hit": 383,
+   "lines_hit": 55441,
+   "lines": 86399,
+   "missing": [
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_rope_info",
+    "g_qk_rope_store",
+    "g_spec_accept",
+    "llm_advance",
+    "llm_dflash_propose",
+    "llm_dflash_warm",
+    "llm_verify"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  }
+ },
+ "unsloth-Qwen3-VL-4B-Instruct-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 317,
+   "got": 317,
+   "hit": 317,
+   "lines_hit": 52090,
+   "lines": 52090,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 317,
+   "got": 255,
+   "hit": 245,
+   "lines_hit": 38194,
+   "lines": 52090,
+   "missing": [
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "g_deepstack",
+    "g_embed",
+    "g_qk_rope_store",
+    "llm_advance",
+    "llm_storage",
+    "plain_prepare_input",
+    "prepare_input",
+    "publish_epoch",
+    "sel1_v_gemm_f16_store_1024x3072_rdna3"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "sibling": {
+   "ref": "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "identical": false,
+   "want": 317,
+   "got": 318,
+   "hit": 315,
+   "lines_hit": 43673,
+   "lines": 52090,
+   "missing": [
+    "g_qk_rope_store",
+    "llm_advance"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  }
+ },
+ "unsloth-Qwen3.5-0.8B-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 353,
+   "got": 353,
+   "hit": 353,
+   "lines_hit": 54626,
+   "lines": 54626,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 353,
+   "got": 297,
+   "hit": 287,
+   "lines_hit": 44046,
+   "lines": 54626,
+   "missing": [
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "g_embed",
+    "g_qk_rope_store",
+    "llm_advance",
+    "llm_storage",
+    "plain_prepare_input",
+    "prepare_input",
+    "publish_epoch",
+    "sel1_v_gemm_f16_store_768x2304_rdna3",
+    "sel1_v_gemm_f16_store_768x2304_rdna4"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "sibling": {
+   "ref": "unsloth-Qwen3.5-4B-loom",
+   "identical": false,
+   "want": 353,
+   "got": 354,
+   "hit": 351,
+   "lines_hit": 48861,
+   "lines": 54626,
+   "missing": [
+    "g_qk_rope_store",
+    "llm_advance"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  }
+ },
+ "lmstudio-community-gemma-4-26B-A4B-it-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 433,
+   "got": 364,
+   "hit": 356,
+   "lines_hit": 52653,
+   "lines": 80567,
+   "missing": [
+    "bind_request",
+    "encode_epoch",
+    "epoch",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_embed",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_publish",
+    "g_dfl_q_prep"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 433,
+   "got": 433,
+   "hit": 433,
+   "lines_hit": 80567,
+   "lines": 80567,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "unsloth-gemma-4-12B-it-loom",
+   "identical": true,
+   "want": 433,
+   "got": 433,
+   "hit": 433,
+   "lines_hit": 80567,
+   "lines": 80567,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "ggml-org-Qwen3.6-35B-A3B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 381,
+   "got": 261,
+   "hit": 243,
+   "lines_hit": 32743,
+   "lines": 74874,
+   "missing": [
+    "bind_request",
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "epoch",
+    "g_attention_split",
+    "g_attention_split_rdna4",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 381,
+   "got": 381,
+   "hit": 381,
+   "lines_hit": 74874,
+   "lines": 74874,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "bartowski-Ornith-1.5-35B-A3B-loom",
+   "identical": false,
+   "want": 381,
+   "got": 381,
+   "hit": 372,
+   "lines_hit": 52107,
+   "lines": 74874,
+   "missing": [
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_rope_info",
+    "g_qk_rope_store",
+    "g_spec_accept",
+    "llm_advance",
+    "llm_dflash_propose",
+    "llm_dflash_warm",
+    "llm_verify"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  }
+ },
+ "unsloth-Qwen3-8B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 331,
+   "got": 251,
+   "hit": 242,
+   "lines_hit": 35472,
+   "lines": 71936,
+   "missing": [
+    "bind_request",
+    "encode_epoch",
+    "epoch",
+    "g_attention_split",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_ctx_split",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_publish"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 331,
+   "got": 331,
+   "hit": 331,
+   "lines_hit": 71936,
+   "lines": 71936,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "ggml-org-Qwen3-4B-loom",
+   "identical": true,
+   "want": 331,
+   "got": 331,
+   "hit": 331,
+   "lines_hit": 71936,
+   "lines": 71936,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "unsloth-Qwen3.5-2B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 345,
+   "got": 289,
+   "hit": 279,
+   "lines_hit": 40422,
+   "lines": 51374,
+   "missing": [
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "g_embed",
+    "g_qk_rope_store",
+    "llm_advance",
+    "llm_storage",
+    "plain_prepare_input",
+    "prepare_input",
+    "publish_epoch",
+    "sel1_v_gemm_f16_store_1024x3072_rdna3",
+    "sel1_v_gemm_f16_store_1024x3072_rdna4"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 345,
+   "got": 345,
+   "hit": 345,
+   "lines_hit": 51374,
+   "lines": 51374,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "unsloth-Qwen3.5-4B-loom",
+   "identical": false,
+   "want": 345,
+   "got": 346,
+   "hit": 343,
+   "lines_hit": 45609,
+   "lines": 51374,
+   "missing": [
+    "g_qk_rope_store",
+    "llm_advance"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  }
+ },
+ "unsloth-Qwen3-VL-8B-Instruct-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 308,
+   "got": 308,
+   "hit": 308,
+   "lines_hit": 50610,
+   "lines": 50610,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "identical": false,
+   "want": 308,
+   "got": 309,
+   "hit": 306,
+   "lines_hit": 42193,
+   "lines": 50610,
+   "missing": [
+    "g_qk_rope_store",
+    "llm_advance"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  },
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 308,
+   "got": 251,
+   "hit": 241,
+   "lines_hit": 36382,
+   "lines": 50610,
+   "missing": [
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "g_deepstack",
+    "g_embed",
+    "g_qk_rope_store",
+    "llm_advance",
+    "llm_storage",
+    "plain_prepare_input",
+    "prepare_input",
+    "publish_epoch",
+    "sel1_v_gemm_f16_store_1152x3456_rdna3"
+   ],
+   "diff_keys": [
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  }
+ },
+ "lmstudio-community-Ornith-1.0-35B-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 345,
+   "got": 345,
+   "hit": 345,
+   "lines_hit": 59158,
+   "lines": 59158,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 345,
+   "got": 294,
+   "hit": 284,
+   "lines_hit": 43287,
+   "lines": 59158,
+   "missing": [
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "g_embed",
+    "g_qk_rope_store",
+    "llm_advance",
+    "llm_storage",
+    "plain_prepare_input",
+    "prepare_input",
+    "publish_epoch",
+    "sel1_v_gemm_bf16_store_1152x3456_rdna3",
+    "sel1_v_gemm_bf16_store_1152x3456_rdna4"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "sibling": {
+   "ref": "bartowski-Ornith-1.5-35B-A3B-loom",
+   "identical": false,
+   "want": 345,
+   "got": 346,
+   "hit": 343,
+   "lines_hit": 48820,
+   "lines": 59158,
+   "missing": [
+    "g_qk_rope_store",
+    "llm_advance"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  }
+ },
+ "unsloth-Qwen3.5-4B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 440,
+   "got": 299,
+   "hit": 281,
+   "lines_hit": 43200,
+   "lines": 82785,
+   "missing": [
+    "bind_request",
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "epoch",
+    "g_attention_split",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 440,
+   "got": 440,
+   "hit": 440,
+   "lines_hit": 82785,
+   "lines": 82785,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "unsloth-Qwen3.5-9B-loom",
+   "identical": false,
+   "want": 440,
+   "got": 440,
+   "hit": 431,
+   "lines_hit": 65624,
+   "lines": 82785,
+   "missing": [
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_rope_info",
+    "g_qk_rope_store",
+    "g_spec_accept",
+    "llm_advance",
+    "llm_dflash_propose",
+    "llm_dflash_warm",
+    "llm_verify"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  }
+ },
+ "unsloth-gemma-4-E2B-it-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 554,
+   "got": 392,
+   "hit": 280,
+   "lines_hit": 49710,
+   "lines": 98049,
+   "missing": [
+    "bind_request",
+    "chat_begin",
+    "chat_end",
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "epoch",
+    "format_chat_begin",
+    "format_chat_end",
+    "format_chat_message",
+    "g_as_argmax",
+    "g_as_embed"
+   ],
+   "diff_keys": [
+    "assistant",
+    "drafter",
+    "model_id",
+    "rdna4_f16_ffn",
+    "vision"
+   ]
+  },
+  "sibling": {
+   "ref": "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "identical": false,
+   "want": 554,
+   "got": 536,
+   "hit": 401,
+   "lines_hit": 70896,
+   "lines": 98049,
+   "missing": [
+    "g_attention_flash2_d512_partial_rdna4",
+    "g_attention_flash2_d512_rdna4",
+    "g_attention_flash2_partial_rdna4",
+    "g_attention_flash2_rdna4",
+    "g_gemm_q4_k_swiglu_f16o_rdna4",
+    "g_gemm_q4_k_swiglu_m128_f16o_rdna4",
+    "g_gemm_q4_k_swiglu_m256_f16o_rdna4",
+    "g_gemm_q8_0_swiglu_f16o_rdna4",
+    "g_gemm_q8_0_swiglu_m128_f16o_rdna4",
+    "g_gemm_q8_0_swiglu_m256_f16o_rdna4",
+    "grp10_g_gemm_q4_k_swiglu_m256_f16o_rdna4_rdna3",
+    "grp10_g_gemm_q4_k_swiglu_m256_f16o_rdna4_rdna4"
+   ],
+   "diff_keys": [
+    "rdna4_f16_ffn"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 554,
+   "got": 554,
+   "hit": 554,
+   "lines_hit": 98049,
+   "lines": 98049,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "unsloth-gemma-4-E4B-it-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 502,
+   "got": 358,
+   "hit": 342,
+   "lines_hit": 49947,
+   "lines": 94034,
+   "missing": [
+    "bind_request",
+    "chat_begin",
+    "chat_end",
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "epoch",
+    "format_chat_begin",
+    "format_chat_end",
+    "format_chat_message",
+    "g_as_argmax",
+    "g_as_embed"
+   ],
+   "diff_keys": [
+    "assistant",
+    "drafter",
+    "model_id",
+    "vision"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 502,
+   "got": 502,
+   "hit": 502,
+   "lines_hit": 94034,
+   "lines": 94034,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "identical": true,
+   "want": 502,
+   "got": 502,
+   "hit": 502,
+   "lines_hit": 94034,
+   "lines": 94034,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "unsloth-Qwen3-30B-A3B-Instruct-2507-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 242,
+   "got": 242,
+   "hit": 239,
+   "lines_hit": 41881,
+   "lines": 42043,
+   "missing": [
+    "chat_begin",
+    "chat_end",
+    "chat_reasoning"
+   ],
+   "diff_keys": [
+    "chat",
+    "drafter",
+    "model_id"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 242,
+   "got": 242,
+   "hit": 242,
+   "lines_hit": 42043,
+   "lines": 42043,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "identical": false,
+   "want": 242,
+   "got": 242,
+   "hit": 239,
+   "lines_hit": 41881,
+   "lines": 42043,
+   "missing": [
+    "chat_begin",
+    "chat_end",
+    "chat_reasoning"
+   ],
+   "diff_keys": [
+    "chat"
+   ]
+  }
+ },
+ "unsloth-Qwen3.5-9B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 430,
+   "got": 293,
+   "hit": 275,
+   "lines_hit": 40095,
+   "lines": 79162,
+   "missing": [
+    "bind_request",
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "epoch",
+    "g_attention_split",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 430,
+   "got": 430,
+   "hit": 430,
+   "lines_hit": 79162,
+   "lines": 79162,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "unsloth-Qwen3.5-4B-loom",
+   "identical": false,
+   "want": 430,
+   "got": 430,
+   "hit": 421,
+   "lines_hit": 62001,
+   "lines": 79162,
+   "missing": [
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_rope_info",
+    "g_qk_rope_store",
+    "g_spec_accept",
+    "llm_advance",
+    "llm_dflash_propose",
+    "llm_dflash_warm",
+    "llm_verify"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  }
+ },
+ "unsloth-gemma-4-12B-it-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 400,
+   "got": 325,
+   "hit": 317,
+   "lines_hit": 46106,
+   "lines": 80380,
+   "missing": [
+    "bind_request",
+    "encode_epoch",
+    "epoch",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_embed",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_publish",
+    "g_dfl_q_prep"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 400,
+   "got": 400,
+   "hit": 400,
+   "lines_hit": 80380,
+   "lines": 80380,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "identical": true,
+   "want": 400,
+   "got": 400,
+   "hit": 400,
+   "lines_hit": 80380,
+   "lines": 80380,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "unsloth-gpt-oss-20b-loom": {
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 266,
+   "got": 266,
+   "hit": 266,
+   "lines_hit": 34015,
+   "lines": 34015,
+   "missing": [],
+   "diff_keys": []
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 266,
+   "got": 266,
+   "hit": 266,
+   "lines_hit": 34015,
+   "lines": 34015,
+   "missing": [],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  },
+  "sibling": {
+   "ref": null,
+   "identical": true,
+   "want": 266,
+   "got": 266,
+   "hit": 266,
+   "lines_hit": 34015,
+   "lines": 34015,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "unsloth-gemma-4-31B-it-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 405,
+   "got": 327,
+   "hit": 319,
+   "lines_hit": 46259,
+   "lines": 86429,
+   "missing": [
+    "bind_request",
+    "encode_epoch",
+    "epoch",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_embed",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_publish",
+    "g_dfl_q_prep"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 405,
+   "got": 405,
+   "hit": 405,
+   "lines_hit": 86429,
+   "lines": 86429,
+   "missing": [],
+   "diff_keys": []
+  },
+  "sibling": {
+   "ref": "unsloth-gemma-4-12B-it-loom",
+   "identical": false,
+   "want": 405,
+   "got": 405,
+   "hit": 404,
+   "lines_hit": 86211,
+   "lines": 86429,
+   "missing": [
+    "g_head_select"
+   ],
+   "diff_keys": [
+    "extra_eos_ids"
+   ]
+  }
+ },
+ "unsloth-Qwen3.5-35B-A3B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 423,
+   "got": 261,
+   "hit": 244,
+   "lines_hit": 33525,
+   "lines": 85476,
+   "missing": [
+    "bind_request",
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "epoch",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_publish"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "sibling": {
+   "ref": "bartowski-Ornith-1.5-35B-A3B-loom",
+   "identical": false,
+   "want": 423,
+   "got": 423,
+   "hit": 414,
+   "lines_hit": 62709,
+   "lines": 85476,
+   "missing": [
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_rope_info",
+    "g_qk_rope_store",
+    "g_spec_accept",
+    "llm_advance",
+    "llm_dflash_propose",
+    "llm_dflash_warm",
+    "llm_verify"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 423,
+   "got": 423,
+   "hit": 423,
+   "lines_hit": 85476,
+   "lines": 85476,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "bartowski-Ornith-1.5-122B-loom": {
+  "inspect": {
+   "ref": null,
+   "identical": false,
+   "want": 498,
+   "got": 315,
+   "hit": 298,
+   "lines_hit": 38551,
+   "lines": 98330,
+   "missing": [
+    "bind_request",
+    "chat_image_limits",
+    "chat_message",
+    "encode_epoch",
+    "epoch",
+    "g_dfl_add_norm",
+    "g_dfl_attention",
+    "g_dfl_block_kv",
+    "g_dfl_chain",
+    "g_dfl_conv",
+    "g_dfl_kv_offset",
+    "g_dfl_kv_store"
+   ],
+   "diff_keys": [
+    "drafter",
+    "model_id",
+    "mrope",
+    "vision"
+   ]
+  },
+  "sibling": {
+   "ref": "bartowski-Ornith-1.5-35B-A3B-loom",
+   "identical": false,
+   "want": 498,
+   "got": 498,
+   "hit": 489,
+   "lines_hit": 71227,
+   "lines": 98330,
+   "missing": [
+    "g_dfl_kv_store",
+    "g_dfl_prepare",
+    "g_dfl_rope_info",
+    "g_qk_rope_store",
+    "g_spec_accept",
+    "llm_advance",
+    "llm_dflash_propose",
+    "llm_dflash_warm",
+    "llm_verify"
+   ],
+   "diff_keys": [
+    "mrope"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 498,
+   "got": 498,
+   "hit": 498,
+   "lines_hit": 98330,
+   "lines": 98330,
+   "missing": [],
+   "diff_keys": []
+  }
+ },
+ "unsloth-Qwen3.8-Flash-Next-loom": {
+  "sibling": {
+   "ref": null,
+   "identical": true,
+   "want": 472,
+   "got": 472,
+   "hit": 472,
+   "lines_hit": 22011,
+   "lines": 22011,
+   "missing": [],
+   "diff_keys": [
+    "catalog",
+    "mtp",
+    "sdk",
+    "serve"
+   ]
+  },
+  "inspect": {
+   "ref": null,
+   "identical": true,
+   "want": 472,
+   "got": 472,
+   "hit": 472,
+   "lines_hit": 22011,
+   "lines": 22011,
+   "missing": [],
+   "diff_keys": [
+    "catalog",
+    "model_id",
+    "mtp",
+    "sdk",
+    "serve",
+    "vision"
+   ]
+  },
+  "own": {
+   "ref": null,
+   "identical": true,
+   "want": 472,
+   "got": 472,
+   "hit": 472,
+   "lines_hit": 22011,
+   "lines": 22011,
+   "missing": [],
+   "diff_keys": []
+  }
+ }
+}
