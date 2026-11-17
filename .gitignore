@@ -1,11 +1,15 @@
-# cloned / mirrored during setup
+# cloned during setup
 loom-skills/
-hub/
+
+# Hugging Face download metadata in the hub mirror
+hub/**/.cache/
+hub/**/.gitattributes
+hub/**/*.lock
 
 # generated
-explore/new_out/
-explore/blobs/
-explore/*.pkl
-explore/*.log
+loom_next/out/
+loom_next/evaluate_out/
+evaluate_run.log
+explore/
 __pycache__/
 *.gguf

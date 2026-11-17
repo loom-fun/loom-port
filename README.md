@@ -3,7 +3,7 @@
 **Converted 45/51 models with no LLM in the loop.** Each of the 51 models published on
 [huggingface.co/loom-fun](https://huggingface.co/loom-fun) was hidden from the corpus in turn and rebuilt using only
 the other 50. In 45 cases the result was byte-identical to the package the normal, LLM-reviewed porting flow produced.
-Of the other 6, 5 were flagged as "needs an LLM" *before* building, so they were never silently wrong.
+All 6 others were flagged as "needs an LLM" *before* building, so none was silently wrong.
 
 Instead of porting each model from scratch with an LLM, this tool starts by saying how much is already done:
 
@@ -57,7 +57,9 @@ for this kind of model?"*, plus a library of kernels already validated on hardwa
 
 If any flag fires, the tool stops and prints exactly what an LLM (or a human) needs to look at.
 
-### What didn't work (and why that matters)
+### Why this approach
+
+Other ways of reusing the hub were measured before settling on this one (their code is not kept here):
 
 | idea | result |
 |---|---|
@@ -65,10 +67,7 @@ If any flag fires, the tool stops and prints exactly what an LLM (or a human) ne
 | Learn each kernel's numbers as formulas of the config | +1%; the numbers come from generator logic, not from simple formulas |
 | Copy the closest sibling's config | only 25/51 correct; too coarse |
 | Rerun the kit on the raw header with no corrections | only 20/51 correct; the reviewer's corrections matter |
-| **Header + learned review corrections + gates** | **45/51 correct, 5 of the other 6 flagged in advance, 0 wrong rules applied** |
-
-The kernel-hash coverage from the first idea is what produces the "N% of kernels already published" banner. Computed
-from the header alone, it has a rank correlation of 0.85 with real reuse.
+| **Header + learned review corrections + gates (this repo)** | **45/51 correct, the other 6 flagged in advance, 0 wrong rules applied** |
 
 ---
 
@@ -80,9 +79,21 @@ Each model is judged with its own package hidden: its rules come only from the o
 |---|---|
 | rebuild from each model's own reviewed config (control: is the kit deterministic?) | 50/51 byte-identical |
 | rebuild from header + rules learned from the *other* 50 models | **45/51 identical to the control** |
-| of the 6 misses, flagged before building | 5 |
-| the 6th miss | a speed knob: correct output, different kernels |
-| learned rules that were wrong when applied | 0 |
+| of the 6 misses, flagged before building | 6/6 |
+| silently wrong packages (differ from the control with no flag) | 0 |
+| reproduced *and* passed every gate, so the tool never stopped for a review | 30/51 |
+
+Of the 45, 44 are byte-identical to the published package. The 45th, Qwen3-4B-Instruct-2507, predates a kit change:
+even its own reviewed config no longer rebuilds it byte-for-byte, and the learned build equals that control.
+
+The gates are conservative. For 15 of the 45 they asked for a review that turned out to be unnecessary:
+* 9 tripped a starter-kit warning that the architecture's own example kit already handles ("arch unknown to the
+  starter: rope_type is a guess", "head_dim 512").
+* 8 are the only published model of their architecture, so with it held out the architecture itself counts as a new op.
+
+(2 models are in both groups.) A false alarm costs one review; a silent miss would cost a broken package. The misses
+themselves were the Qwen vision models' `mrope`, a new architecture (Flint), a model with no derivable chat block
+(Muse-Glimmer) and a speed knob (`rdna4_f16_ffn` on gemma-4-E2B).
 
 ### Limits
 
@@ -107,62 +118,69 @@ git clone https://github.com/danielholanda/loom-next && cd loom-next
 git clone https://github.com/loom-fun/loom-skills
 git -C loom-skills checkout 8467b588de4a94d9e97b7fe4f5f9d650ed8de28f
 pip install gguf numpy huggingface_hub requests
-cd explore
-# weights-free mirror of the loom-fun packages, as ../hub (~230 MB)
-python -c "
-from huggingface_hub import HfApi, snapshot_download
-for m in HfApi().list_models(author='loom-fun'):
-    snapshot_download(m.id, local_dir='../hub/' + m.id.split('/')[1], ignore_patterns=['*.gguf'])"
-python build_index.py                                       # kernel hash index of the hub
+cd loom_next
 ```
 
-Layout: `loom-skills/` and `hub/` (both git-ignored) next to `explore/`. All commands below run from `explore/`.
+The repo already contains `hub/`, the 51 loom-fun packages without their weights (programs, configs, model cards),
+and `loom_next/corpus.json`, the harvested review data. All commands run from `loom_next/`.
 
 ### Reproduce 45/51
 
 ```bash
-python exp6_review.py                        # the review rules, learned leave-one-out; prints what they predict
-python exp4_generator.py --modes own,inspect,sibling,learned --out exp4_all   # rebuild all 51 models (CPU only)
-python exp4_summary.py exp4_all/results.json
+python loom_next.py evaluate            # rebuilds all 51 models twice (control + learned), CPU only
 ```
 
-The last lines of the summary are the table above:
+It ends with:
 
 ```
-own      identical 50 of 51
-inspect  identical 20 of 51   reproduces the control 20 of 51
-sibling  identical 25 of 51   reproduces the control 25 of 51
-learned  identical 44 of 51   reproduces the control 45 of 51
+control (own reviewed config) identical to published: 50/51
+learned review, no LLM: identical to published 44/51, reproduces the control 45/51; of the rest, flagged before building 6/6
+reproduced but flagged anyway (port would have stopped for a review): 15
 ```
 
-The extra model under "reproduces the control" is Qwen3-4B-Instruct-2507. Its published package predates a kit
-change, so even its own reviewed config no longer rebuilds it byte-for-byte; the learned build equals that control.
-`exp4_generator.py` also takes `--slugs A,B` to rebuild only some models and `--jobs N`.
+It takes about 4 minutes on a 32-thread CPU.
 
-### Triage one model
+`--slugs A,B` rebuilds only some models, `--jobs N` sets the parallelism. Per-model results go to
+`evaluate_out/evaluate.json`.
+
+### Triage a model
 
 ```bash
-python triage.py bartowski-Qwen2.5-0.5B-Instruct-loom       # a corpus model, judged leave-one-out
+python loom_next.py triage bartowski-Qwen2.5-0.5B-Instruct-loom    # a published model, judged leave-one-out
+python loom_next.py triage unsloth/Qwen3-32B-GGUF                   # any GGUF repo on Hugging Face
 ```
 
 Prints kernel coverage, the learned corrections it would apply, any flags, and the verdict (`NO LLM` or the list of
-things an LLM needs to do).
+things an LLM needs to do). For a published model it also prints how the prediction compares with the real
+reviewed config.
+
+### Port a model
+
+```bash
+python loom_next.py port bartowski/Qwen2.5-3B-Instruct-GGUF --quant Q4_K_M
+#   --out DIR            output directory (default out/<repo>-loom)
+#   --weights FILE.gguf  hard-link the real weights into pkg/parameter/ (default: header-only stub)
+#   --tokenizer FILE     full HF tokenizer.json (default: found from the GGUF's base model and verified)
+```
+
+It stops with "needs an LLM" whenever a flag fires; otherwise it writes the package and reports how many of its
+kernels are identical to published ones.
+
+### Refresh the corpus
+
+```bash
+python loom_next.py corpus              # re-run inspect_gguf.py on every published header (after a kit update)
+```
 
 ---
 
 ## Files
 
-All code is in `explore/`.
-
-| file | what it does |
+| path | what it is |
 |---|---|
-| `exp6_review.py` | the core: learns reviewer corrections and the novelty and implication gates |
-| `exp4_generator.py`, `exp4_summary.py` | leave-one-out rebuilds of the corpus (`own`, `inspect`, `sibling`, `learned` modes) and their summary |
-| `triage.py` | the banner: coverage, learned corrections, flags, verdict |
-| `exp3_signatures.py` | header-only kernel coverage (the "N% already published" number) |
-| `loomir.py`, `build_index.py` | Loom IR parser and hasher; kernel index of the hub |
-| `exp1_reuse.py`, `exp2_respecialize.py`, `holes.py`, `exp5_chat.py` | the strategies that were explored and rejected |
-| `exp7_control.py` | control rebuild to separate kit drift from rule errors |
-| `stub.py` | fast sparse GGUF header stubs (Windows NTFS) |
-| `exp6_inspect.json`, `exp*.json`, `exp4_*/results.json` | the harvested corpus data and the measured results |
-| `STRATEGY.md` | the longer technical write-up |
+| `loom_next/loom_next.py` | the command line: `triage`, `port`, `evaluate`, `corpus` |
+| `loom_next/review_rules.py` | learning the reviewer: correction rules, chat rules, novelty and implication gates |
+| `loom_next/coverage.py` | header-only kernel coverage (the "N% already published" number) |
+| `loom_next/kit.py` | the kit, GGUF header stubs, Loom IR kernel hashes |
+| `loom_next/corpus.json` | per published model: architecture, `inspect_gguf.py` output, reviewed `llm_config.json` |
+| `hub/` | the 51 published loom-fun packages, weights excluded |
