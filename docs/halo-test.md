@@ -87,9 +87,6 @@ from a missing kit feature or from config and chat-template metadata, which poin
 3. **Add linear RoPE scaling to the loom-skills porting kit (`loom-port-llm`).** This unlocks Gemma 3 4B, 12B and 27B.
    The 27B also needs its query scale. loom-next can't fix this on its own.
 4. **Report non-chat models as out of scope.** Qwen3Guard is a classifier, so it shouldn't count as a failed port.
-5. **Run on the GPU inside the loop.** The check takes 40 s to 11 min per model, and the Halo already has a GitHub
-   Actions runner. Feeding each verified port back into the corpus as a new reviewed example turns "kernels match" into
-   "it ran", and gives the learned rules more support.
 
 Steps 1–3 should take this set from 5 working models to 10, with Qwen3Guard out of scope. That's a projection until
 each model passes the gates.
