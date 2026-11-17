@@ -1,0 +1,125 @@
+name: Port a model to Loom
+
+on:
+  workflow_dispatch:
+    inputs:
+      checkpoint:
+        description: "Hugging Face GGUF repo, e.g. bartowski/Qwen2.5-3B-Instruct-GGUF"
+        required: true
+        type: string
+      quant:
+        description: "Quantization to port (a substring of the GGUF file name)"
+        required: true
+        default: Q4_K_M
+        type: string
+      tokenizer_repo:
+        description: "Optional HF repo with the full tokenizer.json (default: found from the GGUF's base model)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  LOOM_SKILLS_REF: 8467b588de4a94d9e97b7fe4f5f9d650ed8de28f
+
+jobs:
+  port:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the kit (loom-skills, pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: loom-fun/loom-skills
+          ref: ${{ env.LOOM_SKILLS_REF }}
+          path: loom-skills
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install gguf numpy tokenizers requests jinja2 huggingface_hub
+
+      - name: Name the run
+        id: name
+        env:
+          CHECKPOINT: ${{ inputs.checkpoint }}
+          QUANT: ${{ inputs.quant }}
+        run: |
+          slug=$(printf '%s-%s' "$CHECKPOINT" "$QUANT" | tr '/' '-' | tr -c 'A-Za-z0-9._-' '-')
+          echo "slug=$slug" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/report"
+
+      - name: Triage
+        working-directory: loom_next
+        env:
+          CHECKPOINT: ${{ inputs.checkpoint }}
+        run: |
+          python loom_next.py triage "$CHECKPOINT" 2>&1 | tee "$RUNNER_TEMP/report/triage.txt"
+
+      - name: Port (no LLM)
+        id: port
+        working-directory: loom_next
+        env:
+          CHECKPOINT: ${{ inputs.checkpoint }}
+          QUANT: ${{ inputs.quant }}
+          TOKENIZER_REPO: ${{ inputs.tokenizer_repo }}
+        run: |
+          args=()
+          if [ -n "$TOKENIZER_REPO" ]; then
+            tok=$(python -c 'import sys; from huggingface_hub import hf_hub_download; print(hf_hub_download(sys.argv[1], "tokenizer.json"))' "$TOKENIZER_REPO")
+            args+=(--tokenizer "$tok")
+          fi
+          set -o pipefail
+          python loom_next.py port "$CHECKPOINT" --quant "$QUANT" --out "$RUNNER_TEMP/work" "${args[@]}" 2>&1 \
+            | tee "$RUNNER_TEMP/report/port.txt"
+
+      - name: Collect the package
+        if: success()
+        run: |
+          w="$RUNNER_TEMP/work"
+          # pkg/parameter/ holds a header-only stub of the GGUF (full size, sparse): the real weights go there instead
+          rm -f "$w"/pkg/parameter/*.gguf
+          printf 'Put the real GGUF (%s, %s) in this directory before serving.\n' "${{ inputs.checkpoint }}" "${{ inputs.quant }}" \
+            > "$w/pkg/parameter/README.txt"
+          cp "$w/cfg.json" "$w/fresh.json" "$RUNNER_TEMP/report/"
+          mv "$w/pkg" "$RUNNER_TEMP/package"
+
+      - name: Summary
+        if: always()
+        env:
+          CHECKPOINT: ${{ inputs.checkpoint }}
+          OUTCOME: ${{ steps.port.outcome }}
+        run: |
+          r="$RUNNER_TEMP/report"
+          {
+            echo "## $CHECKPOINT (${{ inputs.quant }})"
+            if [ "$OUTCOME" = success ]; then
+              echo "**Ported with no LLM.** Download the \`loom-package-${{ steps.name.outputs.slug }}\` artifact."
+            else
+              echo "**Not ported:** this model needs an LLM review (see the flags below), or the build failed."
+            fi
+            echo; echo '### Triage'; echo '```'; cat "$r/triage.txt" 2>/dev/null; echo '```'
+            echo; echo '### Port'; echo '```'; cat "$r/port.txt" 2>/dev/null; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the package
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: loom-package-${{ steps.name.outputs.slug }}
+          path: ${{ runner.temp }}/package
+          retention-days: 30
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-${{ steps.name.outputs.slug }}
+          path: ${{ runner.temp }}/report
+          retention-days: 30
