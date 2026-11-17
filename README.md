@@ -184,6 +184,30 @@ python loom_next.py port bartowski/Qwen2.5-3B-Instruct-GGUF --quant Q4_K_M
 It stops with "needs an LLM" whenever a flag fires; otherwise it writes the package and reports how many of its
 kernels are identical to published ones.
 
+### Port from GitHub Actions
+
+The **Port a model to Loom** workflow (`.github/workflows/port.yml`) runs the same `triage` + `port` on a GitHub
+runner. Start it from the repo's *Actions* tab ("Run workflow"), or from the command line:
+
+```bash
+gh workflow run port.yml -f checkpoint=bartowski/Qwen2.5-3B-Instruct-GGUF -f quant=Q4_K_M
+```
+
+| input | meaning |
+|---|---|
+| `checkpoint` | the Hugging Face GGUF repo |
+| `quant` | which GGUF file to port, as a substring of its name (default `Q4_K_M`) |
+| `tokenizer_repo` | optional repo holding the full `tokenizer.json` (default: found from the GGUF's base model) |
+
+Each run saves its assets on the run page:
+
+* `loom-package-<repo>-<quant>`: the Loom package, ready to serve once the real GGUF is copied into its
+  `parameter/` folder. The weights aren't included.
+* `report-<repo>-<quant>`: the triage banner, the port log, and the draft and reviewed configs.
+
+The run summary shows the triage and the port output. A model that needs an LLM review fails the run at the port
+step and uploads only the report, with the flags explaining why. A model that ports cleanly takes about a minute.
+
 ### Refresh the corpus
 
 ```bash
@@ -202,3 +226,4 @@ python loom_next.py corpus              # re-run inspect_gguf.py on every publis
 | `loom_next/kit.py` | the kit, GGUF header stubs, Loom IR kernel hashes |
 | `loom_next/corpus.json` | per published model: architecture, `inspect_gguf.py` output, reviewed `llm_config.json` |
 | `hub/` | the 51 published loom-fun packages, weights excluded |
+| `.github/workflows/port.yml` | manually dispatched workflow: port a Hugging Face GGUF, save the package as an artifact |
