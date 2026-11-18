@@ -2,7 +2,8 @@
 
 **The generator alone reproduces all 52 published models.** Each of the 52 GGUF models published on
 [huggingface.co/loom-fun](https://huggingface.co/loom-fun) was rebuilt from its GGUF header with no LLM and no
-per-model config, and every package came out with exactly the published kernels.
+per-model config, and every package came out with exactly the published kernels and the published per-GPU presets
+(R9700, 16 GB gfx1201, Radeon 890M).
 
 **Targets Loom 0.2.0** (`hrx-loom` 0.2.0), the version every loom-fun package is published for.
 
@@ -16,7 +17,7 @@ Normally, an AI agent ports each model to Loom from scratch. loom-next generates
 header. If a new model only uses what already-published models use, it builds the package in under a minute. If not,
 it stops and lists exactly what an LLM or a human needs to do.
 
-> **Tested on all 52 published GGUF models:** 52/52 rebuilt identically. Judged as if each were new, `port` would
+> **Tested on all 52 published GGUF models:** 52/52 rebuilt identically, kernels and `model.json` presets. Judged as if each were new, `port` would
 > stop for a review on 9 of them, mostly the only published model of their architecture. None was silently wrong.
 > [Details and limits →](docs/evaluation.md)
 
@@ -32,6 +33,10 @@ header:
    prints a to-do list.
 3. **Build and compare.** The generator's `build.py` writes the package, and loom-next checks every kernel against the
    published packages. Kernels identical to published ones were already validated on hardware.
+4. **Add the per-GPU presets.** `presets.py` adds a `model.json` preset for each GPU that needs settings beyond the
+   default ones (`chat-r9700`, `chat-16gb`, `chat-gfx1150`). The R9700's is computed from the package's own memory
+   sizing; the 16 GB class and the Radeon 890M take the context measured on those GPUs
+   (`loom_next/choices/device/<family>/<device>/results.json`).
 
 When a new model needs something the generator doesn't do yet, the fix goes into the generator (or an architecture's
 overlay, or a model's tuning choices in `loom_next/choices/`), and `evaluate` checks that the 52 published models
@@ -118,9 +123,9 @@ This takes about 3 minutes on a 32-thread CPU. See [docs/evaluation.md](docs/eva
 | `loom_next/coverage.py` | the "N% already published" estimate, and the kernels no published package has |
 | `loom_next/workspace.py` | sets up a build workspace (generator + overlay + patch) and runs it |
 | `loom_next/corpus.py`, `gguf_header.py`, `hf.py`, `loom_ir.py` | reading the corpus, GGUF headers, Hugging Face repos and `.loom` kernels |
-| `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`) |
+| `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets (`presets.py`) |
 | `loom_next/overlays/` | per-architecture additions to the generator (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `lfm2moe`, `qwen4exp`) |
-| `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves |
+| `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves, and the devices (memory, preset source, measured results) |
 | `corpus/` | every published model: header dumps, published config and tokenizer (`headers/`), build settings (`models.json`) |
 | `hub/` | the published loom-fun packages (Loom 0.2.0), without weights |
 

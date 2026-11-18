@@ -12,6 +12,7 @@ rather than a GGUF, so it isn't part of the corpus.
 | outcome | models |
 |---|---|
 | **Identical to the published package** | **52/52** |
+| **`model.json` presets identical to the published ones** (default and per GPU) | **52/52** |
 | `port` would stop for a review, judged as if the model were new | 9 |
 | Not identical and not stopped (silently wrong) | **0** |
 
@@ -44,6 +45,30 @@ None of these keys changes a kernel:
 * **Qwen3.8-Flash-Next (`catalog`, `serve`, `mtp`, `mrope`):** a hand-written catalog package. `catalog.py` writes these
   keys from the overlay's `catalog/catalog.json` during the build.
 
+### The per-GPU presets
+
+A published `model.json` has its default preset (`chat`, sized for Strix Halo) and, where a GPU needs other settings,
+a preset for that GPU: `chat-r9700` on 34 models, `chat-16gb` on 32 and `chat-gfx1150` on 1. The generator's
+`presets.py` writes them, from where each device node says (`preset_from` in its `device.json`):
+
+* **R9700 (`fit`): computed.** The KV positions left in the R9700's 34 GB after the weights, the largest program's
+  scratch at the preset's prefill chunk, the recurrent state, 0.65 × the vision projector and 2 GB of headroom. The
+  preset serves that context when the native one doesn't fit. The R9700 is served with fixed backing, so the pool is
+  also capped to it. The model's `exec.*` choices for the device go on top (a smaller prefill chunk, a smaller cache
+  target, a measured context limit).
+* **16 GB gfx1201 class and Radeon 890M (`results`): measured.** The context one request reached on an RX 9070 XT, or on
+  an HP OmniBook's 890M, is data, in `results.json` next to the device's `device.json`. A model with no entry there
+  gets no preset for that GPU.
+
+Two kinds of values were not derivable and are recorded as data:
+
+* **Four R9700 limits** (Nanbeige4.3-33B, Laguna-XS-2.1, gemma-4-12B, gemma-4-31B): their published R9700 context
+  counted 2 GiB more resident memory than the package's sizing. That is hrx-loom 0.2's default prefix-cache target,
+  which fixed backing allocates eagerly. Counting it for every model instead matches only 37 of the 52, so these are
+  `exec.context_cap` rules in `loom_next/choices/model/<slug>/`.
+* **Nemotron-3.5-Bolt's 16 GB prefill chunk** (1024, against 2048 in its default preset): an `execution` override in
+  its `results.json` entry.
+
 ## Where the generator's config came from
 
 These packages were first published by an AI agent that ran the generator, reviewed its draft config and corrected it.
@@ -68,7 +93,9 @@ and blank lines are removed, and each block is hashed. Two packages are identica
 block hashes.
 
 This comparison skips some parts of a package: `global.rodata` blocks (constant data, such as chat-template strings),
-`config.def` blocks, and non-`.loom` files such as JSON metadata.
+and `config.def` blocks. Of the JSON metadata, only `model.json`'s `presets` block is compared, field by field and in
+order. The `origins` references, `model.json.lock` and `info.json` come from loom-fun's publishing step, not from the
+generator.
 
 ## Limits
 
@@ -91,8 +118,8 @@ Measured on one desktop (32-thread CPU, Windows), with no GPU involved.
 * **One `port`: about 45 s.** That covers reading the header over HTTP, building with the generator and comparing
   every kernel with the published packages.
 * **`triage` alone: about 17 s** for a Hugging Face repo, or about 12 s for a published model.
-* **The full evaluation: under 3 minutes (163 s).** It runs 52 builds, 30 at a time. Sharing the CPU slows each build
-  to a median of 38 s (22 s to 128 s).
+* **The full evaluation: under 3 minutes (154 s).** It runs 52 builds, 30 at a time. Sharing the CPU slows each build
+  to a median of 36 s (19 s to 119 s).
 
 ## Reproduce it
 
@@ -106,9 +133,10 @@ It ends with:
 
 ```
 generator alone, identical to the published package: 52/52
+model.json presets (default + per device) identical to the published ones: 52/52
 port would stop for a review, judged as if new: 9/52 (0 of them not identical)
 not identical and not stopped (silently wrong): 0
-time: 52 builds in 163 s wall clock (30 jobs); per model median 38 s, min 22 s, max 128 s
+time: 52 builds in 154 s wall clock (30 jobs); per model median 36 s, min 19 s, max 119 s
 ```
 
 `--slugs A,B` rebuilds only some models, and `--jobs N` sets the parallelism. Per-model results are written to

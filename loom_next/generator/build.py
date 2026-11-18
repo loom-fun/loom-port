@@ -970,6 +970,20 @@ for dev, n in chunks.items():
         alt = copy.deepcopy(card["presets"][first])
         alt["execution"]["prefill_capacity"] = n
         card["presets"][f"{first}{dual_target.PRESET_SUFFIXES[dev]}"] = alt
+# The per-device presets (presets.py): what stays resident at a preset's prefill chunk and rows, as the devices' memory fit counts it
+# (the image producer's scratch is 0.65 x the projector: Glimmer-30B served 48k tokens but failed images at 64k on 34 GB).
+import presets  # noqa: E402
+_mmproj = os.path.getsize(cfg["vision"]["mmproj"]) if os.path.isfile((cfg.get("vision") or {}).get("mmproj") or "") else 0
+_llm = os.path.join(pkg, "program", "llm.loom")
+
+
+def resident(prefill, rows):
+    prefill, rows = prefill or a.prefill, rows or a.rows
+    fixed = int(weights_bytes + program_scratch(_llm, prefill, rows) + 2 * rows * recurrent_bytes + 0.65 * _mmproj)
+    return fixed, kv_per_position, min(native, KERNEL_CONTEXT)
+
+
+card = presets.add(card, cfg, a.slug, DRAFT["kind"] if DRAFT else None, resident)
 # Dual-target (RDNA3 + RDNA4) programs: every program file that has a `K_rdna4` twin kernel selects it per device
 # (dual_target.py; LOOM_RDNA4=0 turns it off, and files without twins are left as they are).
 dual_target.apply_dir(os.path.join(pkg, "program"))

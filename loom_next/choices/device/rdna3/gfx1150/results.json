@@ -1,0 +1,16 @@
+{
+ "schema": "loom-next/device-results/1",
+ "device": "gfx1150",
+ "measured": "Evidence (perf, Vulkan baseline, gates, roofline): .github/scripts/devlab_perf.sh job unsloth-qwen3-5-4b-loom run on this laptop on a stock Ubuntu host (RLIMIT_MEMLOCK 8 MiB, no root, no LD_PRELOAD), the whole job inside `systemd-run --user -p SystemCallFilter=~io_uring_setup -p SystemCallErrorNumber=ENOSYS` (IREE's POSIX I/O backend), loom-serve in the default --parameter_mode=file; steps func, gates dev, perf x2 + long x2, c4, llama.cpp ROCm b1374 and Vulkan b12211 (46 min); ingested with make_info.py perf/gates/roofline --source-kind machine. --parameter_mode=preload (the card's serve flag) spot-checked afterwards on the same machine without the prefix: decode, prefill 1k/2k and streams4 within +-2 %. max_context: build.py fit at a 14 GiB budget (63488), confirmed by one 62227-token request that completes (next size: HTTP 400, server healthy)",
+ "hrx_loom": "0.2.0",
+ "preset_always": false,
+ "models": {
+  "unsloth-Qwen3.5-4B-loom": {
+   "fits": true,
+   "max_context": 63488,
+   "native_context": 262144,
+   "date": "2026-11-16",
+   "note": "--parameter_mode=preload is required on a stock host (8 MiB memlock; default file mode fails at the first request). Evidence: the full methodology ran in file mode under a no-root seccomp prefix (same programs); preload was checked on the same machine: decode 31.7/31.6 vs 31.1, prefill 1k/2k 1016/1029 vs 996/1016, streams4 82.6 vs 82.3, decode_2k within the acceptance spread; host RSS +3.4 GiB. 262144 is refused under a GTT-sized budget on 0.2.0 (code 8); depth 3 / chunk 1024 measured best"
+  }
+ }
+}

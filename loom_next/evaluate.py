@@ -10,6 +10,21 @@ from . import corpus, coverage, loom_ir, workspace
 from .triage import stops
 
 
+def presets_diff(got, want):
+    """What differs between two model.json "presets" blocks: ["chat-r9700.execution.context_capacity: 35840, published 36864", ...]."""
+    out = [f"{p}: not published" for p in got if p not in want] + [f"{p}: missing" for p in want if p not in got]
+    if [p for p in got if p in want] != [p for p in want if p in got]:
+        out.append(f"order {list(got)}, published {list(want)}")
+    for p in (p for p in want if p in got):
+        for k in sorted(set(got[p]) | set(want[p])):
+            g, w = got[p].get(k), want[p].get(k)
+            if isinstance(g, dict) and isinstance(w, dict):
+                out += [f"{p}.{k}.{f}: {g.get(f)}, published {w.get(f)}" for f in sorted(set(g) | set(w)) if g.get(f) != w.get(f)]
+            elif g != w:
+                out.append(f"{p}.{k}: {g}, published {w}")
+    return out
+
+
 def rebuild(slug, out):
     """inspect_gguf.py + build.py on the model's header stubs, with its deployment inputs -> (slug, result, seconds)."""
     t0 = time.time()
@@ -32,7 +47,9 @@ def rebuild(slug, out):
             return slug, dict(res, error="build: " + o.strip().splitlines()[-1][-200:]), time.time() - t0
         got, want = loom_ir.l0set(os.path.join(work, "pkg", "program")), loom_ir.l0set(corpus.programs(slug))
         res.update(identical=set(got) == set(want), want=len(want), hit=len(set(got) & set(want)),
-                   missing=sorted({want[h][0] for h in set(want) - set(got)})[:12])
+                   missing=sorted({want[h][0] for h in set(want) - set(got)})[:12],
+                   presets=presets_diff(json.load(open(os.path.join(work, "pkg", "model.json"), encoding="utf-8"))["presets"],
+                                        json.load(open(os.path.join(corpus.HUB, slug, "model.json"), encoding="utf-8"))["presets"]))
         return slug, res, time.time() - t0
     except Exception as e:  # noqa: BLE001
         return slug, {"error": repr(e)[:300]}, time.time() - t0
@@ -71,7 +88,12 @@ def evaluate(a):
             print(f"  {s[:50]:50} identical; its published llm_config.json also differs in {results[s]['config_diff']}")
     for s in stopped:
         print(f"  {s[:50]:50} port would stop: {'; '.join(t[:70] for t in results[s]['stops'][:4])}"[:220])
+    for s in sorted(results):
+        if results[s].get("presets"):
+            print(f"  {s[:50]:50} model.json presets differ: {'; '.join(results[s]['presets'][:4])}"[:220])
+    presets_same = sorted(s for s, r in results.items() if "presets" in r and not r["presets"])
     print(f"\ngenerator alone, identical to the published package: {len(same)}/{n}")
+    print(f"model.json presets (default + per device) identical to the published ones: {len(presets_same)}/{n}")
     print(f"port would stop for a review, judged as if new: {len(stopped)}/{n} ({len(set(stopped) - set(same))} of them not identical)")
     print(f"not identical and not stopped (silently wrong): {len(silent)}" + (f" {silent}" if silent else ""))
     secs = sorted(r["seconds"] for r in results.values())
