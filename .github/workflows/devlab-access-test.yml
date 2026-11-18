@@ -1,0 +1,29 @@
+name: devlab-access-test
+
+on:
+  push:
+    branches: [devlab-access-test]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: strix-halo
+            labels: [strix-halo, devlab-dispatch, Linux, self-hosted]
+          - name: r9700
+            labels: [self-hosted, devlab-dispatch, radeon-r9700]
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.labels }}
+    timeout-minutes: 10
+    steps:
+      - name: runner info
+        run: |
+          echo "runner: $RUNNER_NAME"
+          uname -a
+          ls -l /dev/kfd /dev/dri 2>&1 || true
+          (rocminfo 2>/dev/null || true) | grep -m3 -E 'Marketing Name|gfx' || true
