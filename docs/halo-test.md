@@ -56,7 +56,7 @@ reasoning into the reply and never called a tool in the agent loop. Qwen3.5-27B 
 |---|---|---|
 | gemma-3-4b-it | new size | linear ×8 RoPE scaling, which the generator doesn't implement (the only published Gemma 3 is the 1B) |
 | gemma-3-12b-it | new size | the same RoPE scaling |
-| Qwen3-VL-2B-Instruct | new size | the generator only guesses the RoPE type for the `qwen3vl` architecture |
+| Qwen3-VL-2B-Instruct | new size | the generator only guessed the RoPE type for the `qwen3vl` architecture (fixed since: see next steps) |
 | openai gpt-oss-safeguard-20b | fine-tune of gpt-oss-20b | its chat template formats tools and reasoning history differently from gpt-oss-20b's |
 | Huihui-Qwen3-8B-abliterated-v2 | fine-tune of Qwen3-8B | its GGUF has no chat template, so the generator couldn't derive a chat block |
 
@@ -78,20 +78,16 @@ The `huihui-ai` repo has no GGUF, so `mradermacher/Huihui-Qwen3-8B-abliterated-v
 Kernels were never the problem: even the 5 stopped models had 93–100% of their kernels published. Every stop came
 from a missing generator feature or from config and chat-template metadata, which points to these fixes:
 
-1. **Learn which generator warnings past reviewers accepted.** Fixes Qwen3-VL-2B.
-   * Both published Qwen3-VL packages (4B and 8B) trip the same `rope_type 'neox' is a guess` warning, and their
-     reviewers kept the generator's value.
-   * The other setting the 2B needed, `mrope`, is already learned.
-   * Treating these warnings as resolved would also remove 10 of the 15 unnecessary stops in the
-     [52-model evaluation](evaluation.md).
+1. **Done: the generator knows the `qwen3vl` RoPE type and reads `mrope` from the header.** Qwen3-VL-2B now passes
+   `triage` with no LLM (100% of its kernels published). It hasn't been run on the GPU since.
 2. **Inherit the chat template from the base model.**
    * Huihui's GGUF has no `tokenizer.chat_template`, but its header names `Qwen/Qwen3-8B`, which is published, as its
      base model.
    * gpt-oss-safeguard's template differs from the published gpt-oss-20b's only by Unsloth's known fixes (tool-call
      arguments, `developer_instructions`, thinking in history).
-   * In both cases, reusing the base model's reviewed chat block should work. The GPU agent gate has to confirm it.
+   * In both cases, reusing the base model's published chat block should work. The GPU agent gate has to confirm it.
 3. **Add linear RoPE scaling to the generator (`loom_next/generator/`).** This unlocks Gemma 3 4B, 12B and 27B.
-   The 27B also needs its query scale. The generator lives in loom-next, so this fix is made here.
+   The 27B also needs its query scale.
 
-These three steps should take this set from 5 working models to all 10. That's a projection until each model passes
-the gates.
+These steps should take this set from 5 working models to all 10. That's a projection until each model passes the
+gates.

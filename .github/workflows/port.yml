@@ -90,7 +90,7 @@ jobs:
             if [ "$OUTCOME" = success ]; then
               echo "**Ported with no LLM.** Download the \`loom-package-${{ steps.name.outputs.slug }}\` artifact."
             else
-              echo "**Not ported:** this model needs an LLM review (see the flags below), or the build failed."
+              echo "**Not ported:** this model needs an LLM or a person (see the stops below), or the build failed."
             fi
             echo; echo '### Triage'; echo '```'; cat "$r/triage.txt" 2>/dev/null; echo '```'
             echo; echo '### Port'; echo '```'; cat "$r/port.txt" 2>/dev/null; echo '```'

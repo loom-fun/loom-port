@@ -13,8 +13,17 @@ import sys
 import gguf
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import catalog  # noqa: E402
 import chat_probe  # noqa: E402
 import formats  # noqa: E402
+
+# A workspace with a catalog package (overlays/qwen4exp) serves hand-written programs: the generator's kernel coverage
+# warnings (architecture, head_dim, formats) don't apply to it.
+CATALOG = catalog.find() is not None
+# Architectures whose RoPE type and layout the generator was checked against (llama.cpp src/models/<arch>.cpp); an
+# overlay adds its own.
+KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3", "qwen3moe",
+               "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "muse-glimmer"}
 
 path, out = sys.argv[1], sys.argv[2]
 r = gguf.GGUFReader(path)
@@ -93,8 +102,7 @@ cfg = {
 if layer_heads:
     cfg["layer_heads"] = layer_heads[:L]
     print(f"query heads per layer: {sorted(set(layer_heads))}")
-if arch not in ("llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3",
-                "qwen3moe", "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna"):
+if arch not in KNOWN_ARCHS and not CATALOG:
     print(f"WARNING: arch {arch!r} is unknown to the generator: rope_type '{cfg['rope_type']}' is a guess (neox pairs d/d+D/2, "
           "norm pairs 2d/2d+1; llama4-style models are norm). Check llama.cpp's src/models/<arch>.cpp (LLAMA_ROPE_TYPE_*) "
           "before trusting a golden FAIL or PASS")
@@ -128,6 +136,14 @@ if arch == "muse-glimmer" and cfg["sliding_layers"]:
 rope_dims = A("rope.dimension_count")
 if rope_dims and rope_dims != head_dim:
     cfg["rope_dims"] = rope_dims
+# Multimodal RoPE: the rotary pairs split into (time, height, width, -) position sections. llama.cpp's
+# LLAMA_ROPE_TYPE_MROPE (qwen2vl) gives each section a contiguous run of pairs; IMROPE (qwen3vl, qwen35) interleaves them.
+_sections, _order = A("rope.dimension_sections"), A("rope.section_order")
+if _sections and _order is not None:
+    print(f"NOTE: multimodal RoPE section order {_order!r} is not implemented: plain RoPE, which is exact for text (every "
+          "section carries the same position) but not for image tokens")
+elif _sections:
+    cfg["mrope"] = {"sections": [int(s) for s in _sections[:4]], "interleaved": arch != "qwen2vl"}
 # Llama-3-style RoPE frequency factors (rope_freqs.weight, one per rotary pair: llama.cpp divides that pair's
 # frequency by it; Llama 3.1/3.2: 1 for high frequencies, up to 32 for low ones). Gemma 4's 1e30 cut is its kit's.
 if arch != "gemma4":
@@ -322,7 +338,7 @@ if A("expert_count"):
     exps = lambda layers: {tensors[f"blk.{i}.ffn_{p}_exps.weight"]["type"] for i in layers for p in ("gate", "up", "gate_up", "down")
                            if f"blk.{i}.ffn_{p}_exps.weight" in tensors}
     bad = exps(range(cfg["moe"]["leading_dense"], L)) - set(gen_moe.FMT)
-    if bad:
+    if bad and not CATALOG:
         print("WARNING: no kernels for", sorted(bad), "- the MoE expert kernels (gen_moe.py) decode", sorted(gen_moe.FMT))
     if cfg.get("mtp") and exps(cfg["mtp"]["layers"]) - set(gen_moe.FMT):
         print(f"NOTE: the MTP block's experts are {sorted(exps(cfg['mtp']['layers']))}, which the MoE expert kernels don't decode: "
@@ -338,6 +354,11 @@ if template:
     try:
         bos_text = tokens[field("tokenizer.ggml.bos_token_id")] if field("tokenizer.ggml.bos_token_id") is not None else ""
         chat, notes = chat_probe.derive(template, bos_text)
+        # A template that renders reasoning in history reads as thinking "always", which can't tell a model that never
+        # reasons (Qwen3-*-Instruct-2507) from one that always does (Flint, LFM2.5); the GGUF's finetune name can.
+        if chat["thinking"] == "always" and (field("general.finetune") or "").lower() == "instruct":
+            chat = chat_probe.thinking_never(chat)
+            notes.append("finetune 'Instruct': thinking never (the template's generation prompt, no think_open)")
         for n in notes:
             print("chat note:", n)
         results = chat_probe.verify(template, chat, bos_text)
@@ -362,14 +383,14 @@ if template:
 fmts = sorted({v["type"] for k, v in tensors.items() if k.endswith(".weight") and len(v["shape"]) == 2})
 print(f"{cfg['name']}: arch={arch} L={L} H={H} heads={heads}/{cfg['kv_heads']} d={head_dim} ffn={cfg['ffn']} vocab={vocab} formats={fmts}")
 unsupported = [f for f in fmts if f not in formats.DECODES]   # what gen_llm.py decodes (formats.py)
-if unsupported:
+if unsupported and not CATALOG:
     print("WARNING: no kernels for", unsupported, "- add dequant helpers")
-if head_dim not in (64, 128, 256):
+# Gemma 4's global layers (head_dim 512) take overlays/gemma4's attention.
+if head_dim not in (64, 128, 256) and not (arch == "gemma4" and head_dim == 512) and not CATALOG:
     print("WARNING: head_dim", head_dim, "is not 64, 128 or 256: the attention kernels support only those")
 if cfg["chat"] is None:
     print("WARNING: no chat block; fill it by hand from tokenizer.chat_template (fields: see chat_probe.py)")
-if arch == "qwen4exp":   # hyper-connections, per-layer-embedding hash table, sparse indexed attention: no generator kernels
-    print("NOTE: arch qwen4exp is ported from a catalog package (overlays/qwen4exp): the "
-          "generator-coverage warnings above (arch unknown, head_dim, no kernels for q5_1, 12 query heads per KV head) do not apply")
+if CATALOG:
+    print("NOTE: ported from a catalog package (catalog/): the generator's kernel coverage was not checked")
 json.dump(cfg, open(out, "w"), indent=1)
 print("wrote", out)

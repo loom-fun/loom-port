@@ -17,6 +17,17 @@
     "exec.prefill_capacity": 4096
    },
    "evidence": "migrated from the R9700 fit table (.github/devlab/r9700_fit.json r9700_execution / ctx_cap, measured on the R9700 DevLab runner; #609 #613 #615 #617 #618 #619 #628 #630); values unchanged"
+  },
+  {
+   "when": {
+    "devices": [
+     "rdna4"
+    ]
+   },
+   "set": {
+    "prefill.gemm.f16o_swiglu": true
+   },
+   "evidence": "the R9700 prefill stack of #656 (f16-output swiglu GEMMs, flash2 trims, the key-split two-heads-per-wave head_dim 512 flash twin), published as llm_config rdna4_f16_ffn"
   }
  ]
 }

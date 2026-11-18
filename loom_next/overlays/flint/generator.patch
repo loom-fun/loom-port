@@ -1,17 +1,16 @@
 diff --git a/inspect_gguf.py b/inspect_gguf.py
-index 552738b..fdbcfc4 100644
+index 7d229da..afbf9f0 100644
 --- a/inspect_gguf.py
 +++ b/inspect_gguf.py
-@@ -94,7 +94,7 @@ if layer_heads:
+@@ -102,6 +102,7 @@ cfg = {
+ if layer_heads:
      cfg["layer_heads"] = layer_heads[:L]
      print(f"query heads per layer: {sorted(set(layer_heads))}")
- if arch not in ("llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3",
--                "qwen3moe", "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna"):
-+                "qwen3moe", "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "flint"):
++KNOWN_ARCHS.add("flint")
+ if arch not in KNOWN_ARCHS and not CATALOG:
      print(f"WARNING: arch {arch!r} is unknown to the generator: rope_type '{cfg['rope_type']}' is a guess (neox pairs d/d+D/2, "
            "norm pairs 2d/2d+1; llama4-style models are norm). Check llama.cpp's src/models/<arch>.cpp (LLAMA_ROPE_TYPE_*) "
-           "before trusting a golden FAIL or PASS")
-@@ -279,6 +279,10 @@ if _other or len(set(_qkv.values())) > 1 or (any(_qkv.values()) and cfg["attn_ga
+@@ -295,6 +296,10 @@ if _other or len(set(_qkv.values())) > 1 or (any(_qkv.values()) and cfg["attn_ga
  elif _attn and _qkv[_attn[0]]:
      cfg["attn_bias"] = list(_qkv[_attn[0]])
      print(f"attention biases: {cfg['attn_bias']} (added by g_qk_rope_store)")
@@ -22,7 +21,7 @@ index 552738b..fdbcfc4 100644
  # Attention sinks (one learned logit per query head, added to the softmax denominator).
  cfg["attn_sinks"] = "blk.0.attn_sinks.weight" in tensors
  # MoE FFN (gen_moe.py) after the leading dense layers: router (f32/bf16), top-k, optional selection bias, shared
-@@ -359,6 +363,13 @@ if template:
+@@ -380,6 +385,20 @@ if template:
              print("WARNING: the derived chat block does not reproduce the template (FAIL above); fix it by hand")
      except (chat_probe.ProbeError, ValueError, KeyError) as e:
          print("WARNING: chat template not derivable automatically:", e)
@@ -30,6 +29,13 @@ index 552738b..fdbcfc4 100644
 +eog = field("tokenizer.ggml.eog_token_ids")
 +if isinstance(eog, list):
 +    cfg["extra_eos_ids"] = sorted(set(cfg["extra_eos_ids"]) | {int(i) for i in eog if int(i) != eos})
++# Flint's turns have no closing token: a reply ends where the next turn opens (a GGUF without eog_token_ids leaves
++# them out). After tool calls that is the tool-result opener, after an answer the user turn.
++if arch == "flint":
++    cfg["extra_eos_ids"] = sorted(set(cfg["extra_eos_ids"]) | {tokens.index(t) for t in ("<|user|>", "<|observation|>", "<|developer|>")
++                                                                 if t in tokens} - {eos})
++    if cfg["chat"] is not None:
++        cfg["chat"].update(stop_after_calls="<|observation|>", stop_after_answer="<|user|>")
 +# A chat format without a message suffix needs a terminal marker: the EOS token text.
 +if cfg["chat"] is not None and not cfg["chat"].get("terminal") and eos is not None:
 +    cfg["chat"]["terminal"] = tokens[eos]

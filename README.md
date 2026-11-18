@@ -1,9 +1,8 @@
 # loom-next
 
-**Converted 46/52 models with no LLM in the loop.** Each of the 52 GGUF models published on
-[huggingface.co/loom-fun](https://huggingface.co/loom-fun) was hidden from the corpus in turn and rebuilt using only
-the other 51. In 46 cases the result was byte-identical to the package the normal, LLM-reviewed porting flow produced.
-All 6 others were flagged as "needs an LLM" *before* building, so none was silently wrong.
+**The generator alone reproduces all 52 published models.** Each of the 52 GGUF models published on
+[huggingface.co/loom-fun](https://huggingface.co/loom-fun) was rebuilt from its GGUF header with no LLM and no
+per-model config, and every package came out with exactly the published kernels.
 
 **Targets Loom 0.2.0** (`hrx-loom` 0.2.0), the version every loom-fun package is published for.
 
@@ -11,38 +10,40 @@ All 6 others were flagged as "needs an LLM" *before* building, so none was silen
 aren't downloaded.
 
 ## Overview
-**Port models to Loom without an LLM, by learning from the models already published on
-[loom-fun](https://huggingface.co/loom-fun).**
+**Port models to Loom without an LLM, and stop when the generator can't be trusted.**
 
-Normally, an AI agent ports each model to Loom from scratch. loom-next learns from past ports instead. If a new model
-looks like ones already published, it builds the package automatically in under a minute. If not, it stops and lists
-exactly what an LLM or a human needs to check.
+Normally, an AI agent ports each model to Loom from scratch. loom-next generates the package directly from the GGUF
+header. If a new model only uses what already-published models use, it builds the package in under a minute. If not,
+it stops and lists exactly what an LLM or a human needs to do.
 
-> **Tested on all 52 published GGUF models**, each hidden in turn and rebuilt from the other 51: 31 converted fully
-> automatically, 15 more came out right but stopped for a check, and the other 6 were flagged before building.
-> None was silently wrong. [Details and limits →](docs/evaluation.md)
+> **Tested on all 52 published GGUF models:** 52/52 rebuilt identically. Judged as if each were new, `port` would
+> stop for a review on 9 of them, mostly the only published model of their architecture. None was silently wrong.
+> [Details and limits →](docs/evaluation.md)
 
 ## How it works
 
-The package generator (`loom_next/generator/`) builds a whole package, with thousands of kernels, from two inputs: the
-model file's header and a short config. Most of that config comes straight from the header. The AI reviewer only
-corrected a few settings, and the same corrections come up again and again.
+The package generator (`loom_next/generator/`) builds a whole package, with thousands of kernels, from the model file's
+header:
 
-So loom-next learns those corrections:
+1. **Read the header.** loom-next downloads only the first few MB of the GGUF, not the weights. The generator's
+   `inspect_gguf.py` turns it into a config: sizes, RoPE, quant formats, chat block and so on.
+2. **Stop when unsure.** If the model needs a kernel no published package has, or the generator warns that it is
+   guessing (an unknown architecture, an unsupported layout, a chat template it can't reproduce), loom-next stops and
+   prints a to-do list.
+3. **Build and compare.** The generator's `build.py` writes the package, and loom-next checks every kernel against the
+   published packages. Kernels identical to published ones were already validated on hardware.
 
-1. **Read the header.** It downloads only the first few MB of the GGUF, not the weights, and drafts a config with the
-   generator's `inspect_gguf.py`.
-2. **Apply past corrections.** If reviewers always made the same fix for this kind of model, it applies that fix.
-3. **Stop when unsure.** If the model has anything the past ports never covered, it stops and prints a to-do list.
-4. **Build and compare.** It builds the package and checks every kernel against the published packages. Kernels
-   identical to published ones were already validated on hardware.
+When a new model needs something the generator doesn't do yet, the fix goes into the generator (or an architecture's
+overlay, or a model's tuning choices in `loom_next/choices/`), and `evaluate` checks that the 52 published models
+still come out identical.
 
 Example triage output:
 
 ```
 == unsloth/Qwen3-32B-GGUF  (arch qwen3)
 kernels : 79% already published, 21% re-specialized by the generator, 0% new
-config  : inspect_gguf.py (overlay none) + 0 learned review rule(s) []
+config  : inspect_gguf.py (overlay none)
+chat    : derived from the template, every probe OK or unsupported by it
 verdict : NO LLM - build, then the golden/e2e check (all kernels have published twins)
 ```
 
@@ -106,22 +107,21 @@ the model needs a review, the run fails and the report explains why.
 python -m loom_next evaluate
 ```
 
-This takes about 4 minutes on a 32-thread CPU. See [docs/evaluation.md](docs/evaluation.md).
+This takes about 3 minutes on a 32-thread CPU. See [docs/evaluation.md](docs/evaluation.md).
 
 ## What's in the repo
 
 | path | what it is |
 |---|---|
-| `loom_next/cli.py` | the commands: `triage`, `port`, `evaluate`, `corpus` |
-| `loom_next/triage.py`, `port.py`, `evaluate.py` | one module per command |
-| `loom_next/review.py` | learning the corrections from past reviews, and the safety checks |
-| `loom_next/coverage.py` | the "N% already published" estimate |
+| `loom_next/cli.py` | the commands: `triage`, `port`, `evaluate` |
+| `loom_next/triage.py`, `port.py`, `evaluate.py` | one module per command; `triage.stops` decides when `port` stops |
+| `loom_next/coverage.py` | the "N% already published" estimate, and the kernels no published package has |
 | `loom_next/workspace.py` | sets up a build workspace (generator + overlay + patch) and runs it |
 | `loom_next/corpus.py`, `gguf_header.py`, `hf.py`, `loom_ir.py` | reading the corpus, GGUF headers, Hugging Face repos and `.loom` kernels |
 | `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`) |
 | `loom_next/overlays/` | per-architecture additions to the generator (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `lfm2moe`, `qwen4exp`) |
 | `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves |
-| `corpus/` | every published model: header dumps, reviewed config and tokenizer (`headers/`), build settings (`models.json`), learned review data (`reviews.json`) |
+| `corpus/` | every published model: header dumps, published config and tokenizer (`headers/`), build settings (`models.json`) |
 | `hub/` | the published loom-fun packages (Loom 0.2.0), without weights |
 
 The generator, overlays and choices started as a copy of [loom-skills](https://github.com/loom-fun/loom-skills) at tag

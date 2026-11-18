@@ -1,11 +1,11 @@
-"""`port ORG/REPO`: build the Loom package of a Hugging Face GGUF with the learned review, no LLM. Stops when unsure."""
+"""`port ORG/REPO`: build the Loom package of a Hugging Face GGUF with the generator alone, no LLM. Stops when unsure."""
 import json
 import os
 import shutil
 import sys
 
-from . import corpus, coverage, gguf_header, hf, loom_ir, review, workspace
-from .triage import inspect_dumps, overlay_for
+from . import corpus, coverage, gguf_header, hf, loom_ir, workspace
+from .triage import inspect_dumps, stops
 
 
 def added_tokens(stub_path):
@@ -25,7 +25,7 @@ def projector(d):
 
 
 def port(a):
-    models, rows = corpus.models(), review.load_corpus()
+    models = corpus.models()
     main_f, mmproj_f = hf.pick_gguf(a.repo, a.quant)
     slug = a.repo.replace("/", "-") + "-loom"
     work = os.path.abspath(a.out or os.path.join(os.getcwd(), "out", slug))
@@ -42,14 +42,14 @@ def port(a):
     print(f"    {arch}: {100 * s['have']:.0f}% of kernels already published, {100 * s['regen']:.0f}% re-specialized, "
           f"{100 * s['new']:.0f}% new {s['new_units']}")
 
-    overlay = overlay_for(arch, rows)
-    fresh, warns = inspect_dumps(dumps, main_name, overlay, work)
-    if fresh is None:
+    overlay = workspace.OVERLAY_OF.get(arch)
+    cfg, warns = inspect_dumps(dumps, main_name, overlay, work)
+    if cfg is None:
         sys.exit(f"[2] inspect_gguf.py failed: {warns}")
     kit = os.path.join(work, "kit")
-    cfg, flags, applied = review.review(fresh, rows, review.keys_of_header(dumps[main_name]))
-    print(f"[2] overlay {overlay or 'none'} inspect + rules {applied}; flags {flags}; generator warnings {warns}")
-    if flags or warns or s["new_units"]:
+    todo = stops(cfg, warns, s["new_units"])
+    print(f"[2] config from inspect_gguf.py (overlay {overlay or 'none'})" + "".join(f"\n    stop: {t[:150]}" for t in todo))
+    if todo:
         sys.exit("    -> needs an LLM, stopping")
 
     added = added_tokens(os.path.join(work, main_name))
@@ -67,9 +67,9 @@ def port(a):
         json.dump({"added_tokens": added}, open(os.path.join(work, "tokenizer_min.json"), "w"), separators=(",", ":"))
         print(f"[3] tokenizer_min.json: {len(added)} added tokens from the GGUF vocabulary (serving needs a full tokenizer.json)")
 
-    sib = max((k for k, v in rows.items() if v[0] == arch),
-              key=lambda k: sum(rows[k][2].get(g) == cfg.get(g) for g in ("hidden", "layers", "heads", "kv_heads", "ffn", "vocab")))
-    pcfg = rows[sib][2]
+    same = {k: corpus.published_config(k) for k, m in models.items() if m["arch"] == arch}
+    sib = max(same, key=lambda k: sum(same[k].get(g) == cfg.get(g) for g in ("hidden", "layers", "heads", "kv_heads", "ffn", "vocab")))
+    pcfg = same[sib]
     if mmproj_f and pcfg.get("vision"):
         sib_mm = next(n for n in models[sib]["files"] if "mmproj" in n.lower())
         if projector(corpus.header(models[sib]["files"][sib_mm])) == projector(dumps[os.path.basename(mmproj_f)]):

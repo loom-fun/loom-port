@@ -4,7 +4,7 @@
   loom_next/overlays/<name>/    what an architecture adds: files copied over the generator, and generator.patch applied to it
   loom_next/choices/            the generator choices build.py resolves per model (scope.json rules, device registry)
 
-The generator runs in a copy because an overlay edits it. Every build of a model with an overlay uses that overlay.
+The generator runs in a copy because an overlay edits it. Every model of an architecture in OVERLAY_OF uses that overlay.
 """
 import importlib.util
 import json
@@ -18,6 +18,8 @@ GENERATOR = os.path.join(HERE, "generator")
 OVERLAYS = os.path.join(HERE, "overlays")
 CHOICES = os.path.join(HERE, "choices")
 _NOT_COPIED = ("README.md", "generator.patch")
+OVERLAY_OF = {"flint": "flint", "gemma4": "gemma4", "muse-glimmer": "glimmer", "gpt-oss": "gpt-oss", "lfm2moe": "lfm2moe",
+              "lfm3": "lfm2moe", "qwen4exp": "qwen4exp"}
 
 
 def sh(cmd, cwd, env=None):

@@ -283,10 +283,18 @@ index b7ff1b1..2c806cb 100644
      from gen_gemm_rdna4 import f16o_swiglu as _f16o_env
      if _f16o_env(CFG):
 diff --git a/inspect_gguf.py b/inspect_gguf.py
-index 552738b..8b555a7 100644
+index 7d229da..e1d1a5e 100644
 --- a/inspect_gguf.py
 +++ b/inspect_gguf.py
-@@ -289,45 +289,29 @@ MOE_DEFAULTS = {"qwen3moe": {"gating": 1, "norm_weights": True}, "qwen35moe": {"
+@@ -102,6 +102,7 @@ cfg = {
+ if layer_heads:
+     cfg["layer_heads"] = layer_heads[:L]
+     print(f"query heads per layer: {sorted(set(layer_heads))}")
++KNOWN_ARCHS |= {"lfm2moe", "lfm3"}
+ if arch not in KNOWN_ARCHS and not CATALOG:
+     print(f"WARNING: arch {arch!r} is unknown to the generator: rope_type '{cfg['rope_type']}' is a guess (neox pairs d/d+D/2, "
+           "norm pairs 2d/2d+1; llama4-style models are norm). Check llama.cpp's src/models/<arch>.cpp (LLAMA_ROPE_TYPE_*) "
+@@ -305,45 +306,29 @@ MOE_DEFAULTS = {"qwen3moe": {"gating": 1, "norm_weights": True}, "qwen35moe": {"
                  "gemma4": {"gating": 1, "norm_weights": True}, "mellum": {"gating": 1, "norm_weights": True},
                  # gpt-oss: SOFTMAX_WEIGHT (top-k of the biased logits, softmax over the k), LLM_FFN_SWIGLU_OAI_MOE
                  "gpt-oss": {"gating": 3, "norm_weights": False, "act": "swiglu_oai", "swiglu_alpha": 1.702, "swiglu_limit": 7.0}}
@@ -340,7 +348,7 @@ index 552738b..8b555a7 100644
 -    exps = lambda layers: {tensors[f"blk.{i}.ffn_{p}_exps.weight"]["type"] for i in layers for p in ("gate", "up", "gate_up", "down")
 -                           if f"blk.{i}.ffn_{p}_exps.weight" in tensors}
 -    bad = exps(range(cfg["moe"]["leading_dense"], L)) - set(gen_moe.FMT)
--    if bad:
+-    if bad and not CATALOG:
 -        print("WARNING: no kernels for", sorted(bad), "- the MoE expert kernels (gen_moe.py) decode", sorted(gen_moe.FMT))
 -    if cfg.get("mtp") and exps(cfg["mtp"]["layers"]) - set(gen_moe.FMT):
 -        print(f"NOTE: the MTP block's experts are {sorted(exps(cfg['mtp']['layers']))}, which the MoE expert kernels don't decode: "

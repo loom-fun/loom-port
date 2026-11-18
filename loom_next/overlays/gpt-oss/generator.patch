@@ -314,10 +314,10 @@ index 5fffb50..b204d58 100644
 +if __name__ == "__main__":  # last: main() must see the harmony overrides above
      main()
 diff --git a/inspect_gguf.py b/inspect_gguf.py
-index 552738b..2f6a042 100644
+index 7d229da..e3cb656 100644
 --- a/inspect_gguf.py
 +++ b/inspect_gguf.py
-@@ -344,6 +344,9 @@ if template:
+@@ -365,6 +365,9 @@ if template:
          for name, ok, detail in results:
              print("chat", "OK  " if ok else "SKIP" if ok is None else "FAIL", name, "-", detail)
          cfg["chat"] = chat

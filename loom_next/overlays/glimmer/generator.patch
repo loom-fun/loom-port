@@ -210,6 +210,29 @@ index 5fffb50..0916c45 100644
 +
 +if __name__ == "__main__":  # last: main() must see the ATEM overrides above
      main()
+diff --git a/inspect_gguf.py b/inspect_gguf.py
+index 7d229da..8cdc056 100644
+--- a/inspect_gguf.py
++++ b/inspect_gguf.py
+@@ -350,7 +350,17 @@ def generation_block(tpl):
+     return tpl[i:i + 300] if i >= 0 else ""
+ 
+ 
+-if template:
++# muse-glimmer's ATEM channel format is beyond derive(): the hand-written block (chat/atem.json), verified like a derived one.
++if arch == "muse-glimmer" and template:
++    _bos = tokens[field("tokenizer.ggml.bos_token_id")] if field("tokenizer.ggml.bos_token_id") is not None else ""
++    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat", "atem.json"), encoding="utf-8") as _f:
++        cfg["chat"] = json.load(_f)
++    _results = chat_probe.verify(template, cfg["chat"], _bos)
++    for name, ok, detail in _results:
++        print("chat", "OK  " if ok else "SKIP" if ok is None else "FAIL", name, "-", detail)
++    if any(ok is False for _, ok, _ in _results):
++        print("WARNING: chat/atem.json does not reproduce the template (FAIL above); fix it by hand")
++elif template:
+     try:
+         bos_text = tokens[field("tokenizer.ggml.bos_token_id")] if field("tokenizer.ggml.bos_token_id") is not None else ""
+         chat, notes = chat_probe.derive(template, bos_text)
 diff --git a/make_kernel_tests.py b/make_kernel_tests.py
 index 2765e69..f82c90b 100644
 --- a/make_kernel_tests.py

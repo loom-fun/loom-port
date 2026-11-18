@@ -1,10 +1,9 @@
-"""The corpus loom-next learns from: every GGUF model published on loom-fun.
+"""Every GGUF model published on loom-fun: what the generator must reproduce, and what counts as already published.
 
   corpus/models.json        slug -> {"model_id", "arch", "overlay", "build": {context, pool, ...},
                                      "files": {name: {"origin", "repo", "revision", "path", "size", "header"}}}
-  corpus/headers/<slug>/    the GGUF header dumps (gguf_header.py), the reviewed llm_config.json and tokenizer_min.json
+  corpus/headers/<slug>/    the GGUF header dumps (gguf_header.py), the published llm_config.json and tokenizer_min.json
   corpus/blobs/             large header values (vocabularies, chat templates), shared between dumps
-  corpus/reviews.json       slug -> [arch, inspect_gguf.py output, reviewed llm_config.json] (`loom_next corpus` writes it)
   hub/<slug>/               the published package (programs, model.json), without weights
 """
 import json
@@ -15,10 +14,13 @@ from . import gguf_header
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 CORPUS = os.path.join(ROOT, "corpus")
 HEADERS = os.path.join(CORPUS, "headers")
-REVIEWS = os.path.join(CORPUS, "reviews.json")
 HUB = os.path.join(ROOT, "hub")
 
 MEMORY_GIB = "4096"   # never the build machine's RAM: with context and pool given, the budget only has to not clamp them
+# llm_config.json keys that are a package's deployment inputs (its drafter, vision projector, id), not read from the header
+BUILD_INPUTS = ("vision", "draft", "drafter", "assistant", "model_id")
+# ... and keys that only record where a package came from
+PROVENANCE = ("generator", "sdk", "reference", "resolved", "tensors", "gguf", "name")
 
 _MODELS = None
 
@@ -41,9 +43,21 @@ def main_file(m):
     return next((f for f in m["files"].values() if f["origin"] == "checkpoint" and "mmproj" not in f["path"].lower()), None)
 
 
-def reviewed_config(slug):
+def published_config(slug):
+    """The package's llm_config.json as published."""
     with open(os.path.join(HEADERS, slug, "llm_config.json"), encoding="utf-8") as f:
         return json.load(f)
+
+
+def config_diff(cfg, pcfg):
+    """Keys whose values differ between two configs, deployment inputs and provenance left out."""
+    return sorted(k for k in (set(cfg) | set(pcfg)) - set(BUILD_INPUTS) - set(PROVENANCE) if cfg.get(k) != pcfg.get(k))
+
+
+def write_stubs(m, work):
+    """Header-only stubs of every GGUF of corpus model M in WORK."""
+    for name, f in m["files"].items():
+        gguf_header.write_stub(header(f), os.path.join(work, name))
 
 
 def tokenizer(slug):
