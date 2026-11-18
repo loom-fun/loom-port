@@ -9,7 +9,7 @@ kernel.def export("g_attention_flash2_d512") @g_attention_flash2_d512(%tokens: i
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 16, 8192), multiple_of(%tokens_arg, 16)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, 34)] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
-  %pool = index.assume %pool_arg [range(%pool_arg, 16, 1048576)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
   %origin = index.constant 0 : offset
   %c0 = index.constant 0 : index
   %c1 = index.constant 1 : index
@@ -160,7 +160,7 @@ kernel.def export("g_attention_flash2_d512") @g_attention_flash2_d512(%tokens: i
   %qraw7 = vector.load %q_view[%q_token, %head, %qd7] : view<[%tokens]x8x512xf32> -> vector<16xf32>
   %qh7 = vector.fptrunc %qraw7 : vector<16xf32> to vector<16xf16>
   %qf7 = vector.fragment<rhs> %qh7 shape [%c16, %c16] : vector<16xf16>
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %zero_f = scalar.constant 0.0 : f32
   %neg_big = scalar.constant -3.0e38 : f32
@@ -192,7 +192,7 @@ kernel.def export("g_attention_flash2_d512") @g_attention_flash2_d512(%tokens: i
   %cseg_w = index.constant 16 : index
   %st_dim_value = index.mul %st_seg, %cseg_w : index
   %st_dim = index.assume %st_dim_value [range(%st_dim_value, 0, 496)] : index
-  %kz = vector.constant 0.0 : vector<16xf16>
+  %kz = vector.splatf 0.0 : vector<16xf16>
   %plane_bytes_i = index.mul %pool, %c1 : index
   %pos_bytes = index.constant 1024 : offset
   %v_plane_delta = index.scale %plane_bytes_i, %pos_bytes : index, offset -> offset
@@ -339,7 +339,7 @@ kernel.def export("g_attention_flash2_d512") @g_attention_flash2_d512(%tokens: i
     %pos15_i32 = scalar.addi %pos0_i32, %c15_i32m : i32
     %lane_col32m = index.cast %lane_col : index to i32
     %win_lo15 = scalar.subi %pos15_i32, %cwin_i32 : i32
-    %zero16h = vector.constant 0.0 : vector<16xf16>
+    %zero16h = vector.splatf 0.0 : vector<16xf16>
     %iota16 = vector.iota %c0_i32 step %c1_i32m : vector<16xi32>
     %nb_last0 = scalar.addi %base0, %c15_i32m : i32
     %nb_diag0 = scalar.cmpi sgt, %nb_last0, %pos0_i32 : i32
@@ -654,7 +654,7 @@ kernel.def export("g_attention_flash2_d512") @g_attention_flash2_d512(%tokens: i
     %pos15_i32_pt = scalar.addi %pos0_i32_pt, %c15_i32m : i32
     %lane_col32m_pt = index.cast %lane_col : index to i32
     %win_lo15_pt = scalar.subi %pos15_i32_pt, %cwin_i32 : i32
-    %zero16h_pt = vector.constant 0.0 : vector<16xf16>
+    %zero16h_pt = vector.splatf 0.0 : vector<16xf16>
     %iota16_pt = vector.iota %c0_i32 step %c1_i32m : vector<16xi32>
     %nb_last0_pt = scalar.addi %base0_pt, %c15_i32m : i32
     %nb_diag0_pt = scalar.cmpi sgt, %nb_last0_pt, %pos0_i32_pt : i32
@@ -894,7 +894,7 @@ kernel.def export("g_attention_flash2_d512_partial") @g_attention_flash2_d512_pa
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 16, 8192), multiple_of(%tokens_arg, 16)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, 34)] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
-  %pool = index.assume %pool_arg [range(%pool_arg, 16, 1048576)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
   %origin = index.constant 0 : offset
   %c0 = index.constant 0 : index
   %c1 = index.constant 1 : index
@@ -1107,7 +1107,7 @@ kernel.def export("g_attention_flash2_d512_partial") @g_attention_flash2_d512_pa
   %qraw7 = vector.load %q_view[%q_token, %head, %qd7] : view<[%tokens]x8x512xf32> -> vector<16xf32>
   %qh7 = vector.fptrunc %qraw7 : vector<16xf32> to vector<16xf16>
   %qf7 = vector.fragment<rhs> %qh7 shape [%c16, %c16] : vector<16xf16>
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %zero_f = scalar.constant 0.0 : f32
   %neg_big = scalar.constant -3.0e38 : f32
@@ -1139,7 +1139,7 @@ kernel.def export("g_attention_flash2_d512_partial") @g_attention_flash2_d512_pa
   %cseg_w = index.constant 16 : index
   %st_dim_value = index.mul %st_seg, %cseg_w : index
   %st_dim = index.assume %st_dim_value [range(%st_dim_value, 0, 496)] : index
-  %kz = vector.constant 0.0 : vector<16xf16>
+  %kz = vector.splatf 0.0 : vector<16xf16>
   %plane_bytes_i = index.mul %pool, %c1 : index
   %pos_bytes = index.constant 1024 : offset
   %v_plane_delta = index.scale %plane_bytes_i, %pos_bytes : index, offset -> offset
@@ -1286,7 +1286,7 @@ kernel.def export("g_attention_flash2_d512_partial") @g_attention_flash2_d512_pa
     %pos15_i32 = scalar.addi %pos0_i32, %c15_i32m : i32
     %lane_col32m = index.cast %lane_col : index to i32
     %win_lo15 = scalar.subi %pos15_i32, %cwin_i32 : i32
-    %zero16h = vector.constant 0.0 : vector<16xf16>
+    %zero16h = vector.splatf 0.0 : vector<16xf16>
     %iota16 = vector.iota %c0_i32 step %c1_i32m : vector<16xi32>
     %nb_last0 = scalar.addi %base0, %c15_i32m : i32
     %nb_diag0 = scalar.cmpi sgt, %nb_last0, %pos0_i32 : i32
@@ -1601,7 +1601,7 @@ kernel.def export("g_attention_flash2_d512_partial") @g_attention_flash2_d512_pa
     %pos15_i32_pt = scalar.addi %pos0_i32_pt, %c15_i32m : i32
     %lane_col32m_pt = index.cast %lane_col : index to i32
     %win_lo15_pt = scalar.subi %pos15_i32_pt, %cwin_i32 : i32
-    %zero16h_pt = vector.constant 0.0 : vector<16xf16>
+    %zero16h_pt = vector.splatf 0.0 : vector<16xf16>
     %iota16_pt = vector.iota %c0_i32 step %c1_i32m : vector<16xi32>
     %nb_last0_pt = scalar.addi %base0_pt, %c15_i32m : i32
     %nb_diag0_pt = scalar.cmpi sgt, %nb_last0_pt, %pos0_i32_pt : i32
@@ -2148,7 +2148,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_rdna4") @g_attention_f
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 16, 8192), multiple_of(%tokens_arg, 16)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, 34)] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
-  %pool = index.assume %pool_arg [range(%pool_arg, 16, 1048576)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
   %origin = index.constant 0 : offset
   %c0 = index.constant 0 : index
   %c1 = index.constant 1 : index
@@ -2309,7 +2309,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_rdna4") @g_attention_f
   %qraw7 = vector.load %q_view[%q_token, %head, %qdh7] : view<[%tokens]x8x512xf32> -> vector<8xf32>
   %qh7 = vector.fptrunc %qraw7 : vector<8xf32> to vector<8xf16>
   %qf7 = vector.fragment<rhs> %qh7 shape [%c16, %c16] : vector<8xf16>
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %zero_f = scalar.constant 0.0 : f32
   %neg_big = scalar.constant -3.0e38 : f32
@@ -2343,7 +2343,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_rdna4") @g_attention_f
   %cseg_w = index.constant 32 : index
   %st_dim_value = index.mul %st_seg, %cseg_w : index
   %st_dim = index.assume %st_dim_value [range(%st_dim_value, 0, 480)] : index
-  %kz = vector.constant 0.0 : vector<32xf16>
+  %kz = vector.splatf 0.0 : vector<32xf16>
   %plane_bytes_i = index.mul %pool, %c1 : index
   %pos_bytes = index.constant 1024 : offset
   %v_plane_delta = index.scale %plane_bytes_i, %pos_bytes : index, offset -> offset
@@ -2404,7 +2404,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_rdna4") @g_attention_f
   %pg_live = index.assume %pg_live_v [range(%pg_live_v, 0, %kh_last), lt(%pg_live_v, %blocks)] : index
   %c64 = index.constant 64 : index
   %c63 = index.constant 63 : index
-  %zv8 = vector.constant 0.0 : vector<8xf16>
+  %zv8 = vector.splatf 0.0 : vector<8xf16>
   %nblk_round = index.add %key_count, %c63 : index
   %nblk = index.div %nblk_round, %c64 : index
   %dh16 = index.mul %dim_half, %c16 : index
@@ -2661,7 +2661,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_rdna4") @g_attention_f
     %ph0_b = scalar.assume %ph0_s [range(%ph0_s, 0, 65535)] : i32
     %ph0_i = index.cast %ph0_b : i32 to index
     %rw0_v = index.mul %ph0_i, %c16 : index
-    %rw0 = index.assume %rw0_v [range(%rw0_v, 0, 1048560), lt(%rw0_v, %pl_rows_m)] : index
+    %rw0 = index.assume %rw0_v [range(%rw0_v, 0, 2147483568), lt(%rw0_v, %pl_rows_m)] : index
     %pg1_a = index.add %blk_pg0, %fq1 : index
     %pg1_c = index.min %pg1_a, %pg_live : index
     %pg1 = index.assume %pg1_c [range(%pg1_c, 0, %kh_last), lt(%pg1_c, %blocks)] : index
@@ -2670,7 +2670,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_rdna4") @g_attention_f
     %ph1_b = scalar.assume %ph1_s [range(%ph1_s, 0, 65535)] : i32
     %ph1_i = index.cast %ph1_b : i32 to index
     %rw1_v = index.mul %ph1_i, %c16 : index
-    %rw1 = index.assume %rw1_v [range(%rw1_v, 0, 1048560), lt(%rw1_v, %pl_rows_m)] : index
+    %rw1 = index.assume %rw1_v [range(%rw1_v, 0, 2147483568), lt(%rw1_v, %pl_rows_m)] : index
     %pg2_a = index.add %blk_pg0, %fq2 : index
     %pg2_c = index.min %pg2_a, %pg_live : index
     %pg2 = index.assume %pg2_c [range(%pg2_c, 0, %kh_last), lt(%pg2_c, %blocks)] : index
@@ -2679,7 +2679,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_rdna4") @g_attention_f
     %ph2_b = scalar.assume %ph2_s [range(%ph2_s, 0, 65535)] : i32
     %ph2_i = index.cast %ph2_b : i32 to index
     %rw2_v = index.mul %ph2_i, %c16 : index
-    %rw2 = index.assume %rw2_v [range(%rw2_v, 0, 1048560), lt(%rw2_v, %pl_rows_m)] : index
+    %rw2 = index.assume %rw2_v [range(%rw2_v, 0, 2147483568), lt(%rw2_v, %pl_rows_m)] : index
     %pg3_a = index.add %blk_pg0, %fq3 : index
     %pg3_c = index.min %pg3_a, %pg_live : index
     %pg3 = index.assume %pg3_c [range(%pg3_c, 0, %kh_last), lt(%pg3_c, %blocks)] : index
@@ -2688,13 +2688,13 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_rdna4") @g_attention_f
     %ph3_b = scalar.assume %ph3_s [range(%ph3_s, 0, 65535)] : i32
     %ph3_i = index.cast %ph3_b : i32 to index
     %rw3_v = index.mul %ph3_i, %c16 : index
-    %rw3 = index.assume %rw3_v [range(%rw3_v, 0, 1048560), lt(%rw3_v, %pl_rows_m)] : index
+    %rw3 = index.assume %rw3_v [range(%rw3_v, 0, 2147483568), lt(%rw3_v, %pl_rows_m)] : index
     %rk_a = scf.select %fb_is2, %rw2, %rw3 : index
     %rk_b = scf.select %fb_is1, %rw1, %rk_a : index
     %rk_c = scf.select %fb_is0, %rw0, %rk_b : index
-    %rk = index.assume %rk_c [range(%rk_c, 0, 1048560), lt(%rk_c, %pl_rows_m)] : index
+    %rk = index.assume %rk_c [range(%rk_c, 0, 2147483568), lt(%rk_c, %pl_rows_m)] : index
     %kw_lr_v = index.add %rk, %lane_col : index
-    %kw_lr = index.assume %kw_lr_v [range(%kw_lr_v, 0, 1048575), lt(%kw_lr_v, %pool)] : index
+    %kw_lr = index.assume %kw_lr_v [range(%kw_lr_v, 0, 2147483583), lt(%kw_lr_v, %pool)] : index
     %kw_c256 = index.constant 256 : index
     %kw_h = index.mul %lane_half, %kw_c256 : index
     %c64k = index.constant 64 : index
@@ -2882,7 +2882,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_rdna4") @g_attention_f
       %rj_a = scf.select %jj_c2, %rw2, %rw3 : index
       %rj_b = scf.select %jj_c1, %rw1, %rj_a : index
       %rj_c = scf.select %jj_c0, %rw0, %rj_b : index
-      %rj = index.assume %rj_c [range(%rj_c, 0, 1048560), lt(%rj_c, %pl_rows_m)] : index
+      %rj = index.assume %rj_c [range(%rj_c, 0, 2147483568), lt(%rj_c, %pl_rows_m)] : index
       %vj_ro = index.scale %rj, %pos_bytes : index, offset -> offset
       %vj_o = index.add %vb_o, %vj_ro : offset
       %vj = buffer.view %arena[%vj_o] : buffer -> view<128x16xf16, %vt_g_layout>
@@ -3011,7 +3011,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_partial_rdna4") @g_att
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 16, 8192), multiple_of(%tokens_arg, 16)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, 34)] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
-  %pool = index.assume %pool_arg [range(%pool_arg, 16, 1048576)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
   %origin = index.constant 0 : offset
   %c0 = index.constant 0 : index
   %c1 = index.constant 1 : index
@@ -3234,7 +3234,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_partial_rdna4") @g_att
   %qraw7 = vector.load %q_view[%q_token, %head, %qdh7] : view<[%tokens]x8x512xf32> -> vector<8xf32>
   %qh7 = vector.fptrunc %qraw7 : vector<8xf32> to vector<8xf16>
   %qf7 = vector.fragment<rhs> %qh7 shape [%c16, %c16] : vector<8xf16>
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %zero_f = scalar.constant 0.0 : f32
   %neg_big = scalar.constant -3.0e38 : f32
@@ -3268,7 +3268,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_partial_rdna4") @g_att
   %cseg_w = index.constant 32 : index
   %st_dim_value = index.mul %st_seg, %cseg_w : index
   %st_dim = index.assume %st_dim_value [range(%st_dim_value, 0, 480)] : index
-  %kz = vector.constant 0.0 : vector<32xf16>
+  %kz = vector.splatf 0.0 : vector<32xf16>
   %plane_bytes_i = index.mul %pool, %c1 : index
   %pos_bytes = index.constant 1024 : offset
   %v_plane_delta = index.scale %plane_bytes_i, %pos_bytes : index, offset -> offset
@@ -3329,7 +3329,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_partial_rdna4") @g_att
   %pg_live = index.assume %pg_live_v [range(%pg_live_v, 0, %kh_last), lt(%pg_live_v, %blocks)] : index
   %c64 = index.constant 64 : index
   %c63 = index.constant 63 : index
-  %zv8 = vector.constant 0.0 : vector<8xf16>
+  %zv8 = vector.splatf 0.0 : vector<8xf16>
   %nblk_round = index.add %key_count, %c63 : index
   %nblk = index.div %nblk_round, %c64 : index
   %dh16 = index.mul %dim_half, %c16 : index
@@ -3586,7 +3586,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_partial_rdna4") @g_att
     %ph0_b = scalar.assume %ph0_s [range(%ph0_s, 0, 65535)] : i32
     %ph0_i = index.cast %ph0_b : i32 to index
     %rw0_v = index.mul %ph0_i, %c16 : index
-    %rw0 = index.assume %rw0_v [range(%rw0_v, 0, 1048560), lt(%rw0_v, %pl_rows_m)] : index
+    %rw0 = index.assume %rw0_v [range(%rw0_v, 0, 2147483568), lt(%rw0_v, %pl_rows_m)] : index
     %pg1_a = index.add %blk_pg0, %fq1 : index
     %pg1_c = index.min %pg1_a, %pg_live : index
     %pg1 = index.assume %pg1_c [range(%pg1_c, 0, %kh_last), lt(%pg1_c, %blocks)] : index
@@ -3595,7 +3595,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_partial_rdna4") @g_att
     %ph1_b = scalar.assume %ph1_s [range(%ph1_s, 0, 65535)] : i32
     %ph1_i = index.cast %ph1_b : i32 to index
     %rw1_v = index.mul %ph1_i, %c16 : index
-    %rw1 = index.assume %rw1_v [range(%rw1_v, 0, 1048560), lt(%rw1_v, %pl_rows_m)] : index
+    %rw1 = index.assume %rw1_v [range(%rw1_v, 0, 2147483568), lt(%rw1_v, %pl_rows_m)] : index
     %pg2_a = index.add %blk_pg0, %fq2 : index
     %pg2_c = index.min %pg2_a, %pg_live : index
     %pg2 = index.assume %pg2_c [range(%pg2_c, 0, %kh_last), lt(%pg2_c, %blocks)] : index
@@ -3604,7 +3604,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_partial_rdna4") @g_att
     %ph2_b = scalar.assume %ph2_s [range(%ph2_s, 0, 65535)] : i32
     %ph2_i = index.cast %ph2_b : i32 to index
     %rw2_v = index.mul %ph2_i, %c16 : index
-    %rw2 = index.assume %rw2_v [range(%rw2_v, 0, 1048560), lt(%rw2_v, %pl_rows_m)] : index
+    %rw2 = index.assume %rw2_v [range(%rw2_v, 0, 2147483568), lt(%rw2_v, %pl_rows_m)] : index
     %pg3_a = index.add %blk_pg0, %fq3 : index
     %pg3_c = index.min %pg3_a, %pg_live : index
     %pg3 = index.assume %pg3_c [range(%pg3_c, 0, %kh_last), lt(%pg3_c, %blocks)] : index
@@ -3613,13 +3613,13 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_partial_rdna4") @g_att
     %ph3_b = scalar.assume %ph3_s [range(%ph3_s, 0, 65535)] : i32
     %ph3_i = index.cast %ph3_b : i32 to index
     %rw3_v = index.mul %ph3_i, %c16 : index
-    %rw3 = index.assume %rw3_v [range(%rw3_v, 0, 1048560), lt(%rw3_v, %pl_rows_m)] : index
+    %rw3 = index.assume %rw3_v [range(%rw3_v, 0, 2147483568), lt(%rw3_v, %pl_rows_m)] : index
     %rk_a = scf.select %fb_is2, %rw2, %rw3 : index
     %rk_b = scf.select %fb_is1, %rw1, %rk_a : index
     %rk_c = scf.select %fb_is0, %rw0, %rk_b : index
-    %rk = index.assume %rk_c [range(%rk_c, 0, 1048560), lt(%rk_c, %pl_rows_m)] : index
+    %rk = index.assume %rk_c [range(%rk_c, 0, 2147483568), lt(%rk_c, %pl_rows_m)] : index
     %kw_lr_v = index.add %rk, %lane_col : index
-    %kw_lr = index.assume %kw_lr_v [range(%kw_lr_v, 0, 1048575), lt(%kw_lr_v, %pool)] : index
+    %kw_lr = index.assume %kw_lr_v [range(%kw_lr_v, 0, 2147483583), lt(%kw_lr_v, %pool)] : index
     %kw_c256 = index.constant 256 : index
     %kw_h = index.mul %lane_half, %kw_c256 : index
     %c64k = index.constant 64 : index
@@ -3808,7 +3808,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_d512_partial_rdna4") @g_att
       %rj_a = scf.select %jj_c2, %rw2, %rw3 : index
       %rj_b = scf.select %jj_c1, %rw1, %rj_a : index
       %rj_c = scf.select %jj_c0, %rw0, %rj_b : index
-      %rj = index.assume %rj_c [range(%rj_c, 0, 1048560), lt(%rj_c, %pl_rows_m)] : index
+      %rj = index.assume %rj_c [range(%rj_c, 0, 2147483568), lt(%rj_c, %pl_rows_m)] : index
       %vj_ro = index.scale %rj, %pos_bytes : index, offset -> offset
       %vj_o = index.add %vb_o, %vj_ro : offset
       %vj = buffer.view %arena[%vj_o] : buffer -> view<128x16xf16, %vt_g_layout>

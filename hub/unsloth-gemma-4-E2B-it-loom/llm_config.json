@@ -373,24 +373,17 @@
   ]
  },
  "model_id": "google/gemma-4-E2B-it",
+ "rdna4_f16_ffn": true,
  "draft": {
   "kind": "assist",
   "depth": 2,
   "gguf": "gemma-4-E2B-it-assistant.Q8_0.gguf"
  },
- "rdna4_f16_ffn": true,
- "generator": {
-  "skills_commit": "d2be0384d7ee4ffe37581b6ce72a70b38f1a9298",
-  "dirty": false,
-  "kit": {
-   "example": "gemma4",
-   "modified": false
-  },
-  "hrx_loom": {
-   "hrx_loom": "0.1.0",
-   "fingerprint": "4358bf6e19ba3594",
-   "verified": false
-  }
+ "sdk": {
+  "hrx_loom": "0.2.0",
+  "source": "pypi",
+  "wheel_sha256": "5148f9e3a264af400ec4bae38bd7b06bf551d28cc33b7a61d67f7bcefa590438",
+  "hrx_system_sha": "0cd370f2baaa0cfef47cc23007f1a109906f8a52"
  },
  "resolved": {
   "scopes": [

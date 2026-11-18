@@ -8,8 +8,9 @@ None of these 10 models is published on [loom-fun](https://huggingface.co/loom-f
 
 ## Setup
 
-* **Port:** run on a Windows desktop with the kit at `loom-skills` commit `8467b588`.
-* **Run:** on a Linux Strix Halo (gfx1151, 64 GB GPU memory) with `hrx-loom` 0.1.0 and `loom-serve`.
+* **Port:** run on a Windows desktop with the kit at `loom-skills` tag `sdk0.2.0-u5` (commit `33c407da`).
+* **Run:** on a Linux Strix Halo (gfx1151, 64 GB GPU memory) with `hrx-loom` 0.2.0 from PyPI and `loom-serve`, using
+  the Strix Halo flags of the loom-fun cards (`--pool_backing=fixed --parameter_mode=preload`).
 * **End-to-end check:** each built package was run like this:
   1. Download the real Q4_K_M weights and serve the package.
   2. Ask three smoke questions: the capital of France, counting to 10, and writing `is_prime`.
@@ -27,17 +28,23 @@ The dev gates check five things:
 
 | model | type | port | GPU result |
 |---|---|---|---|
-| NousResearch Hermes-4-14B | fine-tune of Qwen3-14B | 96 s | all gates pass; 10/14 replies identical to llama.cpp |
-| nvidia OpenCodeReasoning-Nemotron-7B | fine-tune of Qwen2.5-7B | 69 s | all gates pass; 10/14 identical |
-| Qwen QwQ-32B-Preview | fine-tune of Qwen2.5-32B | 68 s | all gates pass; 14/14 identical |
-| Qwen2.5-3B-Instruct | new size | 69 s | all gates pass; 7/14 identical |
-| Qwen3.5-27B (with vision) | new size | 91 s | all 7 gates pass, including vision and the agent loop with thinking off; 14/14 identical |
+| NousResearch Hermes-4-14B | fine-tune of Qwen3-14B | 53 s | all gates pass; 10/14 replies identical to llama.cpp |
+| nvidia OpenCodeReasoning-Nemotron-7B | fine-tune of Qwen2.5-7B | 52 s | all gates pass; 10/14 identical |
+| Qwen QwQ-32B-Preview | fine-tune of Qwen2.5-32B | 52 s | all gates pass; 14/14 identical |
+| Qwen2.5-3B-Instruct | new size | 51 s | all gates pass; 7/14 identical |
+| Qwen3.5-27B (with vision) | new size | 71 s | all 7 gates pass, including vision and the agent loop with thinking off; 14/14 identical |
 
-Replies that weren't identical diverged only at near-tie tokens, which the gate accepts. No prompt was flagged as bad.
+Port times are for all 10 models ported at once. Replies that weren't identical diverged only at near-tie tokens,
+which the gate accepts. No prompt was flagged as bad.
 
-Every package compiled on the GPU in about 3 s with 0 errors and answered the smoke questions correctly. Most kernels
-were already published, since these models reuse their base model's architecture. QwQ-32B had 8 kernels and
-Qwen2.5-3B had 51 that no published package contained, and both passed anyway.
+Every package compiled on the GPU with 0 errors, was ready to serve 6–21 s after `loom-serve` started (weights
+preloaded), and answered the smoke questions correctly. Most kernels were already published, since these models reuse
+their base model's architecture. QwQ-32B had 7 kernels and Qwen2.5-3B had 50 that no published package contained, and
+both passed anyway.
+
+The same 10 models were first tested with the 0.1.0 kit (`8467b588`) on `hrx-loom` 0.1.0. Every verdict was the same:
+the same 5 built and passed all gates with the same number of replies identical to llama.cpp, and the same 5 stopped
+for the same reasons.
 
 Two behaviours belong to the models themselves, and llama.cpp shows them too. Nemotron-7B writes its `<think>`
 reasoning into the reply and never called a tool in the agent loop. Qwen3.5-27B thinks at length, and once used all
@@ -75,8 +82,8 @@ from a missing kit feature or from config and chat-template metadata, which poin
    * Both published Qwen3-VL packages (4B and 8B) trip the same `rope_type 'neox' is a guess` warning, and their
      reviewers kept the kit's value.
    * The other setting the 2B needed, `mrope`, is already learned.
-   * Treating these warnings as resolved would also remove 9 of the 15 unnecessary stops in the
-     [51-model evaluation](evaluation.md).
+   * Treating these warnings as resolved would also remove 10 of the 15 unnecessary stops in the
+     [52-model evaluation](evaluation.md).
 2. **Inherit the chat template from the base model.**
    * Huihui's GGUF has no `tokenizer.chat_template`, but its header names `Qwen/Qwen3-8B`, which is published, as its
      base model.

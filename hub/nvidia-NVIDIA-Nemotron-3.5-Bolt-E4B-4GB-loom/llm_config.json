@@ -496,17 +496,23 @@
   "head_policy": "head_weights.loom"
  },
  "generator": {
-  "skills_commit": "d2be0384d7ee4ffe37581b6ce72a70b38f1a9298",
+  "skills_commit": "77e9d3151a0eec858273c9092dce8adb6d197c7f",
   "dirty": false,
   "kit": {
    "example": "gemma4",
    "modified": false
   },
   "hrx_loom": {
-   "hrx_loom": "0.1.0",
-   "fingerprint": "4358bf6e19ba3594",
+   "hrx_loom": "0.2.0",
+   "fingerprint": "c6c6e800197899e8",
    "verified": false
   }
+ },
+ "sdk": {
+  "hrx_loom": "0.2.0",
+  "source": "pypi",
+  "wheel_sha256": "5148f9e3a264af400ec4bae38bd7b06bf551d28cc33b7a61d67f7bcefa590438",
+  "hrx_system_sha": "0cd370f2baaa0cfef47cc23007f1a109906f8a52"
  },
  "resolved": {
   "scopes": [
@@ -518,7 +524,13 @@
    "facet/wide-head",
    "model/nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom"
   ],
-  "choices": {},
+  "choices": {
+   "prefill.prune_shared": {
+    "value": true,
+    "from": "arch/llm/dense/gemma4",
+    "evidence": "Issue #554: corrected Bolt boundary preserves DFlash taps. E2B/E4B held after strict concurrent-output divergence; PRUNE_SHARED=1 remains experimental opt-in."
+   }
+  },
   "devices": [
    "rdna3",
    "rdna4"
@@ -531,6 +543,8 @@
    "vision",
    "wide-head"
   ],
-  "env": {}
+  "env": {
+   "PRUNE_SHARED": "1"
+  }
  }
 }

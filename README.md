@@ -1,9 +1,14 @@
 # loom-next
 
-**Converted 45/51 models with no LLM in the loop.** Each of the 51 models published on
+**Converted 46/52 models with no LLM in the loop.** Each of the 52 GGUF models published on
 [huggingface.co/loom-fun](https://huggingface.co/loom-fun) was hidden from the corpus in turn and rebuilt using only
-the other 50. In 45 cases the result was byte-identical to the package the normal, LLM-reviewed porting flow produced.
+the other 51. In 46 cases the result was byte-identical to the package the normal, LLM-reviewed porting flow produced.
 All 6 others were flagged as "needs an LLM" *before* building, so none was silently wrong.
+
+**Targets Loom 0.2.0** (`hrx-loom` 0.2.0), the version every loom-fun package is published for.
+
+**About 45 s per model**, from Hugging Face repo to Loom package, on one desktop CPU. No GPU is needed and the weights
+aren't downloaded.
 
 ## Overview
 **Port models to Loom without an LLM, by learning from the models already published on
@@ -13,7 +18,7 @@ Normally, an AI agent ports each model to Loom from scratch. loom-next learns fr
 looks like ones already published, it builds the package automatically in under a minute. If not, it stops and lists
 exactly what an LLM or a human needs to check.
 
-> **Tested on all 51 published models**, each hidden in turn and rebuilt from the other 50: 30 converted fully
+> **Tested on all 52 published GGUF models**, each hidden in turn and rebuilt from the other 51: 31 converted fully
 > automatically, 15 more came out right but stopped for a check, and the other 6 were flagged before building.
 > None was silently wrong. [Details and limits →](docs/evaluation.md)
 
@@ -46,10 +51,10 @@ verdict : NO LLM - build with the kit, then the golden/e2e check (all kernels ha
 ### Setup
 
 ```bash
-git clone https://github.com/danielholanda/loom-next && cd loom-next
+git clone https://github.com/loom-fun/loom-next && cd loom-next
 git clone https://github.com/loom-fun/loom-skills
-git -C loom-skills checkout 8467b588de4a94d9e97b7fe4f5f9d650ed8de28f
-pip install gguf numpy huggingface_hub requests
+git -C loom-skills checkout 33c407daf730b10664e4c8bfac4db79e014c773a   # tag sdk0.2.0-u5
+pip install gguf numpy tokenizers jinja2 huggingface_hub requests
 cd loom_next
 ```
 
@@ -75,6 +80,18 @@ The package is written to `out/<repo>-loom`. Options:
 
 Packages are built without a drafter, so there is no speculative decoding.
 
+### Serve a package
+
+Packages need Loom 0.2.0. Put the real GGUF in `pkg/parameter/` (or pass `--weights` to `port`), then on Linux:
+
+```bash
+pip install "hrx-loom[hf]==0.2.0"
+loom-serve --model=pkg '--device=amdgpu://?completion_spin_ns=4294967295' --pool_backing=fixed --parameter_mode=preload
+```
+
+These are the Strix Halo flags the loom-fun model cards use. Other GPUs may need other flags; see a published card
+for yours.
+
 ### Port from GitHub Actions
 
 ```bash
@@ -84,7 +101,7 @@ gh workflow run port.yml -f checkpoint=bartowski/Qwen2.5-3B-Instruct-GGUF -f qua
 You can also start it from the repo's *Actions* tab. The run uploads the package (without weights) and a report. If
 the model needs a review, the run fails and the report explains why.
 
-### Reproduce the 51-model test
+### Reproduce the 52-model test
 
 ```bash
 python loom_next.py evaluate
@@ -101,4 +118,4 @@ This takes about 4 minutes on a 32-thread CPU. See [docs/evaluation.md](docs/eva
 | `loom_next/coverage.py` | the "N% already published" estimate |
 | `loom_next/kit.py` | helpers for running the kit and comparing kernels |
 | `loom_next/corpus.json` | past review data from every published model |
-| `hub/` | the 51 published loom-fun packages, without weights |
+| `hub/` | the published loom-fun packages (Loom 0.2.0), without weights |

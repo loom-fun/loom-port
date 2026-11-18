@@ -194,13 +194,23 @@
  "model_id": "Qwen/Qwen2.5-0.5B-Instruct",
  "draft": null,
  "generator": {
-  "skills_commit": "d2be0384d7ee4ffe37581b6ce72a70b38f1a9298",
+  "skills_commit": "e8077880186ceac33f9cc510e2525948514e4a47",
   "dirty": false,
+  "kit": {
+   "example": null,
+   "modified": false
+  },
   "hrx_loom": {
-   "hrx_loom": "0.1.0",
-   "fingerprint": "4358bf6e19ba3594",
+   "hrx_loom": "0.2.0",
+   "fingerprint": "c6c6e800197899e8",
    "verified": false
   }
+ },
+ "sdk": {
+  "hrx_loom": "0.2.0",
+  "source": "pypi",
+  "wheel_sha256": "5148f9e3a264af400ec4bae38bd7b06bf551d28cc33b7a61d67f7bcefa590438",
+  "hrx_system_sha": "0cd370f2baaa0cfef47cc23007f1a109906f8a52"
  },
  "resolved": {
   "scopes": [
@@ -208,7 +218,16 @@
    "facet/kv-le2",
    "model/bartowski-Qwen2.5-0.5B-Instruct-loom"
   ],
-  "choices": {},
+  "choices": {
+   "decode.attn.full_blocks": {
+    "value": {
+     "rdna3": false,
+     "rdna4": true
+    },
+    "from": "model/bartowski-Qwen2.5-0.5B-Instruct-loom",
+    "evidence": "R9700 kernel44170614219:13 exact cases,1.303\u21921.217ms; model44172014122+bounded44175206518 latest two ratios1.0272/1.0217 pass unchanged per-row mode guard and promotion ratchet. Nominal model gain is within band; final gates pending. Strix stays legacy."
+   }
+  },
   "devices": [
    "rdna3",
    "rdna4"
@@ -216,6 +235,8 @@
   "facets": [
    "kv-le2"
   ],
-  "env": {}
+  "env": {
+   "ATTN_FULL_BLOCKS__RDNA4": "1"
+  }
  }
 }

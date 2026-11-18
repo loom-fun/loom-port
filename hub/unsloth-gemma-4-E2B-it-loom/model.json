@@ -93,7 +93,6 @@
    "execution": {
     "rows": 4,
     "context_capacity": 131072,
-    "pool_capacity": 196608,
     "prefill_capacity": 1024,
     "max_tokens": 4096,
     "draft_depth": 2
@@ -106,7 +105,18 @@
    "execution": {
     "rows": 4,
     "context_capacity": 131072,
-    "pool_capacity": 196608,
+    "prefill_capacity": 4096,
+    "max_tokens": 4096,
+    "draft_depth": 2
+   }
+  },
+  "chat-16gb": {
+   "service": "chat",
+   "variant": "gguf",
+   "programs": "source",
+   "execution": {
+    "rows": 4,
+    "context_capacity": 131072,
     "prefill_capacity": 4096,
     "max_tokens": 4096,
     "draft_depth": 2

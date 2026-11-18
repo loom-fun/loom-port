@@ -150,10 +150,6 @@
   "committed_bytes": 97000000000
  },
  "model_id": "unsloth-Qwen3.8-Flash-Next-loom",
- "draft": {
-  "kind": "mtp",
-  "depth": 3
- },
  "catalog": {
   "variant": "ud-q4-k-xl-vision-mtp",
   "preset": "vision-mtp",
@@ -173,28 +169,14 @@
   }
  },
  "sdk": {
-  "hrx_loom": "0.2.0.dev0",
-  "source": "ci",
-  "artifact_id": 13628412621,
-  "hrx_system_sha": "314238a81c0fadb123e0256e756f852f448c1d40",
-  "wheel_sha256": "9dc1e352f51e8020ecbd97a543e9561671835e5cd2382a22f85da069025e5142",
-  "expires": "2026-11-22"
+  "hrx_loom": "0.2.0",
+  "source": "pypi",
+  "wheel_sha256": "5148f9e3a264af400ec4bae38bd7b06bf551d28cc33b7a61d67f7bcefa590438",
+  "hrx_system_sha": "0cd370f2baaa0cfef47cc23007f1a109906f8a52"
  },
- "generator": {
-  "skills_commit": "d2be0384d7ee4ffe37581b6ce72a70b38f1a9298",
-  "dirty": false,
-  "kit": {
-   "example": "qwen4exp",
-   "modified": false
-  },
-  "hrx_loom": {
-   "artifact_id": 13628412621,
-   "branch": "main",
-   "hrx_loom": "0.2.0.dev0",
-   "hrx_system_sha": "314238a81c0fadb123e0256e756f852f448c1d40",
-   "source": "ci",
-   "wheel_sha256": "9dc1e352f51e8020ecbd97a543e9561671835e5cd2382a22f85da069025e5142"
-  }
+ "draft": {
+  "kind": "mtp",
+  "depth": 3
  },
  "resolved": {
   "exempt": "catalog package: hand-written programs, no generator runs",

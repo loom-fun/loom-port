@@ -212,7 +212,7 @@ kernel.def export("v_norm_rmsw_1280") @v_norm_rmsw_1280(%rows: index) {
   %c0 = index.constant 0 : index
   %groups = index.constant 40 : index
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %count = scalar.constant 1280.0 : f32
   %active = index.cmp ult, %lane, %groups : index
   %x_view = buffer.view %x[%zero] : buffer -> view<[%rows]x40x32xf32>
@@ -269,7 +269,7 @@ kernel.def target(@rdna3) export("v_gemm_f16_store_1280x1280") @v_gemm_f16_store
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -319,7 +319,7 @@ kernel.def target(@rdna3) export("v_gemm_f16_store_1280x1280") @v_gemm_f16_store
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -419,7 +419,7 @@ kernel.def target(@rdna4) export("v_gemm_f16_store_1280x1280_rdna4") @v_gemm_f16
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -471,7 +471,7 @@ kernel.def target(@rdna4) export("v_gemm_f16_store_1280x1280_rdna4") @v_gemm_f16
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -690,7 +690,7 @@ kernel.def export("v_attn_80x16_s1280_0_0_0_w8_block2") @v_attn_80x16_s1280_0_0_
   %zf = scalar.constant 0.0 : f32
   %neg_big = scalar.constant -3.0e38 : f32
   %scale = scalar.constant 0.11180339887498948 : f32
-  %zero32 = vector.constant 0.0 : vector<8xf32>
+  %zero32 = vector.splatf 0.0 : vector<8xf32>
   %qv = buffer.view %q[%zero] : buffer -> view<[%tokens]x1280xf32>
   %kv = buffer.view %k[%zero] : buffer -> view<[%tokens]x1280xf32>
   %vv = buffer.view %v[%zero] : buffer -> view<[%tokens]x1280xf32>
@@ -1840,7 +1840,7 @@ kernel.def export("v_attn_80x16_s1280_0_0_0") @v_attn_80x16_s1280_0_0_0(%tokens:
   %zf = scalar.constant 0.0 : f32
   %neg_big = scalar.constant -3.0e38 : f32
   %scale = scalar.constant 0.11180339887498948 : f32
-  %zero32 = vector.constant 0.0 : vector<8xf32>
+  %zero32 = vector.splatf 0.0 : vector<8xf32>
   %qv = buffer.view %q[%zero] : buffer -> view<[%tokens]x1280xf32>
   %kv = buffer.view %k[%zero] : buffer -> view<[%tokens]x1280xf32>
   %vv = buffer.view %v[%zero] : buffer -> view<[%tokens]x1280xf32>
@@ -2135,7 +2135,7 @@ kernel.def target(@rdna3) export("v_gemm_f16_store_5120x5120") @v_gemm_f16_store
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -2185,7 +2185,7 @@ kernel.def target(@rdna3) export("v_gemm_f16_store_5120x5120") @v_gemm_f16_store
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -2285,7 +2285,7 @@ kernel.def target(@rdna4) export("v_gemm_f16_store_5120x5120_rdna4") @v_gemm_f16
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -2337,7 +2337,7 @@ kernel.def target(@rdna4) export("v_gemm_f16_store_5120x5120_rdna4") @v_gemm_f16
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -2482,7 +2482,7 @@ kernel.def target(@rdna3) export("v_gemm_f16_store_5120x3584") @v_gemm_f16_store
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -2532,7 +2532,7 @@ kernel.def target(@rdna3) export("v_gemm_f16_store_5120x3584") @v_gemm_f16_store
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -2632,7 +2632,7 @@ kernel.def target(@rdna4) export("v_gemm_f16_store_5120x3584_rdna4") @v_gemm_f16
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -2684,7 +2684,7 @@ kernel.def target(@rdna4) export("v_gemm_f16_store_5120x3584_rdna4") @v_gemm_f16
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -3232,7 +3232,7 @@ kernel.def export("v_copy") @v_copy(%n: index) {
 config.decl @vision.height : %value: index where [range(%value, 1, 16384)]
 config.decl @vision.width : %value: index where [range(%value, 1, 16384)]
 
-command.program.def public target(@device) @vision_encode() launch(%weights: buffer, %input: buffer, %output: buffer) {
+command.def public target(@device) @vision_encode() launch(%weights: buffer, %input: buffer, %output: buffer) {
   %img_h = config.get @vision.height : index
   %img_w = config.get @vision.width : index
   %cP = index.constant 14 : index

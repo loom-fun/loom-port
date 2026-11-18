@@ -13,12 +13,11 @@ Each unit is scored against the units of every published model:
 """
 import base64
 import collections
-import json
 import os
 import re
 import struct
 
-from kit import FLEET, gguf_stub
+from kit import FLEET, gguf_stub, published
 
 GGML = {0: "f32", 1: "f16", 2: "q4_0", 3: "q4_1", 6: "q5_0", 7: "q5_1", 8: "q8_0", 9: "q8_1", 10: "q2_k", 11: "q3_k",
         12: "q4_k", 13: "q5_k", 14: "q6_k", 15: "q8_k", 16: "iq2_xxs", 17: "iq2_xs", 18: "iq3_xxs", 19: "iq1_s",
@@ -117,7 +116,7 @@ def score(U, corpus):
 
 def fleet_units():
     """slug -> (arch, units) of every published model's main GGUF (from the fleet's header dumps)."""
-    m = json.load(open(os.path.join(FLEET, "manifest.json")))["models"]
+    m = published()
     out = {}
     for slug, e in m.items():
         main = [f for f in e["files"].values() if "mmproj" not in f["path"].lower() and f.get("origin") == "checkpoint"]

@@ -94,7 +94,6 @@
    "execution": {
     "rows": 4,
     "context_capacity": 131072,
-    "pool_capacity": 196608,
     "prefill_capacity": 1024,
     "max_tokens": 4096,
     "draft_depth": 3
@@ -107,10 +106,10 @@
    "execution": {
     "rows": 4,
     "context_capacity": 32768,
-    "pool_capacity": 32768,
     "prefill_capacity": 1024,
     "max_tokens": 4096,
-    "draft_depth": 3
+    "draft_depth": 3,
+    "cache_target_bytes": 536870912
    }
   }
  },

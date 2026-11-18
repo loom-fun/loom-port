@@ -19,50 +19,81 @@ A [Loom](https://github.com/ROCm/hrx-system) package (`.loom` programs and a `mo
 
 ## Quick start
 
-```bash
-pipx install "hrx-loom[hf]==0.1.0"
-```
+Open your GPU and copy its commands.
 
-Fetch and serve on the AMD Ryzen AI Max+ 395 "Strix Halo" (gfx1151):
-
-```bash
-loom-fetch https://huggingface.co/loom-fun/bartowski-Qwen3.8-27B-loom/resolve/main/model.json --preset=chat --materialize=copy --output=qwen3.8-27b
-loom-serve --model=qwen3.8-27b/model.json '--device=amdgpu://?completion_spin_ns=4294967295' --memory_bytes=52000000000
-```
-
-Fetch and serve on the AMD Radeon AI PRO R9700 (gfx1201, 32 GB):
+<details>
+<summary>AMD Ryzen AI Max+ 395 "Strix Halo" (gfx1151)</summary>
 
 ```bash
-loom-fetch https://huggingface.co/loom-fun/bartowski-Qwen3.8-27B-loom/resolve/main/model.json --preset=chat-r9700 --materialize=copy --output=qwen3.8-27b
-loom-serve --model=qwen3.8-27b/model.json '--device=amdgpu://?completion_spin_ns=4294967295' --pool_backing=fixed
+pipx install "hrx-loom[hf]==0.2.0"
+loom-fetch huggingface:loom-fun/bartowski-Qwen3.8-27B-loom:chat --materialize=copy --output=qwen3.8-27b
+loom-serve --model=qwen3.8-27b '--device=amdgpu://?completion_spin_ns=4294967295' --pool_backing=fixed --parameter_mode=preload
 ```
+
+- `--materialize=copy` puts copies of the fetched package files in the output directory.
+- `completion_spin_ns=4294967295` enables active waiting for GPU completions (uses CPU while GPU work is in flight); the card's performance measurements use this setting.
+- `--pool_backing=fixed` commits the preset's memory pool up front instead of growing elastic backing.
+- `--parameter_mode=preload` only changes how the weights are loaded on the host, so the performance rows were measured without it unless their job served with it.
+
+In another terminal, send a request (optional thinking is turned off):
+
+```bash
+curl http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model": "qwen3.8-27b", "messages": [{"role": "user", "content": "Hello"}], "chat_template_kwargs": {"enable_thinking": false}}'
+```
+
+</details>
+
+<details>
+<summary>AMD Radeon AI PRO R9700 (gfx1201, 32 GB)</summary>
+
+```bash
+pipx install "hrx-loom[hf]==0.2.0"
+loom-fetch huggingface:loom-fun/bartowski-Qwen3.8-27B-loom:chat-r9700 --materialize=copy --output=qwen3.8-27b
+loom-serve --model=qwen3.8-27b '--device=amdgpu://?completion_spin_ns=4294967295' --pool_backing=fixed --parameter_mode=preload
+```
+
+- `--materialize=copy` puts copies of the fetched package files in the output directory.
+- `completion_spin_ns=4294967295` enables active waiting for GPU completions (uses CPU while GPU work is in flight); the card's performance measurements use this setting.
+- `--pool_backing=fixed` commits the preset's memory pool up front instead of growing elastic backing.
+- `--parameter_mode=preload` only changes how the weights are loaded on the host, so the performance rows were measured without it unless their job served with it.
+
+On this GPU, the package's preset sizes the memory pool (`--pool_backing=fixed` commits it up front): this package serves up to 120,832 tokens per request (its native context is 262,144).
+
+In another terminal, send a request (optional thinking is turned off):
+
+```bash
+curl http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model": "qwen3.8-27b", "messages": [{"role": "user", "content": "Hello"}], "chat_template_kwargs": {"enable_thinking": false}}'
+```
+
+</details>
 
 The server listens on `127.0.0.1:8080` and answers OpenAI-style `/v1/chat/completions` requests.
-
-On the AMD Radeon AI PRO R9700, the package's preset sizes the memory pool (`--pool_backing=fixed` commits it up front): this package serves up to 120,832 tokens per request there (its native context is 262,144); the package files are the same on every GPU.
-
-On the AMD Radeon AI PRO R9700, the Quick start fetches the `chat-r9700` preset of `model.json`: the default preset with `context_capacity` 120,832, `pool_capacity` 120,832 for its 32 GB. The programs, weights and tokenizer are the same.
 
 ## Performance vs llama.cpp
 
 ### Strix Halo (gfx1151)
 
-| metric | llama.cpp | Loom | margin | roofline | Loom % of roofline | llama.cpp Vulkan |
+| metric | llama.cpp | Loom | margin vs best llama.cpp | roofline | Loom % of roofline | llama.cpp Vulkan |
 |---|---|---|---|---|---|---|
-| decode tok/s, short prompt | 21.1 | 28.1 † | +33 % | 32.6 | 86 % | 21.8 |
-| decode tok/s, 2k context | 21.2 | 26.4 † | +25 % | 32.0 | 82 % | 20.8 |
-| decode tok/s, 32k context | 19.2 | 23.2 † | +21 % | 29.1 | 80 % | 18.0 |
-| prefill tok/s, 1k document | 333.6 | 524.9 † | +57 % | 1185.9 | 44 % | 272.5 |
-| prefill tok/s, 2k document | 341.4 | 529.9 † | +55 % | 1181.2 | 45 % | 275.6 |
-| prefill tok/s, 8k document | 342.8 | 536.2 † | +56 % | 1154.0 | 46 % | 273.7 |
-| prefill tok/s, 16k document | 326.0 | 511.8 † | +57 % | 1119.5 | 46 % | 261.2 |
-| prefill tok/s, 32k document | 293.6 | 465.0 † | +58 % | 1056.5 | 44 % | 236.6 |
-| 4 streams, aggregate decode tok/s | 38.3 | 46.9 † | +22 % | 51.2 | 92 % | 38.9 |
-| speculative decoding, drafted tokens accepted | — | 66 % ¹ † | — | n/a | n/a | n/a |
+| decode tok/s, short prompt | 21.1 | 28.3 | +30 % | 32.3 | 88 % | 21.8 |
+| decode tok/s, 2k context | 21.2 | 26.6 | +25 % | 31.4 | 85 % | 20.8 |
+| decode tok/s, 32k context | 19.2 | 23.2 | +21 % | 28.6 | 81 % | 18.0 |
+| prefill tok/s, 1k document | 333.6 | 543.4 | +63 % | 1185.9 | 46 % | 272.5 |
+| prefill tok/s, 2k document | 341.4 | 546.8 | +60 % | 1181.2 | 46 % | 275.6 |
+| prefill tok/s, 8k document | 342.8 | 553.4 | +61 % | 1154.0 | 48 % | 273.7 |
+| prefill tok/s, 16k document | 326.0 | 525.7 | +61 % | 1119.5 | 47 % | 261.2 |
+| prefill tok/s, 32k document | 293.6 | 475.7 | +62 % | 1056.5 | 45 % | 236.6 |
+| 4 streams, aggregate decode tok/s | 38.3 | 46.8 | +20 % | 51.2 | 91 % | 38.9 |
+| speculative decoding, drafted tokens accepted | — | 64 % | — | n/a | n/a | n/a |
 
 **Methodology**
 
-- Compared: Loom against llama.cpp ROCm `llamacpp-rocm/b1374`, llama.cpp Vulkan `llamacpp-vulkan/b12211`; the same GGUF, the same DevLab runner and job, the same prompts; Loom served with the active wait. Values are the mean of 2–3 rounds (4 streams: median of 3); Loom is timed by the client, llama.cpp by its server.
+- Compared: Loom against llama.cpp ROCm `llamacpp-rocm/b1374`, llama.cpp Vulkan `llamacpp-vulkan/b12211`; the same GGUF, the same DevLab runner type, different jobs, the same prompts; Loom served with the active wait. Values are the median of 3 sessions (4 streams: median of 6); Loom is timed by the client, llama.cpp by its server.
+- llama.cpp measured on 2026-11-13 ([DevLab Dispatch run 43390795404](https://github.com/loom-fun/loom-skills/actions/runs/43390795404/job/131769975716)), Loom on 2026-11-17 ([DevLab Dispatch run 44088665443](https://github.com/loom-fun/loom-skills/actions/runs/44088665443/job/134057825618)): same runner type, different jobs (llama.cpp was not re-measured for this package).
 - Out of the box on both engines: Loom serves the preset shipped in this package; llama.cpp runs its build defaults plus only the server arguments listed below (offload, context and slots, and on the 1-stream rows the drafting flags that match Loom's drafting). No tuning sweep on either engine.
 - Drafting, 1-stream rows (decode, decode_2k, decode_32k, prefill): MTP on both engines; draft depth: Loom 3, llama.cpp --spec-draft-n-max llama.cpp default (each engine its own). Each engine is loaded once for all these rows.
 - 4 streams: both engines loaded with drafting off, 4 parallel requests, aggregate tokens per second.
@@ -70,34 +101,32 @@ On the AMD Radeon AI PRO R9700, the Quick start fetches the `chat-r9700` preset 
 - llama.cpp ROCm server arguments: `1-stream rows: -ngl 99 -cram 0 --spec-type draft-mtp -c 65536 -np 1; 4 streams: -ngl 99 -cram 0 -c 65536 -kvu -np 4`.
 - llama.cpp Vulkan server arguments: `1-stream rows: -ngl 99 -cram 0 --spec-type draft-mtp -c 36864 -np 1; 4 streams: -ngl 99 -cram 0 -c 147456 -np 4`.
 - Measured on AMD DevLab Dispatch Strix Halo runners (`devlab-perf` jobs); runners differ between sessions.
-- Measured 2026-11-13; device AMD Strix Halo (DevLab Dispatch runner X2-LA03-S01-D03), Linux; hrx-loom `0.1.0` (hrx-system `d01d1c1`, recovered); source: [DevLab Dispatch run 43390795404](https://github.com/loom-fun/loom-skills/actions/runs/43390795404/job/131769975716).
-- ¹ Measured 2026-11-13; device AMD RYZEN AI MAX+ 395 w/ Radeon 8060S, AMD Radeon 8060S Graphics, Ubuntu 24.04; hrx-loom `0.1.0` (hrx-system `d01d1c1`); source: [DevLab Dispatch run 43376641501](https://github.com/loom-fun/loom-skills/actions/runs/43376641501).
-- Strix Halo re-measured on this package on 2026-11-16: within the per-row bands (methodology, 2-4 %) of the published values except decode, decode_2k, decode_32k (faster, confirmed in 2 runs; new values shown) ([DevLab Dispatch run 43777015820](https://github.com/loom-fun/loom-skills/actions/runs/43777015820/job/133005529211), [DevLab Dispatch run 43777015820](https://github.com/loom-fun/loom-skills/actions/runs/43777015820/job/133005529211)).
-- decode, decode_2k, decode_32k: the card value is the mean of the two re-measure runs' medians (each the median of 3 sessions; decode 28.0 and 28.1, decode_2k 26.5 and 26.3, decode_32k 23.6 and 22.8); the published value was decode 25.2, decode_2k 24.1, decode_32k 21.0; llama.cpp values are as published (not re-measured).
+- Margin vs best llama.cpp: (Loom / max(ROCm, Vulkan) - 1) × 100 %, using the available measured tokens/s for each row on this GPU. With only one valid backend, that backend is used; with neither, the margin is not measured. Raw backend values and their measurement sources are retained below and in the table.
+- Measured 2026-11-17; device AMD Strix Halo (DevLab Dispatch runner X2-LA03-S03-D03), Linux; hrx-loom `0.2.0` (hrx-system `0cd370f`, recovered); source: [DevLab Dispatch run 44088665443](https://github.com/loom-fun/loom-skills/actions/runs/44088665443/job/134057825618).
 - llama.cpp Vulkan: measured 2026-11-13; source: [DevLab Dispatch run 43390795404](https://github.com/loom-fun/loom-skills/actions/runs/43390795404/job/131769975716). Archive sha256 `9759acd`.
-- † Measured on programs other than this repository's (sha256 `f2da83e`, this repository's `1400e5b`): the value describes another build of the package until a session re-measures it.
 - Drafted tokens accepted: the share of the drafter's proposed tokens the model accepted during the `spec` gate's requests.
-- Roofline: the hardware ceiling for this GGUF on AMD Ryzen AI Max+ 395 "Strix Halo" (gfx1151) at 216 GB/s and 59 TFLOP/s, from loom-roofline `roofline.py` (loom-skills `acd9ac7`); decode rows with speculative decoding: verify passes × (1 + acceptance × depth 3) tokens per pass, the drafter's cost not counted, with the acceptance measured in the row's own session: decode 51 %, decode at 2k 50 %, decode at 32k 51 %; 4 streams run without drafting, so its ceiling is single-pass.
+- Roofline: the hardware ceiling for this GGUF on AMD Ryzen AI Max+ 395 "Strix Halo" (gfx1151) at 216 GB/s and 59 TFLOP/s, from loom-roofline `roofline.py` (loom-skills `9217c8e`); decode rows with speculative decoding: verify passes × (1 + acceptance × depth 3) tokens per pass, the drafter's cost not counted, with the acceptance measured in the row's own session: decode 50 %, decode at 2k 48 %, decode at 32k 50 %; 4 streams run without drafting, so its ceiling is single-pass.
 - — not measured; n/a not applicable.
 
 ### Radeon AI PRO R9700 (gfx1201, 32 GB)
 
-| metric | llama.cpp | Loom | margin | roofline | Loom % of roofline | llama.cpp Vulkan |
+| metric | llama.cpp | Loom | margin vs best llama.cpp | roofline | Loom % of roofline | llama.cpp Vulkan |
 |---|---|---|---|---|---|---|
-| decode tok/s, short prompt | 45.8 | 73.5 | +60 % | 95.3 | 77 % | 55.3 |
-| decode tok/s, 2k context | 45.1 | 67.3 | +49 % | 90.6 | 74 % | 53.8 |
-| decode tok/s, 32k context | 40.9 | 56.3 | +38 % | 84.5 | 67 % | 49.9 |
-| prefill tok/s, 1k document | 1069.2 | 1603.5 | +50 % | 4301.4 | 37 % | 786.6 |
-| prefill tok/s, 2k document | 1129.5 | 1696.0 | +50 % | 4284.5 | 40 % | 820.5 |
-| prefill tok/s, 8k document | 1165.5 | 1799.7 | +54 % | 4185.6 | 43 % | 854.7 |
-| prefill tok/s, 16k document | 1119.8 | 1728.5 | +54 % | 4060.7 | 43 % | 822.8 |
-| prefill tok/s, 32k document | 1026.2 | 1592.5 | +55 % | 3832.0 | 42 % | 761.1 |
-| 4 streams, aggregate decode tok/s | 84.0 | 116.8 | +39 % | 145.3 | 80 % | 100.2 |
+| decode tok/s, short prompt | 45.8 | 74.2 | +34 % | 95.3 | 78 % | 55.3 |
+| decode tok/s, 2k context | 45.1 | 67.7 | +26 % | 89.2 | 76 % | 53.8 |
+| decode tok/s, 32k context | 40.9 | 55.0 | +10 % | 81.2 | 68 % | 49.9 |
+| prefill tok/s, 1k document | 1069.2 | 1715.4 | +60 % | 4301.4 | 40 % | 786.6 |
+| prefill tok/s, 2k document | 1129.5 | 1774.2 | +57 % | 4284.5 | 41 % | 820.5 |
+| prefill tok/s, 8k document | 1165.5 | 1840.0 | +58 % | 4185.6 | 44 % | 854.7 |
+| prefill tok/s, 16k document | 1119.8 | 1759.1 | +57 % | 4060.7 | 43 % | 822.8 |
+| prefill tok/s, 32k document | 1026.2 | 1617.6 | +58 % | 3832.0 | 42 % | 761.1 |
+| 4 streams, aggregate decode tok/s | 84.0 | 117.9 | +18 % | 145.3 | 81 % | 100.2 |
 | speculative decoding, drafted tokens accepted | — | 64 % | — | n/a | n/a | n/a |
 
 **Methodology**
 
-- Compared: Loom against llama.cpp ROCm `llamacpp-rocm/b1375`, llama.cpp Vulkan `llamacpp-vulkan/b12211`; the same GGUF, the same DevLab runner and job, the same prompts; Loom served with the active wait. Values are the median of 3 sessions (4 streams: median of 6); Loom is timed by the client, llama.cpp by its server.
+- Compared: Loom against llama.cpp ROCm `llamacpp-rocm/b1375`, llama.cpp Vulkan `llamacpp-vulkan/b12211`; the same GGUF, the same DevLab runner type, different jobs, the same prompts; Loom served with the active wait. Values are the median of 3 sessions (4 streams: median of 6); Loom is timed by the client, llama.cpp by its server.
+- llama.cpp measured on 2026-11-15 ([DevLab Dispatch run 43770309370](https://github.com/loom-fun/loom-skills/actions/runs/43770309370/job/132984561736)), Loom on 2026-11-17 ([DevLab Dispatch run 44021706241](https://github.com/loom-fun/loom-skills/actions/runs/44021706241/job/133832514032)): same runner type, different jobs (llama.cpp was not re-measured for this package).
 - Out of the box on both engines: Loom serves the preset shipped in this package; llama.cpp runs its build defaults plus only the server arguments listed below (offload, context and slots, and on the 1-stream rows the drafting flags that match Loom's drafting). No tuning sweep on either engine.
 - Drafting, 1-stream rows (decode, decode_2k, decode_32k, prefill): MTP on both engines; draft depth: Loom 3, llama.cpp --spec-draft-n-max llama.cpp default (each engine its own). Each engine is loaded once for all these rows.
 - 4 streams: both engines loaded with drafting off, 4 parallel requests, aggregate tokens per second.
@@ -105,10 +134,11 @@ On the AMD Radeon AI PRO R9700, the Quick start fetches the `chat-r9700` preset 
 - llama.cpp ROCm server arguments: `-ngl 99 -cram 0 --spec-type draft-mtp -c 65536 -np 1`.
 - llama.cpp Vulkan server arguments: `-ngl 99 -cram 0 --spec-type draft-mtp -c 36864 -np 1`.
 - Measured on AMD DevLab Dispatch R9700 runners (`devlab-perf` jobs); runners differ between sessions.
-- Measured 2026-11-15; device DevLab Dispatch runner ephemeral-devlab-sm-01-02-r9700s-0-132984561736, AMD Radeon AI PRO R9700S (gfx1201), Linux; hrx-loom `0.1.0` (hrx-system commit unknown, recovered); source: [DevLab Dispatch run 43770309370](https://github.com/loom-fun/loom-skills/actions/runs/43770309370/job/132984561736).
+- Margin vs best llama.cpp: (Loom / max(ROCm, Vulkan) - 1) × 100 %, using the available measured tokens/s for each row on this GPU. With only one valid backend, that backend is used; with neither, the margin is not measured. Raw backend values and their measurement sources are retained below and in the table.
+- Measured 2026-11-17; device DevLab Dispatch runner ephemeral-devlab-sm-01-02-r9700s-1-133832514026, AMD Radeon AI PRO R9700S (gfx1201), Linux; hrx-loom `0.2.0` (hrx-system commit unknown, recovered); source: [DevLab Dispatch run 44021706241](https://github.com/loom-fun/loom-skills/actions/runs/44021706241/job/133832514032).
 - llama.cpp Vulkan: measured 2026-11-15; source: [DevLab Dispatch run 43770309370](https://github.com/loom-fun/loom-skills/actions/runs/43770309370/job/132984561736). Archive sha256 `9759acd`.
 - Drafted tokens accepted: the share of the drafter's proposed tokens the model accepted during the `spec` gate's requests.
-- Roofline: the hardware ceiling for this GGUF on AMD Radeon AI PRO R9700S (gfx1201, 32 GB, 2.35 GHz) at 613 GB/s and 214 TFLOP/s, from loom-roofline `roofline.py` (loom-skills `9aec878`); decode rows with speculative decoding: verify passes × (1 + acceptance × depth 3) tokens per pass, the drafter's cost not counted, with the acceptance measured in the row's own session: decode 53 %, decode at 2k 50 %, decode at 32k 53 %; 4 streams run without drafting, so its ceiling is single-pass.
+- Roofline: the hardware ceiling for this GGUF on AMD Radeon AI PRO R9700S (gfx1201, 32 GB, 2.35 GHz) at 613 GB/s and 214 TFLOP/s, from loom-roofline `roofline.py` (loom-skills `040b6bf`); decode rows with speculative decoding: verify passes × (1 + acceptance × depth 3) tokens per pass, the drafter's cost not counted, with the acceptance measured in the row's own session: decode 53 %, decode at 2k 48 %, decode at 32k 50 %; 4 streams run without drafting, so its ceiling is single-pass.
 - — not measured; n/a not applicable.
 
 ## Features
@@ -143,10 +173,10 @@ On the AMD Radeon AI PRO R9700, the Quick start fetches the `chat-r9700` preset 
 | `logits` | Host logits readback (llm.logits on): at T=0 every returned row's argmax is the device's token, the top-k matches llama.cpp, greedy text is unchanged | ? not re-run on this package (the last pass was on a previous build, sha256 `d3a423f`; the nightly gates re-run it) | ? not re-run on this package (the last pass was on a previous build, sha256 `d3a423f`; the nightly gates re-run it) |
 | `decision` | Decision answers (choice, score, noul probabilities) vs llama.cpp on the same prompts | — not applicable | — not applicable |
 
-- ¹ [DevLab Dispatch run 43777015820](https://github.com/loom-fun/loom-skills/actions/runs/43777015820/job/133005529211), 2026-11-16; device AMD Strix Halo (DevLab Dispatch runner X2-LA03-S04-D02), Linux; hrx-loom `0.1.0` (hrx-system `d01d1c1`, recovered).
-- ² [DevLab Dispatch run 43770309370](https://github.com/loom-fun/loom-skills/actions/runs/43770309370/job/132984561736), 2026-11-15; device DevLab Dispatch runner ephemeral-devlab-sm-01-02-r9700s-0-132984561736, AMD Radeon AI PRO R9700S (gfx1201), Linux; hrx-loom `0.1.0` (hrx-system commit unknown, recovered).
-- ³ [DevLab Dispatch run 43777015820](https://github.com/loom-fun/loom-skills/actions/runs/43777015820/job/133005529211), LEVEL=dev, 2026-11-16; device AMD Strix Halo (DevLab Dispatch runner X2-LA03-S04-D02), Linux; hrx-loom `0.1.0` (hrx-system `d01d1c1`, recovered).
-- ⁴ [DevLab Dispatch run 43770309370](https://github.com/loom-fun/loom-skills/actions/runs/43770309370/job/132984561736), LEVEL=dev, 2026-11-15; device DevLab Dispatch runner ephemeral-devlab-sm-01-02-r9700s-0-132984561736, AMD Radeon AI PRO R9700S (gfx1201), Linux; hrx-loom `0.1.0` (hrx-system commit unknown, recovered).
+- ¹ [DevLab Dispatch run 44088665443](https://github.com/loom-fun/loom-skills/actions/runs/44088665443/job/134057825618), 2026-11-17; device AMD Strix Halo (DevLab Dispatch runner X2-LA03-S03-D03), Linux; hrx-loom `0.2.0` (hrx-system `0cd370f`, recovered).
+- ² [DevLab Dispatch run 44021706241](https://github.com/loom-fun/loom-skills/actions/runs/44021706241/job/133832514032), 2026-11-17; device DevLab Dispatch runner ephemeral-devlab-sm-01-02-r9700s-1-133832514026, AMD Radeon AI PRO R9700S (gfx1201), Linux; hrx-loom `0.2.0` (hrx-system commit unknown, recovered).
+- ³ [DevLab Dispatch run 44088665443](https://github.com/loom-fun/loom-skills/actions/runs/44088665443/job/134057825618), LEVEL=dev, 2026-11-17; device AMD Strix Halo (DevLab Dispatch runner X2-LA03-S03-D03), Linux; hrx-loom `0.2.0` (hrx-system `0cd370f`, recovered).
+- ⁴ [DevLab Dispatch run 44021706241](https://github.com/loom-fun/loom-skills/actions/runs/44021706241/job/133832514032), LEVEL=dev, 2026-11-17; device DevLab Dispatch runner ephemeral-devlab-sm-01-02-r9700s-1-133832514026, AMD Radeon AI PRO R9700S (gfx1201), Linux; hrx-loom `0.2.0` (hrx-system commit unknown, recovered).
 - Gates are the loom-benchmark correctness gates (`gates.sh`); a gate without a recorded run shows no evidence.
 
 ## Files
@@ -158,7 +188,7 @@ On the AMD Radeon AI PRO R9700, the Quick start fetches the `chat-r9700` preset 
 - `info.json`: the measurements, gate evidence and versions this card shows; everything else comes from the files above.
 - `REPORT.md`: how the values above were measured: setup, commands and the value of every run.
 
-Versions: card schema `loom-card/3`; loom-skills `9aec878`; hrx-loom `0.1.0` (install fingerprint `4358bf6e19ba3594`); card generator `473de95`.
+Versions: card schema `loom-card/3`; loom-skills unknown; hrx-loom unknown; card generator `926f475`.
 
 Source files, fetched by `loom-fetch` from their own repositories:
 

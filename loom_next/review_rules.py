@@ -17,9 +17,9 @@ import subprocess
 import sys
 import tempfile
 
-from kit import CORPUS, FLEET, gguf_stub, kit_dir, write_stub
+from kit import CORPUS, FLEET, gguf_stub, kit_dir, published, write_stub
 
-SKIP = {"generator", "reference", "resolved", "tensors", "gguf", "name", "model_id", "draft", "drafter", "vision", "assistant"}
+SKIP = {"generator", "sdk", "reference", "resolved", "tensors", "gguf", "name", "model_id", "draft", "drafter", "vision", "assistant"}
 HEADER_SKIP = ("general.", "tokenizer.", "quantize.", "imatrix.")
 
 
@@ -42,7 +42,7 @@ def inspect(slug, m):
 
 def build_corpus():
     """Re-harvest corpus.json from the fleet's header dumps (the kit's inspect_gguf.py on every published model)."""
-    m = json.load(open(os.path.join(FLEET, "manifest.json")))["models"]
+    m = published()
     rows = {}
     with cf.ThreadPoolExecutor(8) as ex:
         for slug, fresh, pcfg in ex.map(lambda s: inspect(s, m[s]), sorted(m)):

@@ -1,6 +1,7 @@
 """Paths and helpers shared by every command: the loom-port-llm kit, GGUF header stubs and Loom IR hashing."""
 import base64
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -30,12 +31,31 @@ def build_env():
     return dict(os.environ, LOOM_RDNA4="1", LOOM_KB_ROOT=os.path.abspath(os.path.join(SK, "skills", "loom-kb")))
 
 
+def manifest():
+    return json.load(open(os.path.join(FLEET, "manifest.json")))["models"]
+
+
+def published():
+    """slug -> manifest entry of every model loom-next learns from: a GGUF checkpoint whose package is mirrored in hub/
+    (a safetensors source or a package not yet on loom-fun is skipped)."""
+    return {s: m for s, m in manifest().items() if os.path.isdir(os.path.join(HUB, s, "program"))
+            and not any(f.get("kind") == "safetensors" for f in m["files"].values())}
+
+
 def kit_dir(example, work):
-    """reference/apply_example.sh without bash: the starter + the example's files + its starter.patch."""
+    """reference/apply_example.sh without bash: the starter + the example's files + its starter.patch + KIT_SOURCE."""
     kit = os.path.join(work, "kit")
     shutil.copytree(os.path.join(PORT, "starter"), kit)
-    if not example:
-        return kit
+    if example:
+        apply_example(example, kit)
+    rc, o = sh([sys.executable, os.path.join(kit, "kit_source.py"), "write", kit, "--skills-dir", PORT]
+               + (["--example", example.removesuffix("-example")] if example else []), work)
+    if rc:
+        raise RuntimeError("kit_source: " + o[-300:])
+    return kit
+
+
+def apply_example(example, kit):
     ex = os.path.join(PORT, "reference", example.removesuffix("-example") + "-example")
     for root, _, files in os.walk(ex):
         for f in files:
@@ -56,7 +76,6 @@ def kit_dir(example, work):
                         "-i", w(os.path.abspath(patch))], kit)
         if rc:
             raise RuntimeError("starter.patch: " + o[-300:])
-    return kit
 
 
 def write_stub(d, path, blobs=None):

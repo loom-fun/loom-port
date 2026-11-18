@@ -2,7 +2,7 @@
 
   python loom_next.py triage SPEC...           what is already done, and whether an LLM is needed (header only, seconds)
   python loom_next.py port ORG/REPO [options]  build the package with the kit and the learned review (no LLM)
-  python loom_next.py evaluate [--slugs A,B]   leave-one-out over the published models: the 45/51 measurement
+  python loom_next.py evaluate [--slugs A,B]   leave-one-out over the published models: the 46/52 measurement
   python loom_next.py corpus                   re-harvest corpus.json from the fleet's header dumps
 
 SPEC is a published package slug (judged leave-one-out against the other models) or ORG/REPO[:FILE.gguf] on Hugging Face.
@@ -19,11 +19,7 @@ import time
 
 import coverage
 import review_rules as rr
-from kit import BLOBS, FLEET, HUB, build_args, build_env, gguf_stub, kit_dir, l0set, sh, write_stub
-
-
-def manifest():
-    return json.load(open(os.path.join(FLEET, "manifest.json")))["models"]
+from kit import BLOBS, FLEET, HUB, build_args, build_env, gguf_stub, kit_dir, l0set, published, sh, write_stub
 
 
 def kit_for(arch, rows, models):
@@ -64,7 +60,7 @@ def run_inspect(dumps, gguf_name, kit, work=None):
 
 # ---------------------------------------------------------------------------------------------------------- triage
 def triage(spec):
-    models, rows, F = manifest(), rr.load_corpus(), coverage.fleet_units()
+    models, rows, F = published(), rr.load_corpus(), coverage.fleet_units()
     if spec in models:
         exclude, m = spec, models[spec]
         dumps = {n: gguf_stub.load(os.path.join(FLEET, f["dump"])) for n, f in m["files"].items()}
@@ -154,7 +150,7 @@ def projector(d):
 
 
 def port(a):
-    models, rows = manifest(), rr.load_corpus()
+    models, rows = published(), rr.load_corpus()
     main_f, mmproj_f = pick_gguf(a.repo, a.quant)
     slug = a.repo.replace("/", "-") + "-loom"
     work = os.path.abspath(a.out or os.path.join(os.getcwd(), "out", slug))
@@ -288,7 +284,7 @@ def rebuild(slug, m, mode, out):
 
 
 def evaluate(a):
-    models = manifest()
+    models = published()
     slugs = [s for s in a.slugs.split(",") if s] or sorted(models)
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)

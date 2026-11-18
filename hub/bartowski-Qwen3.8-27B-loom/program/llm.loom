@@ -24,7 +24,7 @@ func.def inline @g_kv_offset(%origins: buffer, %row: index, %position: index, %b
   %page = index.assume %page_value [range(%page_value, 0, %last), lt(%page_value, %blocks)] : index
   %map = buffer.view %origins[%map_origin] : buffer -> view<[%blocks]xi32>
   %physical32 = view.load %map[%page] : view<[%blocks]xi32> -> i32
-  %bounded_physical = scalar.assume %physical32 [range(%physical32, 0, 1048575)] : i32
+  %bounded_physical = scalar.assume %physical32 [range(%physical32, 0, 134217727)] : i32
   %physical = index.cast %bounded_physical : i32 to index
   %page_base = index.mul %physical, %c16 : index
   %within = index.rem %bounded_position, %c16 : index
@@ -95,7 +95,7 @@ func.def inline @g_q4_k_values(%w: buffer, %origin: offset, %group: index) -> (v
   %c4 = index.constant 4 : index
   %header_bytes = index.constant 16 : offset
   %page_bytes = index.constant 32 : offset
-  %nibble_mask = vector.constant 252645135 : vector<8xi32>
+  %nibble_mask = vector.splati 252645135 : vector<8xi32>
   %header_view = buffer.view %w[%origin] : buffer -> view<4xi32>
   %header = vector.load %header_view[0] : view<4xi32> -> vector<4xi32>
   %scale, %minimum = func.call @g_k_metadata(%header, %group) : (vector<4xi32>, index) -> (f32, f32)
@@ -139,10 +139,10 @@ func.def inline @g_q6_k_values(%w: buffer, %origin: offset, %group: index) -> (v
   %qh_base = index.constant 128 : index
   %sc_base = index.constant 192 : index
   %d_bytes = index.constant 208 : offset
-  %thirty_two = vector.constant 32.0 : vector<32xf32>
-  %low_mask = vector.constant 15 : vector<32xi8>
-  %two_bits = vector.constant 3 : vector<32xi8>
-  %four8 = vector.constant 4 : vector<32xi8>
+  %thirty_two = vector.splatf 32.0 : vector<32xf32>
+  %low_mask = vector.splati 15 : vector<32xi8>
+  %two_bits = vector.splati 3 : vector<32xi8>
+  %four8 = vector.splati 4 : vector<32xi8>
   %bounded = index.assume %group [range(%group, 0, 7)] : index
   %half = index.div %bounded, %c4 : index
   %j = index.rem %bounded, %c4 : index
@@ -211,9 +211,9 @@ func.def inline @g_q5_k_values(%w: buffer, %origin: offset, %group: index) -> (v
   %high_bytes = index.constant 16 : offset
   %low_bytes = index.constant 48 : offset
   %page_bytes = index.constant 32 : offset
-  %nibble_mask = vector.constant 252645135 : vector<8xi32>
-  %bit_mask = vector.constant 16843009 : vector<8xi32>
-  %four = vector.constant 4 : vector<8xi32>
+  %nibble_mask = vector.splati 252645135 : vector<8xi32>
+  %bit_mask = vector.splati 16843009 : vector<8xi32>
+  %four = vector.splati 4 : vector<8xi32>
   %header_view = buffer.view %w[%origin] : buffer -> view<4xi32>
   %header = vector.load %header_view[0] : view<4xi32> -> vector<4xi32>
   %scale, %minimum = func.call @g_k_metadata(%header, %group) : (vector<4xi32>, index) -> (f32, f32)
@@ -254,7 +254,7 @@ func.def inline @g_q4_k_codes(%w: buffer, %origin: offset, %group: index) -> (ve
   %c4 = index.constant 4 : index
   %header_bytes = index.constant 16 : offset
   %page_bytes = index.constant 32 : offset
-  %nibble_mask = vector.constant 252645135 : vector<8xi32>
+  %nibble_mask = vector.splati 252645135 : vector<8xi32>
   %header_view = buffer.view %w[%origin] : buffer -> view<4xi32>
   %header = vector.load %header_view[0] : view<4xi32> -> vector<4xi32>
   %scale, %minimum = func.call @g_k_metadata(%header, %group) : (vector<4xi32>, index) -> (f32, f32)
@@ -332,8 +332,8 @@ func.def inline @g_q4_0_icodes(%w: buffer, %origin: offset, %group: index) -> (v
   %scale_half = view.load %scale_view[0] : view<1xf16> -> f16
   %scale = scalar.extf %scale_half : f16 to f32
   %packed = vector.load %code_view[0] : view<16xi8> -> vector<16xi8>
-  %nibble_mask = vector.constant 15 : vector<16xi8>
-  %four = vector.constant 4 : vector<16xi8>
+  %nibble_mask = vector.splati 15 : vector<16xi8>
+  %four = vector.splati 4 : vector<16xi8>
   %low = vector.andi %packed, %nibble_mask : vector<16xi8>
   %high = vector.shrui %packed, %four : vector<16xi8>
   %codes = vector.concat<0> %low, %high : vector<16xi8>, vector<16xi8> -> vector<32xi8>
@@ -347,7 +347,7 @@ func.def inline @g_q4_k_icodes(%w: buffer, %origin: offset, %group: index) -> (v
   %c4 = index.constant 4 : index
   %header_bytes = index.constant 16 : offset
   %page_bytes = index.constant 32 : offset
-  %nibble_mask = vector.constant 252645135 : vector<8xi32>
+  %nibble_mask = vector.splati 252645135 : vector<8xi32>
   %header_view = buffer.view %w[%origin] : buffer -> view<4xi32>
   %header = vector.load %header_view[0] : view<4xi32> -> vector<4xi32>
   %scale, %minimum = func.call @g_k_metadata(%header, %group) : (vector<4xi32>, index) -> (f32, f32)
@@ -373,9 +373,9 @@ func.def inline @g_q5_k_icodes(%w: buffer, %origin: offset, %group: index) -> (v
   %high_bytes = index.constant 16 : offset
   %low_bytes = index.constant 48 : offset
   %page_bytes = index.constant 32 : offset
-  %nibble_mask = vector.constant 252645135 : vector<8xi32>
-  %bit_mask = vector.constant 16843009 : vector<8xi32>
-  %four = vector.constant 4 : vector<8xi32>
+  %nibble_mask = vector.splati 252645135 : vector<8xi32>
+  %bit_mask = vector.splati 16843009 : vector<8xi32>
+  %four = vector.splati 4 : vector<8xi32>
   %header_view = buffer.view %w[%origin] : buffer -> view<4xi32>
   %header = vector.load %header_view[0] : view<4xi32> -> vector<4xi32>
   %scale, %minimum = func.call @g_k_metadata(%header, %group) : (vector<4xi32>, index) -> (f32, f32)
@@ -415,10 +415,10 @@ func.def inline @g_q6_k_icodes(%w: buffer, %origin: offset, %group: index) -> (v
   %qh_base = index.constant 128 : index
   %sc_base = index.constant 192 : index
   %d_bytes = index.constant 208 : offset
-  %thirty_two = vector.constant 32 : vector<32xi8>
-  %low_mask = vector.constant 15 : vector<32xi8>
-  %two_bits = vector.constant 3 : vector<32xi8>
-  %four8 = vector.constant 4 : vector<32xi8>
+  %thirty_two = vector.splati 32 : vector<32xi8>
+  %low_mask = vector.splati 15 : vector<32xi8>
+  %two_bits = vector.splati 3 : vector<32xi8>
+  %four8 = vector.splati 4 : vector<32xi8>
   %bounded = index.assume %group [range(%group, 0, 7)] : index
   %half = index.div %bounded, %c4 : index
   %j = index.rem %bounded, %c4 : index
@@ -495,9 +495,9 @@ kernel.def export("g_quant_q8") @g_quant_q8(%rows: index, %width: index) {
   %zero_f = scalar.constant 0.0 : f32
   %c127 = scalar.constant 127.0 : f32
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %ones8 = vector.constant 1 : vector<32xi8>
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %ones8 = vector.splati 1 : vector<32xi8>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %groups = index.div %width, %c32 : index
   %wg = kernel.workgroup.id<x> : index
   %row_id = kernel.workgroup.id<y> : index
@@ -570,7 +570,7 @@ kernel.def export("g_mv_q4_k_k5120_q8_r1") @g_mv_q4_k_k5120_q8_r1(%n: index, %to
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -587,9 +587,9 @@ kernel.def export("g_mv_q4_k_k5120_q8_r1") @g_mv_q4_k_k5120_q8_r1(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -769,7 +769,7 @@ kernel.def export("g_mv_q4_k_k5120_t4_q8_r1") @g_mv_q4_k_k5120_t4_q8_r1(%n: inde
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -786,9 +786,9 @@ kernel.def export("g_mv_q4_k_k5120_t4_q8_r1") @g_mv_q4_k_k5120_t4_q8_r1(%n: inde
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -1089,7 +1089,7 @@ kernel.def export("g_mv_q4_k_k5120_q8_r2") @g_mv_q4_k_k5120_q8_r2(%n: index, %to
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -1106,9 +1106,9 @@ kernel.def export("g_mv_q4_k_k5120_q8_r2") @g_mv_q4_k_k5120_q8_r2(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -1288,7 +1288,7 @@ kernel.def export("g_mv_q4_k_k5120_t4_q8_r2") @g_mv_q4_k_k5120_t4_q8_r2(%n: inde
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -1305,9 +1305,9 @@ kernel.def export("g_mv_q4_k_k5120_t4_q8_r2") @g_mv_q4_k_k5120_t4_q8_r2(%n: inde
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -1608,7 +1608,7 @@ kernel.def export("g_mv_q4_k_k5120_q8_r4") @g_mv_q4_k_k5120_q8_r4(%n: index, %to
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -1625,9 +1625,9 @@ kernel.def export("g_mv_q4_k_k5120_q8_r4") @g_mv_q4_k_k5120_q8_r4(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -1807,7 +1807,7 @@ kernel.def export("g_mv_q4_k_k5120_t4_q8_r4") @g_mv_q4_k_k5120_t4_q8_r4(%n: inde
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -1824,9 +1824,9 @@ kernel.def export("g_mv_q4_k_k5120_t4_q8_r4") @g_mv_q4_k_k5120_t4_q8_r4(%n: inde
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -2127,7 +2127,7 @@ kernel.def export("g_mv_q4_k_k5120_t8_q8") @g_mv_q4_k_k5120_t8_q8(%n: index, %to
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -2144,9 +2144,9 @@ kernel.def export("g_mv_q4_k_k5120_t8_q8") @g_mv_q4_k_k5120_t8_q8(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -2610,7 +2610,7 @@ kernel.def export("g_mv_q4_k_k5120_t16_q8") @g_mv_q4_k_k5120_t16_q8(%n: index, %
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -2627,9 +2627,9 @@ kernel.def export("g_mv_q4_k_k5120_t16_q8") @g_mv_q4_k_k5120_t16_q8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -3420,7 +3420,7 @@ kernel.def export("g_mv_q4_k_k5120_swiglu_q8_r4") @g_mv_q4_k_k5120_swiglu_q8_r4(
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -3437,9 +3437,9 @@ kernel.def export("g_mv_q4_k_k5120_swiglu_q8_r4") @g_mv_q4_k_k5120_swiglu_q8_r4(
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -3675,7 +3675,7 @@ kernel.def export("g_mv_q4_k_k5120_swiglu_t4_q8_r4") @g_mv_q4_k_k5120_swiglu_t4_
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -3692,9 +3692,9 @@ kernel.def export("g_mv_q4_k_k5120_swiglu_t4_q8_r4") @g_mv_q4_k_k5120_swiglu_t4_
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -4125,7 +4125,7 @@ kernel.def export("g_mv_q4_k_k5120_swiglu_t8_q8") @g_mv_q4_k_k5120_swiglu_t8_q8(
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -4142,9 +4142,9 @@ kernel.def export("g_mv_q4_k_k5120_swiglu_t8_q8") @g_mv_q4_k_k5120_swiglu_t8_q8(
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -4829,7 +4829,7 @@ kernel.def export("g_mv_q4_k_k5120_swiglu_t16_q8_r32") @g_mv_q4_k_k5120_swiglu_t
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -4846,9 +4846,9 @@ kernel.def export("g_mv_q4_k_k5120_swiglu_t16_q8_r32") @g_mv_q4_k_k5120_swiglu_t
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -6050,7 +6050,7 @@ kernel.def export("g_mv_q4_k_k17408_q8_r8") @g_mv_q4_k_k17408_q8_r8(%n: index, %
   %row_bytes = index.constant 9792 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -6067,9 +6067,9 @@ kernel.def export("g_mv_q4_k_k17408_q8_r8") @g_mv_q4_k_k17408_q8_r8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -6249,7 +6249,7 @@ kernel.def export("g_mv_q4_k_k17408_t4_q8_r8") @g_mv_q4_k_k17408_t4_q8_r8(%n: in
   %row_bytes = index.constant 9792 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -6266,9 +6266,9 @@ kernel.def export("g_mv_q4_k_k17408_t4_q8_r8") @g_mv_q4_k_k17408_t4_q8_r8(%n: in
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -6569,7 +6569,7 @@ kernel.def export("g_mv_q4_k_k17408_t8_q8") @g_mv_q4_k_k17408_t8_q8(%n: index, %
   %row_bytes = index.constant 9792 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -6586,9 +6586,9 @@ kernel.def export("g_mv_q4_k_k17408_t8_q8") @g_mv_q4_k_k17408_t8_q8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -7052,7 +7052,7 @@ kernel.def export("g_mv_q4_k_k17408_t16_q8_r32") @g_mv_q4_k_k17408_t16_q8_r32(%n
   %row_bytes = index.constant 9792 : offset
   %block_bytes = index.constant 144 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -7069,9 +7069,9 @@ kernel.def export("g_mv_q4_k_k17408_t16_q8_r32") @g_mv_q4_k_k17408_t16_q8_r32(%n
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -7862,7 +7862,7 @@ kernel.def export("g_mv_q5_k_k17408_q8_r8") @g_mv_q5_k_k17408_q8_r8(%n: index, %
   %row_bytes = index.constant 11968 : offset
   %block_bytes = index.constant 176 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -7879,9 +7879,9 @@ kernel.def export("g_mv_q5_k_k17408_q8_r8") @g_mv_q5_k_k17408_q8_r8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -8061,7 +8061,7 @@ kernel.def export("g_mv_q5_k_k17408_t4_q8_r8") @g_mv_q5_k_k17408_t4_q8_r8(%n: in
   %row_bytes = index.constant 11968 : offset
   %block_bytes = index.constant 176 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -8078,9 +8078,9 @@ kernel.def export("g_mv_q5_k_k17408_t4_q8_r8") @g_mv_q5_k_k17408_t4_q8_r8(%n: in
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -8381,7 +8381,7 @@ kernel.def export("g_mv_q5_k_k17408_t8_q8") @g_mv_q5_k_k17408_t8_q8(%n: index, %
   %row_bytes = index.constant 11968 : offset
   %block_bytes = index.constant 176 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -8398,9 +8398,9 @@ kernel.def export("g_mv_q5_k_k17408_t8_q8") @g_mv_q5_k_k17408_t8_q8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -8864,7 +8864,7 @@ kernel.def export("g_mv_q5_k_k17408_t16_q8_r32") @g_mv_q5_k_k17408_t16_q8_r32(%n
   %row_bytes = index.constant 11968 : offset
   %block_bytes = index.constant 176 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -8881,9 +8881,9 @@ kernel.def export("g_mv_q5_k_k17408_t16_q8_r32") @g_mv_q5_k_k17408_t16_q8_r32(%n
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -9674,7 +9674,7 @@ kernel.def export("g_mv_q6_k_k5120_q8_r1") @g_mv_q6_k_k5120_q8_r1(%n: index, %to
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -9691,9 +9691,9 @@ kernel.def export("g_mv_q6_k_k5120_q8_r1") @g_mv_q6_k_k5120_q8_r1(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -9874,7 +9874,7 @@ kernel.def export("g_mv_q6_k_k5120_t4_q8_r1") @g_mv_q6_k_k5120_t4_q8_r1(%n: inde
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -9891,9 +9891,9 @@ kernel.def export("g_mv_q6_k_k5120_t4_q8_r1") @g_mv_q6_k_k5120_t4_q8_r1(%n: inde
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -10198,7 +10198,7 @@ kernel.def export("g_mv_q6_k_k5120_q8_r2") @g_mv_q6_k_k5120_q8_r2(%n: index, %to
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -10215,9 +10215,9 @@ kernel.def export("g_mv_q6_k_k5120_q8_r2") @g_mv_q6_k_k5120_q8_r2(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -10398,7 +10398,7 @@ kernel.def export("g_mv_q6_k_k5120_t4_q8_r2") @g_mv_q6_k_k5120_t4_q8_r2(%n: inde
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -10415,9 +10415,9 @@ kernel.def export("g_mv_q6_k_k5120_t4_q8_r2") @g_mv_q6_k_k5120_t4_q8_r2(%n: inde
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -10722,7 +10722,7 @@ kernel.def export("g_mv_q6_k_k5120_q8_r4") @g_mv_q6_k_k5120_q8_r4(%n: index, %to
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -10739,9 +10739,9 @@ kernel.def export("g_mv_q6_k_k5120_q8_r4") @g_mv_q6_k_k5120_q8_r4(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -10922,7 +10922,7 @@ kernel.def export("g_mv_q6_k_k5120_t4_q8_r4") @g_mv_q6_k_k5120_t4_q8_r4(%n: inde
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -10939,9 +10939,9 @@ kernel.def export("g_mv_q6_k_k5120_t4_q8_r4") @g_mv_q6_k_k5120_t4_q8_r4(%n: inde
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -11246,7 +11246,7 @@ kernel.def export("g_mv_q6_k_k5120_t8_q8") @g_mv_q6_k_k5120_t8_q8(%n: index, %to
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -11263,9 +11263,9 @@ kernel.def export("g_mv_q6_k_k5120_t8_q8") @g_mv_q6_k_k5120_t8_q8(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -11737,7 +11737,7 @@ kernel.def export("g_mv_q6_k_k5120_t16_q8") @g_mv_q6_k_k5120_t16_q8(%n: index, %
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -11754,9 +11754,9 @@ kernel.def export("g_mv_q6_k_k5120_t16_q8") @g_mv_q6_k_k5120_t16_q8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -12563,7 +12563,7 @@ kernel.def export("g_mv_q6_k_k6144_q8_r1") @g_mv_q6_k_k6144_q8_r1(%n: index, %to
   %row_bytes = index.constant 5040 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x192x8xi32>
   %xm_k = index.constant 6144 : offset
@@ -12580,9 +12580,9 @@ kernel.def export("g_mv_q6_k_k6144_q8_r1") @g_mv_q6_k_k6144_q8_r1(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -12763,7 +12763,7 @@ kernel.def export("g_mv_q6_k_k6144_t4_q8_r1") @g_mv_q6_k_k6144_t4_q8_r1(%n: inde
   %row_bytes = index.constant 5040 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x192x8xi32>
   %xm_k = index.constant 6144 : offset
@@ -12780,9 +12780,9 @@ kernel.def export("g_mv_q6_k_k6144_t4_q8_r1") @g_mv_q6_k_k6144_t4_q8_r1(%n: inde
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -13087,7 +13087,7 @@ kernel.def export("g_mv_q6_k_k6144_t8_q8") @g_mv_q6_k_k6144_t8_q8(%n: index, %to
   %row_bytes = index.constant 5040 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x192x8xi32>
   %xm_k = index.constant 6144 : offset
@@ -13104,9 +13104,9 @@ kernel.def export("g_mv_q6_k_k6144_t8_q8") @g_mv_q6_k_k6144_t8_q8(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -13578,7 +13578,7 @@ kernel.def export("g_mv_q6_k_k6144_t16_q8") @g_mv_q6_k_k6144_t16_q8(%n: index, %
   %row_bytes = index.constant 5040 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x192x8xi32>
   %xm_k = index.constant 6144 : offset
@@ -13595,9 +13595,9 @@ kernel.def export("g_mv_q6_k_k6144_t16_q8") @g_mv_q6_k_k6144_t16_q8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -14404,7 +14404,7 @@ kernel.def export("g_mv_q6_k_k17408_q8_r8") @g_mv_q6_k_k17408_q8_r8(%n: index, %
   %row_bytes = index.constant 14280 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -14421,9 +14421,9 @@ kernel.def export("g_mv_q6_k_k17408_q8_r8") @g_mv_q6_k_k17408_q8_r8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -14604,7 +14604,7 @@ kernel.def export("g_mv_q6_k_k17408_t4_q8_r8") @g_mv_q6_k_k17408_t4_q8_r8(%n: in
   %row_bytes = index.constant 14280 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -14621,9 +14621,9 @@ kernel.def export("g_mv_q6_k_k17408_t4_q8_r8") @g_mv_q6_k_k17408_t4_q8_r8(%n: in
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -14928,7 +14928,7 @@ kernel.def export("g_mv_q6_k_k17408_t8_q8") @g_mv_q6_k_k17408_t8_q8(%n: index, %
   %row_bytes = index.constant 14280 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -14945,9 +14945,9 @@ kernel.def export("g_mv_q6_k_k17408_t8_q8") @g_mv_q6_k_k17408_t8_q8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -15419,7 +15419,7 @@ kernel.def export("g_mv_q6_k_k17408_t16_q8_r32") @g_mv_q6_k_k17408_t16_q8_r32(%n
   %row_bytes = index.constant 14280 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -15436,9 +15436,9 @@ kernel.def export("g_mv_q6_k_k17408_t16_q8_r32") @g_mv_q6_k_k17408_t16_q8_r32(%n
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -16245,7 +16245,7 @@ kernel.def export("g_mv_q8_0_k5120_q8_r1") @g_mv_q8_0_k5120_q8_r1(%n: index, %to
   %row_bytes = index.constant 5440 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -16262,9 +16262,9 @@ kernel.def export("g_mv_q8_0_k5120_q8_r1") @g_mv_q8_0_k5120_q8_r1(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -16442,7 +16442,7 @@ kernel.def export("g_mv_q8_0_k5120_t4_q8_r1") @g_mv_q8_0_k5120_t4_q8_r1(%n: inde
   %row_bytes = index.constant 5440 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -16459,9 +16459,9 @@ kernel.def export("g_mv_q8_0_k5120_t4_q8_r1") @g_mv_q8_0_k5120_t4_q8_r1(%n: inde
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -16754,7 +16754,7 @@ kernel.def export("g_mv_q8_0_k5120_q8_r2") @g_mv_q8_0_k5120_q8_r2(%n: index, %to
   %row_bytes = index.constant 5440 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -16771,9 +16771,9 @@ kernel.def export("g_mv_q8_0_k5120_q8_r2") @g_mv_q8_0_k5120_q8_r2(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -16951,7 +16951,7 @@ kernel.def export("g_mv_q8_0_k5120_t4_q8_r2") @g_mv_q8_0_k5120_t4_q8_r2(%n: inde
   %row_bytes = index.constant 5440 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -16968,9 +16968,9 @@ kernel.def export("g_mv_q8_0_k5120_t4_q8_r2") @g_mv_q8_0_k5120_t4_q8_r2(%n: inde
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -17263,7 +17263,7 @@ kernel.def export("g_mv_q8_0_k5120_q8_r4") @g_mv_q8_0_k5120_q8_r4(%n: index, %to
   %row_bytes = index.constant 5440 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -17280,9 +17280,9 @@ kernel.def export("g_mv_q8_0_k5120_q8_r4") @g_mv_q8_0_k5120_q8_r4(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -17460,7 +17460,7 @@ kernel.def export("g_mv_q8_0_k5120_t4_q8_r4") @g_mv_q8_0_k5120_t4_q8_r4(%n: inde
   %row_bytes = index.constant 5440 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -17477,9 +17477,9 @@ kernel.def export("g_mv_q8_0_k5120_t4_q8_r4") @g_mv_q8_0_k5120_t4_q8_r4(%n: inde
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -17772,7 +17772,7 @@ kernel.def export("g_mv_q8_0_k5120_t8_q8") @g_mv_q8_0_k5120_t8_q8(%n: index, %to
   %row_bytes = index.constant 5440 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -17789,9 +17789,9 @@ kernel.def export("g_mv_q8_0_k5120_t8_q8") @g_mv_q8_0_k5120_t8_q8(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -18239,7 +18239,7 @@ kernel.def export("g_mv_q8_0_k5120_t16_q8") @g_mv_q8_0_k5120_t16_q8(%n: index, %
   %row_bytes = index.constant 5440 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x8xi32>
   %xm_k = index.constant 5120 : offset
@@ -18256,9 +18256,9 @@ kernel.def export("g_mv_q8_0_k5120_t16_q8") @g_mv_q8_0_k5120_t16_q8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -19017,7 +19017,7 @@ kernel.def export("g_mv_q8_0_k6144_q8_r1") @g_mv_q8_0_k6144_q8_r1(%n: index, %to
   %row_bytes = index.constant 6528 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x192x8xi32>
   %xm_k = index.constant 6144 : offset
@@ -19034,9 +19034,9 @@ kernel.def export("g_mv_q8_0_k6144_q8_r1") @g_mv_q8_0_k6144_q8_r1(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -19214,7 +19214,7 @@ kernel.def export("g_mv_q8_0_k6144_t4_q8_r1") @g_mv_q8_0_k6144_t4_q8_r1(%n: inde
   %row_bytes = index.constant 6528 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x192x8xi32>
   %xm_k = index.constant 6144 : offset
@@ -19231,9 +19231,9 @@ kernel.def export("g_mv_q8_0_k6144_t4_q8_r1") @g_mv_q8_0_k6144_t4_q8_r1(%n: inde
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -19526,7 +19526,7 @@ kernel.def export("g_mv_q8_0_k6144_t8_q8") @g_mv_q8_0_k6144_t8_q8(%n: index, %to
   %row_bytes = index.constant 6528 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x192x8xi32>
   %xm_k = index.constant 6144 : offset
@@ -19543,9 +19543,9 @@ kernel.def export("g_mv_q8_0_k6144_t8_q8") @g_mv_q8_0_k6144_t8_q8(%n: index, %to
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -19993,7 +19993,7 @@ kernel.def export("g_mv_q8_0_k6144_t16_q8") @g_mv_q8_0_k6144_t16_q8(%n: index, %
   %row_bytes = index.constant 6528 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x192x8xi32>
   %xm_k = index.constant 6144 : offset
@@ -20010,9 +20010,9 @@ kernel.def export("g_mv_q8_0_k6144_t16_q8") @g_mv_q8_0_k6144_t16_q8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -20771,7 +20771,7 @@ kernel.def export("g_mv_q8_0_k17408_q8_r8") @g_mv_q8_0_k17408_q8_r8(%n: index, %
   %row_bytes = index.constant 18496 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -20788,9 +20788,9 @@ kernel.def export("g_mv_q8_0_k17408_q8_r8") @g_mv_q8_0_k17408_q8_r8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -20968,7 +20968,7 @@ kernel.def export("g_mv_q8_0_k17408_t4_q8_r8") @g_mv_q8_0_k17408_t4_q8_r8(%n: in
   %row_bytes = index.constant 18496 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -20985,9 +20985,9 @@ kernel.def export("g_mv_q8_0_k17408_t4_q8_r8") @g_mv_q8_0_k17408_t4_q8_r8(%n: in
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -21280,7 +21280,7 @@ kernel.def export("g_mv_q8_0_k17408_t8_q8") @g_mv_q8_0_k17408_t8_q8(%n: index, %
   %row_bytes = index.constant 18496 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -21297,9 +21297,9 @@ kernel.def export("g_mv_q8_0_k17408_t8_q8") @g_mv_q8_0_k17408_t8_q8(%n: index, %
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -21747,7 +21747,7 @@ kernel.def export("g_mv_q8_0_k17408_t16_q8_r32") @g_mv_q8_0_k17408_t16_q8_r32(%n
   %row_bytes = index.constant 18496 : offset
   %block_bytes = index.constant 34 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %xq_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x8xi32>
   %xm_k = index.constant 17408 : offset
@@ -21764,9 +21764,9 @@ kernel.def export("g_mv_q8_0_k17408_t16_q8_r32") @g_mv_q8_0_k17408_t16_q8_r32(%n
   %within = index.rem %g, %cgpb : index
   %ba = index.scale %blk, %block_bytes : index, offset -> offset
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %bw32 = scalar.constant 32 : i32
   %bc2 = index.constant 2 : index
   %bd16 = scalar.constant 16 : i32
@@ -22527,7 +22527,7 @@ kernel.def export("g_head_mv_q8") @g_head_mv_q8(%spans: index) {
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %c0_i32 = scalar.constant 0 : i32
   %c1_i32 = scalar.constant 1 : i32
   %false = scalar.constant false : i1
@@ -22542,9 +22542,9 @@ kernel.def export("g_head_mv_q8") @g_head_mv_q8(%spans: index) {
   %xm_off = index.scale %tokens, %xm_k : index, offset -> offset
   %xm_view = buffer.view %h[%xm_off] : buffer -> view<[%tokens]x160x2xf32>
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %span0 = index.mul %sgroup, %tgc : index
   %ok = index.cmp ult, %workitem, %groups : index
   %g_last = index.constant 159 : index
@@ -22785,7 +22785,7 @@ kernel.def export("g_head_mv_t4_q8") @g_head_mv_t4_q8(%spans: index) {
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %c0_i32 = scalar.constant 0 : i32
   %c1_i32 = scalar.constant 1 : i32
   %false = scalar.constant false : i1
@@ -22800,9 +22800,9 @@ kernel.def export("g_head_mv_t4_q8") @g_head_mv_t4_q8(%spans: index) {
   %xm_off = index.scale %tokens, %xm_k : index, offset -> offset
   %xm_view = buffer.view %h[%xm_off] : buffer -> view<[%tokens]x160x2xf32>
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %span0 = index.mul %sgroup, %tgc : index
   %ok = index.cmp ult, %workitem, %groups : index
   %g_last = index.constant 159 : index
@@ -23239,7 +23239,7 @@ kernel.def export("g_head_mv_t8_q8") @g_head_mv_t8_q8(%spans: index) {
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %c0_i32 = scalar.constant 0 : i32
   %c1_i32 = scalar.constant 1 : i32
   %false = scalar.constant false : i1
@@ -23254,9 +23254,9 @@ kernel.def export("g_head_mv_t8_q8") @g_head_mv_t8_q8(%spans: index) {
   %xm_off = index.scale %tokens, %xm_k : index, offset -> offset
   %xm_view = buffer.view %h[%xm_off] : buffer -> view<[%tokens]x160x2xf32>
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %span0 = index.mul %sgroup, %tgc : index
   %ok = index.cmp ult, %workitem, %groups : index
   %g_last = index.constant 159 : index
@@ -23956,7 +23956,7 @@ kernel.def export("g_head_mv_t16_q8") @g_head_mv_t16_q8(%spans: index) {
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %c0_i32 = scalar.constant 0 : i32
   %c1_i32 = scalar.constant 1 : i32
   %false = scalar.constant false : i1
@@ -23971,9 +23971,9 @@ kernel.def export("g_head_mv_t16_q8") @g_head_mv_t16_q8(%spans: index) {
   %xm_off = index.scale %tokens, %xm_k : index, offset -> offset
   %xm_view = buffer.view %h[%xm_off] : buffer -> view<[%tokens]x160x2xf32>
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %span0 = index.mul %sgroup, %tgc : index
   %ok = index.cmp ult, %workitem, %groups : index
   %g_last = index.constant 159 : index
@@ -25604,7 +25604,7 @@ kernel.def export("g_head_mv_q8_p40") @g_head_mv_q8_p40(%spans: index) {
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %c0_i32 = scalar.constant 0 : i32
   %c1_i32 = scalar.constant 1 : i32
   %false = scalar.constant false : i1
@@ -25619,9 +25619,9 @@ kernel.def export("g_head_mv_q8_p40") @g_head_mv_q8_p40(%spans: index) {
   %xm_off = index.scale %tokens, %xm_k : index, offset -> offset
   %xm_view = buffer.view %h[%xm_off] : buffer -> view<[%tokens]x160x2xf32>
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %span0 = index.mul %sgroup, %tgc : index
   %ok = index.cmp ult, %workitem, %groups : index
   %g_last = index.constant 159 : index
@@ -25861,7 +25861,7 @@ kernel.def export("g_head_mv_t4_q8_p40") @g_head_mv_t4_q8_p40(%spans: index) {
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %c0_i32 = scalar.constant 0 : i32
   %c1_i32 = scalar.constant 1 : i32
   %false = scalar.constant false : i1
@@ -25876,9 +25876,9 @@ kernel.def export("g_head_mv_t4_q8_p40") @g_head_mv_t4_q8_p40(%spans: index) {
   %xm_off = index.scale %tokens, %xm_k : index, offset -> offset
   %xm_view = buffer.view %h[%xm_off] : buffer -> view<[%tokens]x160x2xf32>
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %span0 = index.mul %sgroup, %tgc : index
   %ok = index.cmp ult, %workitem, %groups : index
   %g_last = index.constant 159 : index
@@ -26311,7 +26311,7 @@ kernel.def export("g_head_mv_t8_q8_p40") @g_head_mv_t8_q8_p40(%spans: index) {
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %c0_i32 = scalar.constant 0 : i32
   %c1_i32 = scalar.constant 1 : i32
   %false = scalar.constant false : i1
@@ -26326,9 +26326,9 @@ kernel.def export("g_head_mv_t8_q8_p40") @g_head_mv_t8_q8_p40(%spans: index) {
   %xm_off = index.scale %tokens, %xm_k : index, offset -> offset
   %xm_view = buffer.view %h[%xm_off] : buffer -> view<[%tokens]x160x2xf32>
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %span0 = index.mul %sgroup, %tgc : index
   %ok = index.cmp ult, %workitem, %groups : index
   %g_last = index.constant 159 : index
@@ -27020,7 +27020,7 @@ kernel.def export("g_head_mv_t16_q8_p40") @g_head_mv_t16_q8_p40(%spans: index) {
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %c0_i32 = scalar.constant 0 : i32
   %c1_i32 = scalar.constant 1 : i32
   %false = scalar.constant false : i1
@@ -27035,9 +27035,9 @@ kernel.def export("g_head_mv_t16_q8_p40") @g_head_mv_t16_q8_p40(%spans: index) {
   %xm_off = index.scale %tokens, %xm_k : index, offset -> offset
   %xm_view = buffer.view %h[%xm_off] : buffer -> view<[%tokens]x160x2xf32>
   %zero_i = scalar.constant 0 : i32
-  %zero8i = vector.constant 0 : vector<8xi32>
-  %zero32i8 = vector.constant 0 : vector<32xi8>
-  %zero1i = vector.constant 0 : vector<1xi32>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
   %span0 = index.mul %sgroup, %tgc : index
   %ok = index.cmp ult, %workitem, %groups : index
   %g_last = index.constant 159 : index
@@ -28709,7 +28709,7 @@ kernel.def export("g_post_add_norm_rs") @g_post_add_norm_rs(%tokens: index) {
   %c0 = index.constant 0 : index
   %groups = index.constant 160 : index
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %count = scalar.constant 5120.0 : f32
   %active = index.cmp ult, %lane, %groups : index
   %bl_raw = index.min %lane, %groups : index
@@ -28817,7 +28817,7 @@ kernel.def export("g_post_add_norm_rs_live") @g_post_add_norm_rs_live(%tokens: i
   %c0 = index.constant 0 : index
   %groups = index.constant 160 : index
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %count = scalar.constant 5120.0 : f32
   %active = index.cmp ult, %lane, %groups : index
   %bl_raw = index.min %lane, %groups : index
@@ -28991,8 +28991,8 @@ func.def inline @g_iq4_codes16(%indices: vector<16xi8>) -> (vector<16xi8>) {
 
 // 16 packed bytes -> 32 codebook values (low nibbles first, then high nibbles).
 func.def inline @g_iq4_values32(%payload: vector<16xi8>) -> (vector<32xf32>) {
-  %mask = vector.constant 15 : vector<16xi8>
-  %four = vector.constant 4 : vector<16xi8>
+  %mask = vector.splati 15 : vector<16xi8>
+  %four = vector.splati 4 : vector<16xi8>
   %lower = vector.andi %payload, %mask : vector<16xi8>
   %shifted = vector.shrui %payload, %four : vector<16xi8>
   %upper = vector.andi %shifted, %mask : vector<16xi8>
@@ -29141,9 +29141,9 @@ func.def inline @g_q3_k_values(%w: buffer, %origin: offset, %group: index) -> (v
   %g32 = index.cast %g : index to i32
   %g8 = scalar.trunci %g32 : i32 to i8
   %shift_h = vector.splat %g8 : vector<32xi8>
-  %three = vector.constant 3 : vector<32xi8>
-  %one = vector.constant 1 : vector<32xi8>
-  %two8 = vector.constant 2 : vector<32xi8>
+  %three = vector.splati 3 : vector<32xi8>
+  %one = vector.splati 1 : vector<32xi8>
+  %two8 = vector.splati 2 : vector<32xi8>
   %qsh = vector.shrui %qs, %shift_q : vector<32xi8>
   %low = vector.andi %qsh, %three : vector<32xi8>
   %hsh = vector.shrui %hm, %shift_h : vector<32xi8>
@@ -29151,7 +29151,7 @@ func.def inline @g_q3_k_values(%w: buffer, %origin: offset, %group: index) -> (v
   %hb2 = vector.shli %hbit, %two8 : vector<32xi8>
   %code = vector.ori %low, %hb2 : vector<32xi8>
   %codef = vector.uitofp %code : vector<32xi8> to vector<32xf32>
-  %four_f = vector.constant 4.0 : vector<32xf32>
+  %four_f = vector.splatf 4.0 : vector<32xf32>
   %centered = vector.subf %codef, %four_f : vector<32xf32>
   %s0 = index.mul %g, %c2 : index
   %s1 = index.add %s0, %c1 : index
@@ -29297,11 +29297,11 @@ func.def inline @g_iq3_s_values(%w: buffer, %origin: offset, %group: index) -> (
   %step_i = scalar.constant 1 : i32
   %iota = vector.iota %zero_i step %step_i : vector<32xi32>
   %shifted = vector.shrui %sv, %iota : vector<32xi32>
-  %ones = vector.constant 1 : vector<32xi32>
+  %ones = vector.splati 1 : vector<32xi32>
   %bits = vector.andi %shifted, %ones : vector<32xi32>
   %bitf = vector.uitofp %bits : vector<32xi32> to vector<32xf32>
-  %twos = vector.constant -2.0 : vector<32xf32>
-  %onef = vector.constant 1.0 : vector<32xf32>
+  %twos = vector.splatf -2.0 : vector<32xf32>
+  %onef = vector.splatf 1.0 : vector<32xf32>
   %sign = vector.fmaf %bitf, %twos, %onef : vector<32xf32>
   %signed = vector.mulf %mag, %sign : vector<32xf32>
   %db = func.call @g_iq3_s_scale(%w, %origin, %g) : (buffer, offset, index) -> (f32)
@@ -29319,15 +29319,15 @@ func.def inline @g_q4_0_values(%w: buffer, %origin: offset, %group: index) -> (v
   %d_half = view.load %scale_view[0] : view<1xf16> -> f16
   %d = scalar.extf %d_half : f16 to f32
   %payload = vector.load %code_view[0] : view<16xi8> -> vector<16xi8>
-  %mask = vector.constant 15 : vector<16xi8>
-  %four = vector.constant 4 : vector<16xi8>
+  %mask = vector.splati 15 : vector<16xi8>
+  %four = vector.splati 4 : vector<16xi8>
   %lower = vector.andi %payload, %mask : vector<16xi8>
   %shifted = vector.shrui %payload, %four : vector<16xi8>
   %upper = vector.andi %shifted, %mask : vector<16xi8>
   %lo = vector.uitofp %lower : vector<16xi8> to vector<16xf32>
   %hi = vector.uitofp %upper : vector<16xi8> to vector<16xf32>
   %codes = vector.concat<0> %lo, %hi : vector<16xf32>, vector<16xf32> -> vector<32xf32>
-  %eight = vector.constant 8.0 : vector<32xf32>
+  %eight = vector.splatf 8.0 : vector<32xf32>
   %centered = vector.subf %codes, %eight : vector<32xf32>
   %ds = vector.splat %d : vector<32xf32>
   %values = vector.mulf %centered, %ds : vector<32xf32>
@@ -29367,7 +29367,7 @@ kernel.def export("g_mv_f32_k5120_t4") @g_mv_f32_k5120_t4(%n: index, %tokens: in
   %row_bytes = index.constant 20480 : offset
   %block_bytes = index.constant 128 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -29527,7 +29527,7 @@ kernel.def export("g_mv_f32_k5120_r1") @g_mv_f32_k5120_r1(%n: index, %tokens: in
   %row_bytes = index.constant 20480 : offset
   %block_bytes = index.constant 128 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -29636,7 +29636,7 @@ kernel.def export("g_mv_f32_k5120_t4_r1") @g_mv_f32_k5120_t4_r1(%n: index, %toke
   %row_bytes = index.constant 20480 : offset
   %block_bytes = index.constant 128 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -29796,7 +29796,7 @@ kernel.def export("g_mv_q4_0_k5120_r1") @g_mv_q4_0_k5120_r1(%n: index, %tokens: 
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -29905,7 +29905,7 @@ kernel.def export("g_mv_q4_0_k5120_t4_r1") @g_mv_q4_0_k5120_t4_r1(%n: index, %to
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -30065,7 +30065,7 @@ kernel.def export("g_mv_q4_0_k5120_r2") @g_mv_q4_0_k5120_r2(%n: index, %tokens: 
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -30174,7 +30174,7 @@ kernel.def export("g_mv_q4_0_k5120_t4_r2") @g_mv_q4_0_k5120_t4_r2(%n: index, %to
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -30334,7 +30334,7 @@ kernel.def export("g_mv_q4_0_k5120_swiglu_r4") @g_mv_q4_0_k5120_swiglu_r4(%n: in
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -30461,7 +30461,7 @@ kernel.def export("g_mv_q4_0_k5120_swiglu_t4_r4") @g_mv_q4_0_k5120_swiglu_t4_r4(
   %row_bytes = index.constant 2880 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x160x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -30654,7 +30654,7 @@ kernel.def export("g_mv_q4_0_k6144_r1") @g_mv_q4_0_k6144_r1(%n: index, %tokens: 
   %row_bytes = index.constant 3456 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x192x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -30763,7 +30763,7 @@ kernel.def export("g_mv_q4_0_k6144_t4_r1") @g_mv_q4_0_k6144_t4_r1(%n: index, %to
   %row_bytes = index.constant 3456 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x192x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -30923,7 +30923,7 @@ kernel.def export("g_mv_q4_0_k10240_r8") @g_mv_q4_0_k10240_r8(%n: index, %tokens
   %row_bytes = index.constant 5760 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x320x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -31032,7 +31032,7 @@ kernel.def export("g_mv_q4_0_k10240_t4_r8") @g_mv_q4_0_k10240_t4_r8(%n: index, %
   %row_bytes = index.constant 5760 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x320x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -31192,7 +31192,7 @@ kernel.def export("g_mv_q4_0_k17408_r8") @g_mv_q4_0_k17408_r8(%n: index, %tokens
   %row_bytes = index.constant 9792 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -31301,7 +31301,7 @@ kernel.def export("g_mv_q4_0_k17408_t4_r8") @g_mv_q4_0_k17408_t4_r8(%n: index, %
   %row_bytes = index.constant 9792 : offset
   %block_bytes = index.constant 18 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
 
   %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x544x32xf32>
   %row_base = index.mul %group_id, %rows_per : index
@@ -31535,7 +31535,7 @@ kernel.def export("g_embed") @g_embed(%tokens: index) {
   %block_bytes = index.constant 144 : offset
   %row_origin = index.scale %id, %row_bytes : index, offset -> offset
   %active = index.cmp ult, %lane, %groups : index
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %values = scf.if %active -> (vector<32xf32>) {
     %block = index.div %lane, %c8 : index
     %within = index.rem %lane, %c8 : index
@@ -31596,7 +31596,7 @@ kernel.def export("g_post_add_norm") @g_post_add_norm(%tokens: index) {
   %c0 = index.constant 0 : index
   %groups = index.constant 160 : index
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %count = scalar.constant 5120.0 : f32
   %active = index.cmp ult, %lane, %groups : index
   %bl_raw = index.min %lane, %groups : index
@@ -31728,7 +31728,7 @@ kernel.def export("g_qk_rope_store") @g_qk_rope_store(%tokens: index) {
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, 63)] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
-  %pool = index.assume %pool_arg [range(%pool_arg, 16, 1048576)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
   %token_id = kernel.workgroup.id<x> : index
   %token = index.assume %token_id [lt(%token_id, %tokens)] : index
   %wave_id = kernel.subgroup.id : index
@@ -32048,7 +32048,7 @@ kernel.def export("g_attention_split") @g_attention_split(%tokens: index) {
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, 51)] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
-  %pool = index.assume %pool_arg [range(%pool_arg, 16, 1048576)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
   %token_id = kernel.workgroup.id<x> : index
   %token = index.assume %token_id [lt(%token_id, %tokens)] : index
   %kv_id = kernel.workgroup.id<y> : index
@@ -33801,7 +33801,7 @@ kernel.def export("g16_attention_split_listed") @g16_attention_split_listed(%cou
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, 51)] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
-  %pool = index.assume %pool_arg [range(%pool_arg, 16, 1048576)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
   %slot = kernel.workgroup.id<x> : index
   %zero_l = index.constant 0 : offset
   %list_view = buffer.view %list[%zero_l] : buffer -> view<[%tokens]xi32>
@@ -34895,7 +34895,7 @@ kernel.def export("g_head_mv") @g_head_mv(%spans: index) {
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %c0_i32 = scalar.constant 0 : i32
   %c1_i32 = scalar.constant 1 : i32
   %false = scalar.constant false : i1
@@ -35044,7 +35044,7 @@ kernel.def export("g_head_mv_t4") @g_head_mv_t4(%spans: index) {
   %row_bytes = index.constant 4200 : offset
   %block_bytes = index.constant 210 : offset
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %c0_i32 = scalar.constant 0 : i32
   %c1_i32 = scalar.constant 1 : i32
   %false = scalar.constant false : i1
@@ -35520,7 +35520,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %ch_u0 = index.assume %cu0_c [range(%cu0_c, 0, 10239)] : index
         %w0_u0 = view.load %w_view[%ch_u0, 0] : view<10240x4xf32> -> f32
         %back0_u0 = index.constant 3 : index
-        %has0_u0 = index.cmp uge, %rel, %back0_u0 : index
+        %has_rel0_u0 = index.cmp uge, %rel, %back0_u0 : index
+        %has_token0_u0 = index.cmp uge, %token, %back0_u0 : index
+        %has0_u0 = scalar.andi %has_rel0_u0, %has_token0_u0 : i1
         %x0_u0 = scf.if %has0_u0 -> (f32) {
           %src0_u0 = index.sub %token, %back0_u0 : index
           %bsrc0_u0 = index.assume %src0_u0 [lt(%src0_u0, %tokens)] : index
@@ -35541,7 +35543,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc0_u0 = scalar.fmaf %w0_u0, %x0_u0, %zero_f : f32
         %w1_u0 = view.load %w_view[%ch_u0, 1] : view<10240x4xf32> -> f32
         %back1_u0 = index.constant 2 : index
-        %has1_u0 = index.cmp uge, %rel, %back1_u0 : index
+        %has_rel1_u0 = index.cmp uge, %rel, %back1_u0 : index
+        %has_token1_u0 = index.cmp uge, %token, %back1_u0 : index
+        %has1_u0 = scalar.andi %has_rel1_u0, %has_token1_u0 : i1
         %x1_u0 = scf.if %has1_u0 -> (f32) {
           %src1_u0 = index.sub %token, %back1_u0 : index
           %bsrc1_u0 = index.assume %src1_u0 [lt(%src1_u0, %tokens)] : index
@@ -35562,7 +35566,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc1_u0 = scalar.fmaf %w1_u0, %x1_u0, %acc0_u0 : f32
         %w2_u0 = view.load %w_view[%ch_u0, 2] : view<10240x4xf32> -> f32
         %back2_u0 = index.constant 1 : index
-        %has2_u0 = index.cmp uge, %rel, %back2_u0 : index
+        %has_rel2_u0 = index.cmp uge, %rel, %back2_u0 : index
+        %has_token2_u0 = index.cmp uge, %token, %back2_u0 : index
+        %has2_u0 = scalar.andi %has_rel2_u0, %has_token2_u0 : i1
         %x2_u0 = scf.if %has2_u0 -> (f32) {
           %src2_u0 = index.sub %token, %back2_u0 : index
           %bsrc2_u0 = index.assume %src2_u0 [lt(%src2_u0, %tokens)] : index
@@ -35583,7 +35589,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc2_u0 = scalar.fmaf %w2_u0, %x2_u0, %acc1_u0 : f32
         %w3_u0 = view.load %w_view[%ch_u0, 3] : view<10240x4xf32> -> f32
         %back3_u0 = index.constant 0 : index
-        %has3_u0 = index.cmp uge, %rel, %back3_u0 : index
+        %has_rel3_u0 = index.cmp uge, %rel, %back3_u0 : index
+        %has_token3_u0 = index.cmp uge, %token, %back3_u0 : index
+        %has3_u0 = scalar.andi %has_rel3_u0, %has_token3_u0 : i1
         %x3_u0 = scf.if %has3_u0 -> (f32) {
           %src3_u0 = index.sub %token, %back3_u0 : index
           %bsrc3_u0 = index.assume %src3_u0 [lt(%src3_u0, %tokens)] : index
@@ -35616,7 +35624,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %ch_u1 = index.assume %cu1_c [range(%cu1_c, 0, 10239)] : index
         %w0_u1 = view.load %w_view[%ch_u1, 0] : view<10240x4xf32> -> f32
         %back0_u1 = index.constant 3 : index
-        %has0_u1 = index.cmp uge, %rel, %back0_u1 : index
+        %has_rel0_u1 = index.cmp uge, %rel, %back0_u1 : index
+        %has_token0_u1 = index.cmp uge, %token, %back0_u1 : index
+        %has0_u1 = scalar.andi %has_rel0_u1, %has_token0_u1 : i1
         %x0_u1 = scf.if %has0_u1 -> (f32) {
           %src0_u1 = index.sub %token, %back0_u1 : index
           %bsrc0_u1 = index.assume %src0_u1 [lt(%src0_u1, %tokens)] : index
@@ -35637,7 +35647,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc0_u1 = scalar.fmaf %w0_u1, %x0_u1, %zero_f : f32
         %w1_u1 = view.load %w_view[%ch_u1, 1] : view<10240x4xf32> -> f32
         %back1_u1 = index.constant 2 : index
-        %has1_u1 = index.cmp uge, %rel, %back1_u1 : index
+        %has_rel1_u1 = index.cmp uge, %rel, %back1_u1 : index
+        %has_token1_u1 = index.cmp uge, %token, %back1_u1 : index
+        %has1_u1 = scalar.andi %has_rel1_u1, %has_token1_u1 : i1
         %x1_u1 = scf.if %has1_u1 -> (f32) {
           %src1_u1 = index.sub %token, %back1_u1 : index
           %bsrc1_u1 = index.assume %src1_u1 [lt(%src1_u1, %tokens)] : index
@@ -35658,7 +35670,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc1_u1 = scalar.fmaf %w1_u1, %x1_u1, %acc0_u1 : f32
         %w2_u1 = view.load %w_view[%ch_u1, 2] : view<10240x4xf32> -> f32
         %back2_u1 = index.constant 1 : index
-        %has2_u1 = index.cmp uge, %rel, %back2_u1 : index
+        %has_rel2_u1 = index.cmp uge, %rel, %back2_u1 : index
+        %has_token2_u1 = index.cmp uge, %token, %back2_u1 : index
+        %has2_u1 = scalar.andi %has_rel2_u1, %has_token2_u1 : i1
         %x2_u1 = scf.if %has2_u1 -> (f32) {
           %src2_u1 = index.sub %token, %back2_u1 : index
           %bsrc2_u1 = index.assume %src2_u1 [lt(%src2_u1, %tokens)] : index
@@ -35679,7 +35693,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc2_u1 = scalar.fmaf %w2_u1, %x2_u1, %acc1_u1 : f32
         %w3_u1 = view.load %w_view[%ch_u1, 3] : view<10240x4xf32> -> f32
         %back3_u1 = index.constant 0 : index
-        %has3_u1 = index.cmp uge, %rel, %back3_u1 : index
+        %has_rel3_u1 = index.cmp uge, %rel, %back3_u1 : index
+        %has_token3_u1 = index.cmp uge, %token, %back3_u1 : index
+        %has3_u1 = scalar.andi %has_rel3_u1, %has_token3_u1 : i1
         %x3_u1 = scf.if %has3_u1 -> (f32) {
           %src3_u1 = index.sub %token, %back3_u1 : index
           %bsrc3_u1 = index.assume %src3_u1 [lt(%src3_u1, %tokens)] : index
@@ -35712,7 +35728,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %ch_u2 = index.assume %cu2_c [range(%cu2_c, 0, 10239)] : index
         %w0_u2 = view.load %w_view[%ch_u2, 0] : view<10240x4xf32> -> f32
         %back0_u2 = index.constant 3 : index
-        %has0_u2 = index.cmp uge, %rel, %back0_u2 : index
+        %has_rel0_u2 = index.cmp uge, %rel, %back0_u2 : index
+        %has_token0_u2 = index.cmp uge, %token, %back0_u2 : index
+        %has0_u2 = scalar.andi %has_rel0_u2, %has_token0_u2 : i1
         %x0_u2 = scf.if %has0_u2 -> (f32) {
           %src0_u2 = index.sub %token, %back0_u2 : index
           %bsrc0_u2 = index.assume %src0_u2 [lt(%src0_u2, %tokens)] : index
@@ -35733,7 +35751,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc0_u2 = scalar.fmaf %w0_u2, %x0_u2, %zero_f : f32
         %w1_u2 = view.load %w_view[%ch_u2, 1] : view<10240x4xf32> -> f32
         %back1_u2 = index.constant 2 : index
-        %has1_u2 = index.cmp uge, %rel, %back1_u2 : index
+        %has_rel1_u2 = index.cmp uge, %rel, %back1_u2 : index
+        %has_token1_u2 = index.cmp uge, %token, %back1_u2 : index
+        %has1_u2 = scalar.andi %has_rel1_u2, %has_token1_u2 : i1
         %x1_u2 = scf.if %has1_u2 -> (f32) {
           %src1_u2 = index.sub %token, %back1_u2 : index
           %bsrc1_u2 = index.assume %src1_u2 [lt(%src1_u2, %tokens)] : index
@@ -35754,7 +35774,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc1_u2 = scalar.fmaf %w1_u2, %x1_u2, %acc0_u2 : f32
         %w2_u2 = view.load %w_view[%ch_u2, 2] : view<10240x4xf32> -> f32
         %back2_u2 = index.constant 1 : index
-        %has2_u2 = index.cmp uge, %rel, %back2_u2 : index
+        %has_rel2_u2 = index.cmp uge, %rel, %back2_u2 : index
+        %has_token2_u2 = index.cmp uge, %token, %back2_u2 : index
+        %has2_u2 = scalar.andi %has_rel2_u2, %has_token2_u2 : i1
         %x2_u2 = scf.if %has2_u2 -> (f32) {
           %src2_u2 = index.sub %token, %back2_u2 : index
           %bsrc2_u2 = index.assume %src2_u2 [lt(%src2_u2, %tokens)] : index
@@ -35775,7 +35797,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc2_u2 = scalar.fmaf %w2_u2, %x2_u2, %acc1_u2 : f32
         %w3_u2 = view.load %w_view[%ch_u2, 3] : view<10240x4xf32> -> f32
         %back3_u2 = index.constant 0 : index
-        %has3_u2 = index.cmp uge, %rel, %back3_u2 : index
+        %has_rel3_u2 = index.cmp uge, %rel, %back3_u2 : index
+        %has_token3_u2 = index.cmp uge, %token, %back3_u2 : index
+        %has3_u2 = scalar.andi %has_rel3_u2, %has_token3_u2 : i1
         %x3_u2 = scf.if %has3_u2 -> (f32) {
           %src3_u2 = index.sub %token, %back3_u2 : index
           %bsrc3_u2 = index.assume %src3_u2 [lt(%src3_u2, %tokens)] : index
@@ -35808,7 +35832,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %ch_u3 = index.assume %cu3_c [range(%cu3_c, 0, 10239)] : index
         %w0_u3 = view.load %w_view[%ch_u3, 0] : view<10240x4xf32> -> f32
         %back0_u3 = index.constant 3 : index
-        %has0_u3 = index.cmp uge, %rel, %back0_u3 : index
+        %has_rel0_u3 = index.cmp uge, %rel, %back0_u3 : index
+        %has_token0_u3 = index.cmp uge, %token, %back0_u3 : index
+        %has0_u3 = scalar.andi %has_rel0_u3, %has_token0_u3 : i1
         %x0_u3 = scf.if %has0_u3 -> (f32) {
           %src0_u3 = index.sub %token, %back0_u3 : index
           %bsrc0_u3 = index.assume %src0_u3 [lt(%src0_u3, %tokens)] : index
@@ -35829,7 +35855,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc0_u3 = scalar.fmaf %w0_u3, %x0_u3, %zero_f : f32
         %w1_u3 = view.load %w_view[%ch_u3, 1] : view<10240x4xf32> -> f32
         %back1_u3 = index.constant 2 : index
-        %has1_u3 = index.cmp uge, %rel, %back1_u3 : index
+        %has_rel1_u3 = index.cmp uge, %rel, %back1_u3 : index
+        %has_token1_u3 = index.cmp uge, %token, %back1_u3 : index
+        %has1_u3 = scalar.andi %has_rel1_u3, %has_token1_u3 : i1
         %x1_u3 = scf.if %has1_u3 -> (f32) {
           %src1_u3 = index.sub %token, %back1_u3 : index
           %bsrc1_u3 = index.assume %src1_u3 [lt(%src1_u3, %tokens)] : index
@@ -35850,7 +35878,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc1_u3 = scalar.fmaf %w1_u3, %x1_u3, %acc0_u3 : f32
         %w2_u3 = view.load %w_view[%ch_u3, 2] : view<10240x4xf32> -> f32
         %back2_u3 = index.constant 1 : index
-        %has2_u3 = index.cmp uge, %rel, %back2_u3 : index
+        %has_rel2_u3 = index.cmp uge, %rel, %back2_u3 : index
+        %has_token2_u3 = index.cmp uge, %token, %back2_u3 : index
+        %has2_u3 = scalar.andi %has_rel2_u3, %has_token2_u3 : i1
         %x2_u3 = scf.if %has2_u3 -> (f32) {
           %src2_u3 = index.sub %token, %back2_u3 : index
           %bsrc2_u3 = index.assume %src2_u3 [lt(%src2_u3, %tokens)] : index
@@ -35871,7 +35901,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc2_u3 = scalar.fmaf %w2_u3, %x2_u3, %acc1_u3 : f32
         %w3_u3 = view.load %w_view[%ch_u3, 3] : view<10240x4xf32> -> f32
         %back3_u3 = index.constant 0 : index
-        %has3_u3 = index.cmp uge, %rel, %back3_u3 : index
+        %has_rel3_u3 = index.cmp uge, %rel, %back3_u3 : index
+        %has_token3_u3 = index.cmp uge, %token, %back3_u3 : index
+        %has3_u3 = scalar.andi %has_rel3_u3, %has_token3_u3 : i1
         %x3_u3 = scf.if %has3_u3 -> (f32) {
           %src3_u3 = index.sub %token, %back3_u3 : index
           %bsrc3_u3 = index.assume %src3_u3 [lt(%src3_u3, %tokens)] : index
@@ -35904,7 +35936,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %ch_u4 = index.assume %cu4_c [range(%cu4_c, 0, 10239)] : index
         %w0_u4 = view.load %w_view[%ch_u4, 0] : view<10240x4xf32> -> f32
         %back0_u4 = index.constant 3 : index
-        %has0_u4 = index.cmp uge, %rel, %back0_u4 : index
+        %has_rel0_u4 = index.cmp uge, %rel, %back0_u4 : index
+        %has_token0_u4 = index.cmp uge, %token, %back0_u4 : index
+        %has0_u4 = scalar.andi %has_rel0_u4, %has_token0_u4 : i1
         %x0_u4 = scf.if %has0_u4 -> (f32) {
           %src0_u4 = index.sub %token, %back0_u4 : index
           %bsrc0_u4 = index.assume %src0_u4 [lt(%src0_u4, %tokens)] : index
@@ -35925,7 +35959,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc0_u4 = scalar.fmaf %w0_u4, %x0_u4, %zero_f : f32
         %w1_u4 = view.load %w_view[%ch_u4, 1] : view<10240x4xf32> -> f32
         %back1_u4 = index.constant 2 : index
-        %has1_u4 = index.cmp uge, %rel, %back1_u4 : index
+        %has_rel1_u4 = index.cmp uge, %rel, %back1_u4 : index
+        %has_token1_u4 = index.cmp uge, %token, %back1_u4 : index
+        %has1_u4 = scalar.andi %has_rel1_u4, %has_token1_u4 : i1
         %x1_u4 = scf.if %has1_u4 -> (f32) {
           %src1_u4 = index.sub %token, %back1_u4 : index
           %bsrc1_u4 = index.assume %src1_u4 [lt(%src1_u4, %tokens)] : index
@@ -35946,7 +35982,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc1_u4 = scalar.fmaf %w1_u4, %x1_u4, %acc0_u4 : f32
         %w2_u4 = view.load %w_view[%ch_u4, 2] : view<10240x4xf32> -> f32
         %back2_u4 = index.constant 1 : index
-        %has2_u4 = index.cmp uge, %rel, %back2_u4 : index
+        %has_rel2_u4 = index.cmp uge, %rel, %back2_u4 : index
+        %has_token2_u4 = index.cmp uge, %token, %back2_u4 : index
+        %has2_u4 = scalar.andi %has_rel2_u4, %has_token2_u4 : i1
         %x2_u4 = scf.if %has2_u4 -> (f32) {
           %src2_u4 = index.sub %token, %back2_u4 : index
           %bsrc2_u4 = index.assume %src2_u4 [lt(%src2_u4, %tokens)] : index
@@ -35967,7 +36005,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc2_u4 = scalar.fmaf %w2_u4, %x2_u4, %acc1_u4 : f32
         %w3_u4 = view.load %w_view[%ch_u4, 3] : view<10240x4xf32> -> f32
         %back3_u4 = index.constant 0 : index
-        %has3_u4 = index.cmp uge, %rel, %back3_u4 : index
+        %has_rel3_u4 = index.cmp uge, %rel, %back3_u4 : index
+        %has_token3_u4 = index.cmp uge, %token, %back3_u4 : index
+        %has3_u4 = scalar.andi %has_rel3_u4, %has_token3_u4 : i1
         %x3_u4 = scf.if %has3_u4 -> (f32) {
           %src3_u4 = index.sub %token, %back3_u4 : index
           %bsrc3_u4 = index.assume %src3_u4 [lt(%src3_u4, %tokens)] : index
@@ -36000,7 +36040,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %ch_u5 = index.assume %cu5_c [range(%cu5_c, 0, 10239)] : index
         %w0_u5 = view.load %w_view[%ch_u5, 0] : view<10240x4xf32> -> f32
         %back0_u5 = index.constant 3 : index
-        %has0_u5 = index.cmp uge, %rel, %back0_u5 : index
+        %has_rel0_u5 = index.cmp uge, %rel, %back0_u5 : index
+        %has_token0_u5 = index.cmp uge, %token, %back0_u5 : index
+        %has0_u5 = scalar.andi %has_rel0_u5, %has_token0_u5 : i1
         %x0_u5 = scf.if %has0_u5 -> (f32) {
           %src0_u5 = index.sub %token, %back0_u5 : index
           %bsrc0_u5 = index.assume %src0_u5 [lt(%src0_u5, %tokens)] : index
@@ -36021,7 +36063,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc0_u5 = scalar.fmaf %w0_u5, %x0_u5, %zero_f : f32
         %w1_u5 = view.load %w_view[%ch_u5, 1] : view<10240x4xf32> -> f32
         %back1_u5 = index.constant 2 : index
-        %has1_u5 = index.cmp uge, %rel, %back1_u5 : index
+        %has_rel1_u5 = index.cmp uge, %rel, %back1_u5 : index
+        %has_token1_u5 = index.cmp uge, %token, %back1_u5 : index
+        %has1_u5 = scalar.andi %has_rel1_u5, %has_token1_u5 : i1
         %x1_u5 = scf.if %has1_u5 -> (f32) {
           %src1_u5 = index.sub %token, %back1_u5 : index
           %bsrc1_u5 = index.assume %src1_u5 [lt(%src1_u5, %tokens)] : index
@@ -36042,7 +36086,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc1_u5 = scalar.fmaf %w1_u5, %x1_u5, %acc0_u5 : f32
         %w2_u5 = view.load %w_view[%ch_u5, 2] : view<10240x4xf32> -> f32
         %back2_u5 = index.constant 1 : index
-        %has2_u5 = index.cmp uge, %rel, %back2_u5 : index
+        %has_rel2_u5 = index.cmp uge, %rel, %back2_u5 : index
+        %has_token2_u5 = index.cmp uge, %token, %back2_u5 : index
+        %has2_u5 = scalar.andi %has_rel2_u5, %has_token2_u5 : i1
         %x2_u5 = scf.if %has2_u5 -> (f32) {
           %src2_u5 = index.sub %token, %back2_u5 : index
           %bsrc2_u5 = index.assume %src2_u5 [lt(%src2_u5, %tokens)] : index
@@ -36063,7 +36109,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc2_u5 = scalar.fmaf %w2_u5, %x2_u5, %acc1_u5 : f32
         %w3_u5 = view.load %w_view[%ch_u5, 3] : view<10240x4xf32> -> f32
         %back3_u5 = index.constant 0 : index
-        %has3_u5 = index.cmp uge, %rel, %back3_u5 : index
+        %has_rel3_u5 = index.cmp uge, %rel, %back3_u5 : index
+        %has_token3_u5 = index.cmp uge, %token, %back3_u5 : index
+        %has3_u5 = scalar.andi %has_rel3_u5, %has_token3_u5 : i1
         %x3_u5 = scf.if %has3_u5 -> (f32) {
           %src3_u5 = index.sub %token, %back3_u5 : index
           %bsrc3_u5 = index.assume %src3_u5 [lt(%src3_u5, %tokens)] : index
@@ -36096,7 +36144,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %ch_u6 = index.assume %cu6_c [range(%cu6_c, 0, 10239)] : index
         %w0_u6 = view.load %w_view[%ch_u6, 0] : view<10240x4xf32> -> f32
         %back0_u6 = index.constant 3 : index
-        %has0_u6 = index.cmp uge, %rel, %back0_u6 : index
+        %has_rel0_u6 = index.cmp uge, %rel, %back0_u6 : index
+        %has_token0_u6 = index.cmp uge, %token, %back0_u6 : index
+        %has0_u6 = scalar.andi %has_rel0_u6, %has_token0_u6 : i1
         %x0_u6 = scf.if %has0_u6 -> (f32) {
           %src0_u6 = index.sub %token, %back0_u6 : index
           %bsrc0_u6 = index.assume %src0_u6 [lt(%src0_u6, %tokens)] : index
@@ -36117,7 +36167,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc0_u6 = scalar.fmaf %w0_u6, %x0_u6, %zero_f : f32
         %w1_u6 = view.load %w_view[%ch_u6, 1] : view<10240x4xf32> -> f32
         %back1_u6 = index.constant 2 : index
-        %has1_u6 = index.cmp uge, %rel, %back1_u6 : index
+        %has_rel1_u6 = index.cmp uge, %rel, %back1_u6 : index
+        %has_token1_u6 = index.cmp uge, %token, %back1_u6 : index
+        %has1_u6 = scalar.andi %has_rel1_u6, %has_token1_u6 : i1
         %x1_u6 = scf.if %has1_u6 -> (f32) {
           %src1_u6 = index.sub %token, %back1_u6 : index
           %bsrc1_u6 = index.assume %src1_u6 [lt(%src1_u6, %tokens)] : index
@@ -36138,7 +36190,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc1_u6 = scalar.fmaf %w1_u6, %x1_u6, %acc0_u6 : f32
         %w2_u6 = view.load %w_view[%ch_u6, 2] : view<10240x4xf32> -> f32
         %back2_u6 = index.constant 1 : index
-        %has2_u6 = index.cmp uge, %rel, %back2_u6 : index
+        %has_rel2_u6 = index.cmp uge, %rel, %back2_u6 : index
+        %has_token2_u6 = index.cmp uge, %token, %back2_u6 : index
+        %has2_u6 = scalar.andi %has_rel2_u6, %has_token2_u6 : i1
         %x2_u6 = scf.if %has2_u6 -> (f32) {
           %src2_u6 = index.sub %token, %back2_u6 : index
           %bsrc2_u6 = index.assume %src2_u6 [lt(%src2_u6, %tokens)] : index
@@ -36159,7 +36213,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc2_u6 = scalar.fmaf %w2_u6, %x2_u6, %acc1_u6 : f32
         %w3_u6 = view.load %w_view[%ch_u6, 3] : view<10240x4xf32> -> f32
         %back3_u6 = index.constant 0 : index
-        %has3_u6 = index.cmp uge, %rel, %back3_u6 : index
+        %has_rel3_u6 = index.cmp uge, %rel, %back3_u6 : index
+        %has_token3_u6 = index.cmp uge, %token, %back3_u6 : index
+        %has3_u6 = scalar.andi %has_rel3_u6, %has_token3_u6 : i1
         %x3_u6 = scf.if %has3_u6 -> (f32) {
           %src3_u6 = index.sub %token, %back3_u6 : index
           %bsrc3_u6 = index.assume %src3_u6 [lt(%src3_u6, %tokens)] : index
@@ -36192,7 +36248,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %ch_u7 = index.assume %cu7_c [range(%cu7_c, 0, 10239)] : index
         %w0_u7 = view.load %w_view[%ch_u7, 0] : view<10240x4xf32> -> f32
         %back0_u7 = index.constant 3 : index
-        %has0_u7 = index.cmp uge, %rel, %back0_u7 : index
+        %has_rel0_u7 = index.cmp uge, %rel, %back0_u7 : index
+        %has_token0_u7 = index.cmp uge, %token, %back0_u7 : index
+        %has0_u7 = scalar.andi %has_rel0_u7, %has_token0_u7 : i1
         %x0_u7 = scf.if %has0_u7 -> (f32) {
           %src0_u7 = index.sub %token, %back0_u7 : index
           %bsrc0_u7 = index.assume %src0_u7 [lt(%src0_u7, %tokens)] : index
@@ -36213,7 +36271,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc0_u7 = scalar.fmaf %w0_u7, %x0_u7, %zero_f : f32
         %w1_u7 = view.load %w_view[%ch_u7, 1] : view<10240x4xf32> -> f32
         %back1_u7 = index.constant 2 : index
-        %has1_u7 = index.cmp uge, %rel, %back1_u7 : index
+        %has_rel1_u7 = index.cmp uge, %rel, %back1_u7 : index
+        %has_token1_u7 = index.cmp uge, %token, %back1_u7 : index
+        %has1_u7 = scalar.andi %has_rel1_u7, %has_token1_u7 : i1
         %x1_u7 = scf.if %has1_u7 -> (f32) {
           %src1_u7 = index.sub %token, %back1_u7 : index
           %bsrc1_u7 = index.assume %src1_u7 [lt(%src1_u7, %tokens)] : index
@@ -36234,7 +36294,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc1_u7 = scalar.fmaf %w1_u7, %x1_u7, %acc0_u7 : f32
         %w2_u7 = view.load %w_view[%ch_u7, 2] : view<10240x4xf32> -> f32
         %back2_u7 = index.constant 1 : index
-        %has2_u7 = index.cmp uge, %rel, %back2_u7 : index
+        %has_rel2_u7 = index.cmp uge, %rel, %back2_u7 : index
+        %has_token2_u7 = index.cmp uge, %token, %back2_u7 : index
+        %has2_u7 = scalar.andi %has_rel2_u7, %has_token2_u7 : i1
         %x2_u7 = scf.if %has2_u7 -> (f32) {
           %src2_u7 = index.sub %token, %back2_u7 : index
           %bsrc2_u7 = index.assume %src2_u7 [lt(%src2_u7, %tokens)] : index
@@ -36255,7 +36317,9 @@ kernel.def export("g_gdn_conv") @g_gdn_conv(%tokens: index) {
         %acc2_u7 = scalar.fmaf %w2_u7, %x2_u7, %acc1_u7 : f32
         %w3_u7 = view.load %w_view[%ch_u7, 3] : view<10240x4xf32> -> f32
         %back3_u7 = index.constant 0 : index
-        %has3_u7 = index.cmp uge, %rel, %back3_u7 : index
+        %has_rel3_u7 = index.cmp uge, %rel, %back3_u7 : index
+        %has_token3_u7 = index.cmp uge, %token, %back3_u7 : index
+        %has3_u7 = scalar.andi %has_rel3_u7, %has_token3_u7 : i1
         %x3_u7 = scf.if %has3_u7 -> (f32) {
           %src3_u7 = index.sub %token, %back3_u7 : index
           %bsrc3_u7 = index.assume %src3_u7 [lt(%src3_u7, %tokens)] : index
@@ -37199,8 +37263,8 @@ kernel.def target(@rdna4) export("g_gdn_chunk_rdna4") @g_gdn_chunk_rdna4(%spans:
   %a_value = view.load %a_view_g[%vh] : view<48xf32> -> f32
   %dt_bias_value = view.load %bias_view[%vh] : view<48xf32> -> f32
   %qscale_c = scalar.constant 0.08838834764831845 : f32
-  %zero8 = vector.constant 0.0 : vector<8xf32>
-  %zero16 = vector.constant 0 : vector<16xi32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
+  %zero16 = vector.splati 0 : vector<16xi32>
   %init = vector.fragment<init> %zero8 shape [%k16, %k16] : vector<8xf32>
   %chk = index.constant 16 : index
   %kh = index.rem %vh, %chk : index
@@ -39590,7 +39654,7 @@ kernel.def export("g_spec_rmsnorm") @g_spec_rmsnorm(%tokens: index) {
   %c0 = index.constant 0 : index
   %groups = index.constant 160 : index
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %count = scalar.constant 5120.0 : f32
   %active = index.cmp ult, %lane, %groups : index
   %in_view = buffer.view %input[%zero] : buffer -> view<[%tokens]x160x32xf32>
@@ -39895,7 +39959,7 @@ kernel.def export("g_mtp_pair") @g_mtp_pair(%tokens: index) {
   %c1i = index.constant 1 : index
   %groups = index.constant 160 : index
   %c0_i32 = scalar.constant 0 : i32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %info_view = buffer.view %info[%zero] : buffer -> view<[%tokens]x4xi32>
   %row32 = view.load %info_view[%token, 0] : view<[%tokens]x4xi32> -> i32
   %live32 = view.load %info_view[%token, 2] : view<[%tokens]x4xi32> -> i32
@@ -40119,7 +40183,7 @@ kernel.def export("g_mtp_gather") @g_mtp_gather(%drafts: index) {
   %c16 = index.constant 16 : offset
   %c0 = index.constant 0 : index
   %groups = index.constant 160 : index
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %header = buffer.view %draft[%zero] : buffer -> view<4xi32>
   %count32 = view.load %header[0] : view<4xi32> -> i32
   %count_b = scalar.assume %count32 [range(%count32, 0, 8192)] : i32
@@ -40254,14 +40318,14 @@ kernel.def export("g_prep_q6_k_q4_0") @g_prep_q6_k_q4_0(%blocks: index) {
     %inv = scalar.divf %one_f, %d : f32
     %id = scf.select %nz, %inv, %zero_f : f32
     %idv = vector.splat %id : vector<32xf32>
-    %off = vector.constant 8.5 : vector<32xf32>
-    %top = vector.constant 15.0 : vector<32xf32>
+    %off = vector.splatf 8.5 : vector<32xf32>
+    %top = vector.splatf 15.0 : vector<32xf32>
     %sv = vector.fmaf %v, %idv, %off : vector<32xf32>
     %cl = vector.minnumf %sv, %top : vector<32xf32>
     %q = vector.fptosi %cl : vector<32xf32> to vector<32xi8>
     %ql = vector.slice %q[0] : vector<32xi8> -> vector<16xi8>
     %qh = vector.slice %q[16] : vector<32xi8> -> vector<16xi8>
-    %four = vector.constant 4 : vector<16xi8>
+    %four = vector.splati 4 : vector<16xi8>
     %qhs = vector.shli %qh, %four : vector<16xi8>
     %packed = vector.ori %ql, %qhs : vector<16xi8>
     %dh = scalar.fptrunc %d : f32 to f16
@@ -40277,7 +40341,7 @@ kernel.def export("g_prep_q6_k_q4_0") @g_prep_q6_k_q4_0(%blocks: index) {
   kernel.return
 }
 
-command.program.def public target(@device) @llm_prep_q6_k_q4_0() launch(%output: buffer, %input: buffer) {
+command.def public target(@device) @llm_prep_q6_k_q4_0() launch(%output: buffer, %input: buffer) {
   %b64 = config.get @llm.prep_blocks : i64
   %blocks = index.cast %b64 : i64 to index
   %in64 = config.get @llm.prep_input : i64
@@ -40412,7 +40476,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_0_store") @g_gemm_q4_0_store(%rows: 
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -40462,7 +40526,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_0_store") @g_gemm_q4_0_store(%rows: 
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -40585,7 +40649,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_0_store_rdna4") @g_gemm_q4_0_store_r
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -40637,7 +40701,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_0_store_rdna4") @g_gemm_q4_0_store_r
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -40762,7 +40826,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_0_store_m128") @g_gemm_q4_0_store_m1
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -40812,7 +40876,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_0_store_m128") @g_gemm_q4_0_store_m1
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -40935,7 +40999,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_0_store_m128_rdna4") @g_gemm_q4_0_st
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -40987,7 +41051,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_0_store_m128_rdna4") @g_gemm_q4_0_st
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -41112,7 +41176,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_0_swiglu") @g_gemm_q4_0_swiglu(%rows
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -41164,7 +41228,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_0_swiglu") @g_gemm_q4_0_swiglu(%rows
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -41334,7 +41398,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_0_swiglu_rdna4") @g_gemm_q4_0_swiglu
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -41390,7 +41454,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_0_swiglu_rdna4") @g_gemm_q4_0_swiglu
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -41562,7 +41626,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_0_swiglu_m128") @g_gemm_q4_0_swiglu_
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -41614,7 +41678,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_0_swiglu_m128") @g_gemm_q4_0_swiglu_
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -41784,7 +41848,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_0_swiglu_m128_rdna4") @g_gemm_q4_0_s
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -41840,7 +41904,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_0_swiglu_m128_rdna4") @g_gemm_q4_0_s
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -42012,7 +42076,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_k_store") @g_gemm_q4_k_store(%rows: 
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -42062,7 +42126,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_k_store") @g_gemm_q4_k_store(%rows: 
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -42202,7 +42266,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_k_store_rdna4") @g_gemm_q4_k_store_r
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -42254,7 +42318,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_k_store_rdna4") @g_gemm_q4_k_store_r
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -42400,7 +42464,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_k_store_m128") @g_gemm_q4_k_store_m1
   %c128 = index.constant 128 : index
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c128 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -42462,7 +42526,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_k_store_m128") @g_gemm_q4_k_store_m1
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wc0_0_cp = index.constant 0 : index
@@ -42859,7 +42923,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_k_store_m128_rdna4") @g_gemm_q4_k_st
   %c128 = index.constant 128 : index
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c128 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -42923,7 +42987,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_k_store_m128_rdna4") @g_gemm_q4_k_st
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wc0_0_cp = index.constant 0 : index
@@ -43323,7 +43387,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_k_store_m256") @g_gemm_q4_k_store_m2
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
   %c144_off = index.constant 144 : offset
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c256 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -43389,7 +43453,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_k_store_m256") @g_gemm_q4_k_store_m2
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wb_row = index.add %wave_col, %lane_row : index
@@ -43824,7 +43888,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_k_store_m256_rdna4") @g_gemm_q4_k_st
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
   %c144_off = index.constant 144 : offset
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c256 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -43892,7 +43956,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_k_store_m256_rdna4") @g_gemm_q4_k_st
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wb_row = index.add %wave_col, %lane_row : index
@@ -44324,7 +44388,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_k_swiglu") @g_gemm_q4_k_swiglu(%rows
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -44376,7 +44440,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_k_swiglu") @g_gemm_q4_k_swiglu(%rows
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -44580,7 +44644,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_k_swiglu_rdna4") @g_gemm_q4_k_swiglu
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -44636,7 +44700,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_k_swiglu_rdna4") @g_gemm_q4_k_swiglu
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -44846,7 +44910,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_k_swiglu_m128") @g_gemm_q4_k_swiglu_
   %c128 = index.constant 128 : index
   %c256 = index.constant 256 : index
   %tn = index.constant 64 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c128 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -44910,7 +44974,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_k_swiglu_m128") @g_gemm_q4_k_swiglu_
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wc0_0_cp = index.constant 0 : index
@@ -45295,7 +45359,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_k_swiglu_m128_rdna4") @g_gemm_q4_k_s
   %c128 = index.constant 128 : index
   %c256 = index.constant 256 : index
   %tn = index.constant 64 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c128 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -45363,7 +45427,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_k_swiglu_m128_rdna4") @g_gemm_q4_k_s
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wc0_0_cp = index.constant 0 : index
@@ -45751,7 +45815,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_k_swiglu_m256") @g_gemm_q4_k_swiglu_
   %c256 = index.constant 256 : index
   %tn = index.constant 64 : index
   %c144_off = index.constant 144 : offset
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c256 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -45822,7 +45886,7 @@ kernel.def target(@rdna3) export("g_gemm_q4_k_swiglu_m256") @g_gemm_q4_k_swiglu_
   %wsel = scf.select %w_is_up, %w2, %w : buffer
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wb_row = index.add %wave_col, %lane_row : index
@@ -46233,7 +46297,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_k_swiglu_m256_rdna4") @g_gemm_q4_k_s
   %c256 = index.constant 256 : index
   %tn = index.constant 64 : index
   %c144_off = index.constant 144 : offset
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c256 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -46306,7 +46370,7 @@ kernel.def target(@rdna4) export("g_gemm_q4_k_swiglu_m256_rdna4") @g_gemm_q4_k_s
   %wsel = scf.select %w_is_up, %w2, %w : buffer
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wb_row = index.add %wave_col, %lane_row : index
@@ -46714,7 +46778,7 @@ kernel.def target(@rdna3) export("g_gemm_q5_k_store") @g_gemm_q5_k_store(%rows: 
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -46764,7 +46828,7 @@ kernel.def target(@rdna3) export("g_gemm_q5_k_store") @g_gemm_q5_k_store(%rows: 
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -46824,8 +46888,8 @@ kernel.def target(@rdna3) export("g_gemm_q5_k_store") @g_gemm_q5_k_store(%rows: 
       %deq0_qh = vector.load %deq0_qh_view[0] : view<4xi32> -> vector<4xi32>
       %deq0_g32 = index.cast %deq0_group : index to i32
       %deq0_gv = vector.splat %deq0_g32 : vector<4xi32>
-      %deq0_one = vector.constant 16843009 : vector<4xi32>
-      %deq0_four = vector.constant 4 : vector<4xi32>
+      %deq0_one = vector.splati 16843009 : vector<4xi32>
+      %deq0_four = vector.splati 4 : vector<4xi32>
       // Word-wide: bit g of every qh byte (0x01010101 mask after the shift), moved to bit 4 of the code byte.
       %deq0_hb_s = vector.shrui %deq0_qh, %deq0_gv : vector<4xi32>
       %deq0_hb = vector.andi %deq0_hb_s, %deq0_one : vector<4xi32>
@@ -46922,7 +46986,7 @@ kernel.def target(@rdna4) export("g_gemm_q5_k_store_rdna4") @g_gemm_q5_k_store_r
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -46974,7 +47038,7 @@ kernel.def target(@rdna4) export("g_gemm_q5_k_store_rdna4") @g_gemm_q5_k_store_r
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -47034,8 +47098,8 @@ kernel.def target(@rdna4) export("g_gemm_q5_k_store_rdna4") @g_gemm_q5_k_store_r
       %deq0_qh = vector.load %deq0_qh_view[0] : view<4xi32> -> vector<4xi32>
       %deq0_g32 = index.cast %deq0_group : index to i32
       %deq0_gv = vector.splat %deq0_g32 : vector<4xi32>
-      %deq0_one = vector.constant 16843009 : vector<4xi32>
-      %deq0_four = vector.constant 4 : vector<4xi32>
+      %deq0_one = vector.splati 16843009 : vector<4xi32>
+      %deq0_four = vector.splati 4 : vector<4xi32>
       // Word-wide: bit g of every qh byte (0x01010101 mask after the shift), moved to bit 4 of the code byte.
       %deq0_hb_s = vector.shrui %deq0_qh, %deq0_gv : vector<4xi32>
       %deq0_hb = vector.andi %deq0_hb_s, %deq0_one : vector<4xi32>
@@ -47138,7 +47202,7 @@ kernel.def target(@rdna3) export("g_gemm_q5_k_store_m128") @g_gemm_q5_k_store_m1
   %c128 = index.constant 128 : index
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c128 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -47200,7 +47264,7 @@ kernel.def target(@rdna3) export("g_gemm_q5_k_store_m128") @g_gemm_q5_k_store_m1
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wc0_0_cp = index.constant 0 : index
@@ -47313,8 +47377,8 @@ kernel.def target(@rdna3) export("g_gemm_q5_k_store_m128") @g_gemm_q5_k_store_m1
       %dq0_0_qh_view = buffer.view %w[%dq0_0_qh_at] : buffer -> view<4xi32>
       %dq0_0_g32 = index.cast %dq0_0_group : index to i32
       %dq0_0_gv = vector.splat %dq0_0_g32 : vector<4xi32>
-      %dq0_0_one = vector.constant 16843009 : vector<4xi32>
-      %dq0_0_four = vector.constant 4 : vector<4xi32>
+      %dq0_0_one = vector.splati 16843009 : vector<4xi32>
+      %dq0_0_four = vector.splati 4 : vector<4xi32>
       // Word-wide: bit g of every qh byte (0x01010101 mask after the shift), moved to bit 4 of the code byte.
       %dq0_0_hb_s = vector.shrui %cr_dq0_0_qh, %dq0_0_gv : vector<4xi32>
       %dq0_0_hb = vector.andi %dq0_0_hb_s, %dq0_0_one : vector<4xi32>
@@ -47364,8 +47428,8 @@ kernel.def target(@rdna3) export("g_gemm_q5_k_store_m128") @g_gemm_q5_k_store_m1
       %dq0_1_qh_view = buffer.view %w[%dq0_1_qh_at] : buffer -> view<4xi32>
       %dq0_1_g32 = index.cast %dq0_1_group : index to i32
       %dq0_1_gv = vector.splat %dq0_1_g32 : vector<4xi32>
-      %dq0_1_one = vector.constant 16843009 : vector<4xi32>
-      %dq0_1_four = vector.constant 4 : vector<4xi32>
+      %dq0_1_one = vector.splati 16843009 : vector<4xi32>
+      %dq0_1_four = vector.splati 4 : vector<4xi32>
       // Word-wide: bit g of every qh byte (0x01010101 mask after the shift), moved to bit 4 of the code byte.
       %dq0_1_hb_s = vector.shrui %cr_dq0_1_qh, %dq0_1_gv : vector<4xi32>
       %dq0_1_hb = vector.andi %dq0_1_hb_s, %dq0_1_one : vector<4xi32>
@@ -47683,7 +47747,7 @@ kernel.def target(@rdna4) export("g_gemm_q5_k_store_m128_rdna4") @g_gemm_q5_k_st
   %c128 = index.constant 128 : index
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c128 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -47747,7 +47811,7 @@ kernel.def target(@rdna4) export("g_gemm_q5_k_store_m128_rdna4") @g_gemm_q5_k_st
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wc0_0_cp = index.constant 0 : index
@@ -47860,8 +47924,8 @@ kernel.def target(@rdna4) export("g_gemm_q5_k_store_m128_rdna4") @g_gemm_q5_k_st
       %dq0_0_qh_view = buffer.view %w[%dq0_0_qh_at] : buffer -> view<4xi32>
       %dq0_0_g32 = index.cast %dq0_0_group : index to i32
       %dq0_0_gv = vector.splat %dq0_0_g32 : vector<4xi32>
-      %dq0_0_one = vector.constant 16843009 : vector<4xi32>
-      %dq0_0_four = vector.constant 4 : vector<4xi32>
+      %dq0_0_one = vector.splati 16843009 : vector<4xi32>
+      %dq0_0_four = vector.splati 4 : vector<4xi32>
       // Word-wide: bit g of every qh byte (0x01010101 mask after the shift), moved to bit 4 of the code byte.
       %dq0_0_hb_s = vector.shrui %cr_dq0_0_qh, %dq0_0_gv : vector<4xi32>
       %dq0_0_hb = vector.andi %dq0_0_hb_s, %dq0_0_one : vector<4xi32>
@@ -47911,8 +47975,8 @@ kernel.def target(@rdna4) export("g_gemm_q5_k_store_m128_rdna4") @g_gemm_q5_k_st
       %dq0_1_qh_view = buffer.view %w[%dq0_1_qh_at] : buffer -> view<4xi32>
       %dq0_1_g32 = index.cast %dq0_1_group : index to i32
       %dq0_1_gv = vector.splat %dq0_1_g32 : vector<4xi32>
-      %dq0_1_one = vector.constant 16843009 : vector<4xi32>
-      %dq0_1_four = vector.constant 4 : vector<4xi32>
+      %dq0_1_one = vector.splati 16843009 : vector<4xi32>
+      %dq0_1_four = vector.splati 4 : vector<4xi32>
       // Word-wide: bit g of every qh byte (0x01010101 mask after the shift), moved to bit 4 of the code byte.
       %dq0_1_hb_s = vector.shrui %cr_dq0_1_qh, %dq0_1_gv : vector<4xi32>
       %dq0_1_hb = vector.andi %dq0_1_hb_s, %dq0_1_one : vector<4xi32>
@@ -48233,7 +48297,7 @@ kernel.def target(@rdna3) export("g_gemm_q5_k_store_m256") @g_gemm_q5_k_store_m2
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
   %c144_off = index.constant 144 : offset
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c256 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -48299,7 +48363,7 @@ kernel.def target(@rdna3) export("g_gemm_q5_k_store_m256") @g_gemm_q5_k_store_m2
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wb_row = index.add %wave_col, %lane_row : index
@@ -48410,8 +48474,8 @@ kernel.def target(@rdna3) export("g_gemm_q5_k_store_m256") @g_gemm_q5_k_store_m2
       %dqa_qh_view = buffer.view %w[%dqa_qh_at] : buffer -> view<4xi32>
       %dqa_g32 = index.cast %dqa_group : index to i32
       %dqa_gv = vector.splat %dqa_g32 : vector<4xi32>
-      %dqa_one = vector.constant 16843009 : vector<4xi32>
-      %dqa_four = vector.constant 4 : vector<4xi32>
+      %dqa_one = vector.splati 16843009 : vector<4xi32>
+      %dqa_four = vector.splati 4 : vector<4xi32>
       // Word-wide: bit g of every qh byte (0x01010101 mask after the shift), moved to bit 4 of the code byte.
       %dqa_hb_s = vector.shrui %cr_dqa_qh, %dqa_gv : vector<4xi32>
       %dqa_hb = vector.andi %dqa_hb_s, %dqa_one : vector<4xi32>
@@ -48459,8 +48523,8 @@ kernel.def target(@rdna3) export("g_gemm_q5_k_store_m256") @g_gemm_q5_k_store_m2
       %dqb_qh_view = buffer.view %w[%dqb_qh_at] : buffer -> view<4xi32>
       %dqb_g32 = index.cast %dqb_group : index to i32
       %dqb_gv = vector.splat %dqb_g32 : vector<4xi32>
-      %dqb_one = vector.constant 16843009 : vector<4xi32>
-      %dqb_four = vector.constant 4 : vector<4xi32>
+      %dqb_one = vector.splati 16843009 : vector<4xi32>
+      %dqb_four = vector.splati 4 : vector<4xi32>
       // Word-wide: bit g of every qh byte (0x01010101 mask after the shift), moved to bit 4 of the code byte.
       %dqb_hb_s = vector.shrui %cr_dqb_qh, %dqb_gv : vector<4xi32>
       %dqb_hb = vector.andi %dqb_hb_s, %dqb_one : vector<4xi32>
@@ -48820,7 +48884,7 @@ kernel.def target(@rdna4) export("g_gemm_q5_k_store_m256_rdna4") @g_gemm_q5_k_st
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
   %c144_off = index.constant 144 : offset
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c256 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -48888,7 +48952,7 @@ kernel.def target(@rdna4) export("g_gemm_q5_k_store_m256_rdna4") @g_gemm_q5_k_st
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wb_row = index.add %wave_col, %lane_row : index
@@ -48999,8 +49063,8 @@ kernel.def target(@rdna4) export("g_gemm_q5_k_store_m256_rdna4") @g_gemm_q5_k_st
       %dqa_qh_view = buffer.view %w[%dqa_qh_at] : buffer -> view<4xi32>
       %dqa_g32 = index.cast %dqa_group : index to i32
       %dqa_gv = vector.splat %dqa_g32 : vector<4xi32>
-      %dqa_one = vector.constant 16843009 : vector<4xi32>
-      %dqa_four = vector.constant 4 : vector<4xi32>
+      %dqa_one = vector.splati 16843009 : vector<4xi32>
+      %dqa_four = vector.splati 4 : vector<4xi32>
       // Word-wide: bit g of every qh byte (0x01010101 mask after the shift), moved to bit 4 of the code byte.
       %dqa_hb_s = vector.shrui %cr_dqa_qh, %dqa_gv : vector<4xi32>
       %dqa_hb = vector.andi %dqa_hb_s, %dqa_one : vector<4xi32>
@@ -49048,8 +49112,8 @@ kernel.def target(@rdna4) export("g_gemm_q5_k_store_m256_rdna4") @g_gemm_q5_k_st
       %dqb_qh_view = buffer.view %w[%dqb_qh_at] : buffer -> view<4xi32>
       %dqb_g32 = index.cast %dqb_group : index to i32
       %dqb_gv = vector.splat %dqb_g32 : vector<4xi32>
-      %dqb_one = vector.constant 16843009 : vector<4xi32>
-      %dqb_four = vector.constant 4 : vector<4xi32>
+      %dqb_one = vector.splati 16843009 : vector<4xi32>
+      %dqb_four = vector.splati 4 : vector<4xi32>
       // Word-wide: bit g of every qh byte (0x01010101 mask after the shift), moved to bit 4 of the code byte.
       %dqb_hb_s = vector.shrui %cr_dqb_qh, %dqb_gv : vector<4xi32>
       %dqb_hb = vector.andi %dqb_hb_s, %dqb_one : vector<4xi32>
@@ -49406,7 +49470,7 @@ kernel.def target(@rdna3) export("g_gemm_q6_k_store") @g_gemm_q6_k_store(%rows: 
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -49456,7 +49520,7 @@ kernel.def target(@rdna3) export("g_gemm_q6_k_store") @g_gemm_q6_k_store(%rows: 
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -49531,9 +49595,9 @@ kernel.def target(@rdna3) export("g_gemm_q6_k_store") @g_gemm_q6_k_store(%rows: 
       %deq0_s2_32 = index.cast %deq0_s2 : index to i32
       %deq0_s1_v = vector.splat %deq0_s1_32 : vector<4xi32>
       %deq0_s2_v = vector.splat %deq0_s2_32 : vector<4xi32>
-      %deq0_m15 = vector.constant 252645135 : vector<4xi32>
-      %deq0_m3 = vector.constant 50529027 : vector<4xi32>
-      %deq0_f4 = vector.constant 4 : vector<4xi32>
+      %deq0_m15 = vector.splati 252645135 : vector<4xi32>
+      %deq0_m3 = vector.splati 50529027 : vector<4xi32>
+      %deq0_f4 = vector.splati 4 : vector<4xi32>
       // Word-wide bit work (4 codes per i32): a byte's bits shifted in from its neighbour are masked off.
       %deq0_lo_s = vector.shrui %deq0_ql, %deq0_s1_v : vector<4xi32>
       %deq0_lo = vector.andi %deq0_lo_s, %deq0_m15 : vector<4xi32>
@@ -49635,7 +49699,7 @@ kernel.def target(@rdna4) export("g_gemm_q6_k_store_rdna4") @g_gemm_q6_k_store_r
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -49687,7 +49751,7 @@ kernel.def target(@rdna4) export("g_gemm_q6_k_store_rdna4") @g_gemm_q6_k_store_r
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -49762,9 +49826,9 @@ kernel.def target(@rdna4) export("g_gemm_q6_k_store_rdna4") @g_gemm_q6_k_store_r
       %deq0_s2_32 = index.cast %deq0_s2 : index to i32
       %deq0_s1_v = vector.splat %deq0_s1_32 : vector<4xi32>
       %deq0_s2_v = vector.splat %deq0_s2_32 : vector<4xi32>
-      %deq0_m15 = vector.constant 252645135 : vector<4xi32>
-      %deq0_m3 = vector.constant 50529027 : vector<4xi32>
-      %deq0_f4 = vector.constant 4 : vector<4xi32>
+      %deq0_m15 = vector.splati 252645135 : vector<4xi32>
+      %deq0_m3 = vector.splati 50529027 : vector<4xi32>
+      %deq0_f4 = vector.splati 4 : vector<4xi32>
       // Word-wide bit work (4 codes per i32): a byte's bits shifted in from its neighbour are masked off.
       %deq0_lo_s = vector.shrui %deq0_ql, %deq0_s1_v : vector<4xi32>
       %deq0_lo = vector.andi %deq0_lo_s, %deq0_m15 : vector<4xi32>
@@ -49872,7 +49936,7 @@ kernel.def target(@rdna3) export("g_gemm_q6_k_store_m128") @g_gemm_q6_k_store_m1
   %c128 = index.constant 128 : index
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c128 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -49934,7 +49998,7 @@ kernel.def target(@rdna3) export("g_gemm_q6_k_store_m128") @g_gemm_q6_k_store_m1
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wc0_0_cp = index.constant 0 : index
@@ -50083,9 +50147,9 @@ kernel.def target(@rdna3) export("g_gemm_q6_k_store_m128") @g_gemm_q6_k_store_m1
       %dq0_0_s2_32 = index.cast %dq0_0_s2 : index to i32
       %dq0_0_s1_v = vector.splat %dq0_0_s1_32 : vector<4xi32>
       %dq0_0_s2_v = vector.splat %dq0_0_s2_32 : vector<4xi32>
-      %dq0_0_m15 = vector.constant 252645135 : vector<4xi32>
-      %dq0_0_m3 = vector.constant 50529027 : vector<4xi32>
-      %dq0_0_f4 = vector.constant 4 : vector<4xi32>
+      %dq0_0_m15 = vector.splati 252645135 : vector<4xi32>
+      %dq0_0_m3 = vector.splati 50529027 : vector<4xi32>
+      %dq0_0_f4 = vector.splati 4 : vector<4xi32>
       // Word-wide bit work (4 codes per i32): a byte's bits shifted in from its neighbour are masked off.
       %dq0_0_lo_s = vector.shrui %cr_dq0_0_ql, %dq0_0_s1_v : vector<4xi32>
       %dq0_0_lo = vector.andi %dq0_0_lo_s, %dq0_0_m15 : vector<4xi32>
@@ -50154,9 +50218,9 @@ kernel.def target(@rdna3) export("g_gemm_q6_k_store_m128") @g_gemm_q6_k_store_m1
       %dq0_1_s2_32 = index.cast %dq0_1_s2 : index to i32
       %dq0_1_s1_v = vector.splat %dq0_1_s1_32 : vector<4xi32>
       %dq0_1_s2_v = vector.splat %dq0_1_s2_32 : vector<4xi32>
-      %dq0_1_m15 = vector.constant 252645135 : vector<4xi32>
-      %dq0_1_m3 = vector.constant 50529027 : vector<4xi32>
-      %dq0_1_f4 = vector.constant 4 : vector<4xi32>
+      %dq0_1_m15 = vector.splati 252645135 : vector<4xi32>
+      %dq0_1_m3 = vector.splati 50529027 : vector<4xi32>
+      %dq0_1_f4 = vector.splati 4 : vector<4xi32>
       // Word-wide bit work (4 codes per i32): a byte's bits shifted in from its neighbour are masked off.
       %dq0_1_lo_s = vector.shrui %cr_dq0_1_ql, %dq0_1_s1_v : vector<4xi32>
       %dq0_1_lo = vector.andi %dq0_1_lo_s, %dq0_1_m15 : vector<4xi32>
@@ -50501,7 +50565,7 @@ kernel.def target(@rdna4) export("g_gemm_q6_k_store_m128_rdna4") @g_gemm_q6_k_st
   %c128 = index.constant 128 : index
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c128 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -50565,7 +50629,7 @@ kernel.def target(@rdna4) export("g_gemm_q6_k_store_m128_rdna4") @g_gemm_q6_k_st
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wc0_0_cp = index.constant 0 : index
@@ -50714,9 +50778,9 @@ kernel.def target(@rdna4) export("g_gemm_q6_k_store_m128_rdna4") @g_gemm_q6_k_st
       %dq0_0_s2_32 = index.cast %dq0_0_s2 : index to i32
       %dq0_0_s1_v = vector.splat %dq0_0_s1_32 : vector<4xi32>
       %dq0_0_s2_v = vector.splat %dq0_0_s2_32 : vector<4xi32>
-      %dq0_0_m15 = vector.constant 252645135 : vector<4xi32>
-      %dq0_0_m3 = vector.constant 50529027 : vector<4xi32>
-      %dq0_0_f4 = vector.constant 4 : vector<4xi32>
+      %dq0_0_m15 = vector.splati 252645135 : vector<4xi32>
+      %dq0_0_m3 = vector.splati 50529027 : vector<4xi32>
+      %dq0_0_f4 = vector.splati 4 : vector<4xi32>
       // Word-wide bit work (4 codes per i32): a byte's bits shifted in from its neighbour are masked off.
       %dq0_0_lo_s = vector.shrui %cr_dq0_0_ql, %dq0_0_s1_v : vector<4xi32>
       %dq0_0_lo = vector.andi %dq0_0_lo_s, %dq0_0_m15 : vector<4xi32>
@@ -50785,9 +50849,9 @@ kernel.def target(@rdna4) export("g_gemm_q6_k_store_m128_rdna4") @g_gemm_q6_k_st
       %dq0_1_s2_32 = index.cast %dq0_1_s2 : index to i32
       %dq0_1_s1_v = vector.splat %dq0_1_s1_32 : vector<4xi32>
       %dq0_1_s2_v = vector.splat %dq0_1_s2_32 : vector<4xi32>
-      %dq0_1_m15 = vector.constant 252645135 : vector<4xi32>
-      %dq0_1_m3 = vector.constant 50529027 : vector<4xi32>
-      %dq0_1_f4 = vector.constant 4 : vector<4xi32>
+      %dq0_1_m15 = vector.splati 252645135 : vector<4xi32>
+      %dq0_1_m3 = vector.splati 50529027 : vector<4xi32>
+      %dq0_1_f4 = vector.splati 4 : vector<4xi32>
       // Word-wide bit work (4 codes per i32): a byte's bits shifted in from its neighbour are masked off.
       %dq0_1_lo_s = vector.shrui %cr_dq0_1_ql, %dq0_1_s1_v : vector<4xi32>
       %dq0_1_lo = vector.andi %dq0_1_lo_s, %dq0_1_m15 : vector<4xi32>
@@ -51135,7 +51199,7 @@ kernel.def target(@rdna3) export("g_gemm_q6_k_store_m256") @g_gemm_q6_k_store_m2
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
   %c144_off = index.constant 144 : offset
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c256 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -51201,7 +51265,7 @@ kernel.def target(@rdna3) export("g_gemm_q6_k_store_m256") @g_gemm_q6_k_store_m2
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wb_row = index.add %wave_col, %lane_row : index
@@ -51348,9 +51412,9 @@ kernel.def target(@rdna3) export("g_gemm_q6_k_store_m256") @g_gemm_q6_k_store_m2
       %dqa_s2_32 = index.cast %dqa_s2 : index to i32
       %dqa_s1_v = vector.splat %dqa_s1_32 : vector<4xi32>
       %dqa_s2_v = vector.splat %dqa_s2_32 : vector<4xi32>
-      %dqa_m15 = vector.constant 252645135 : vector<4xi32>
-      %dqa_m3 = vector.constant 50529027 : vector<4xi32>
-      %dqa_f4 = vector.constant 4 : vector<4xi32>
+      %dqa_m15 = vector.splati 252645135 : vector<4xi32>
+      %dqa_m3 = vector.splati 50529027 : vector<4xi32>
+      %dqa_f4 = vector.splati 4 : vector<4xi32>
       // Word-wide bit work (4 codes per i32): a byte's bits shifted in from its neighbour are masked off.
       %dqa_lo_s = vector.shrui %cr_dqa_ql, %dqa_s1_v : vector<4xi32>
       %dqa_lo = vector.andi %dqa_lo_s, %dqa_m15 : vector<4xi32>
@@ -51417,9 +51481,9 @@ kernel.def target(@rdna3) export("g_gemm_q6_k_store_m256") @g_gemm_q6_k_store_m2
       %dqb_s2_32 = index.cast %dqb_s2 : index to i32
       %dqb_s1_v = vector.splat %dqb_s1_32 : vector<4xi32>
       %dqb_s2_v = vector.splat %dqb_s2_32 : vector<4xi32>
-      %dqb_m15 = vector.constant 252645135 : vector<4xi32>
-      %dqb_m3 = vector.constant 50529027 : vector<4xi32>
-      %dqb_f4 = vector.constant 4 : vector<4xi32>
+      %dqb_m15 = vector.splati 252645135 : vector<4xi32>
+      %dqb_m3 = vector.splati 50529027 : vector<4xi32>
+      %dqb_f4 = vector.splati 4 : vector<4xi32>
       // Word-wide bit work (4 codes per i32): a byte's bits shifted in from its neighbour are masked off.
       %dqb_lo_s = vector.shrui %cr_dqb_ql, %dqb_s1_v : vector<4xi32>
       %dqb_lo = vector.andi %dqb_lo_s, %dqb_m15 : vector<4xi32>
@@ -51806,7 +51870,7 @@ kernel.def target(@rdna4) export("g_gemm_q6_k_store_m256_rdna4") @g_gemm_q6_k_st
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
   %c144_off = index.constant 144 : offset
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c256 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -51874,7 +51938,7 @@ kernel.def target(@rdna4) export("g_gemm_q6_k_store_m256_rdna4") @g_gemm_q6_k_st
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wb_row = index.add %wave_col, %lane_row : index
@@ -52021,9 +52085,9 @@ kernel.def target(@rdna4) export("g_gemm_q6_k_store_m256_rdna4") @g_gemm_q6_k_st
       %dqa_s2_32 = index.cast %dqa_s2 : index to i32
       %dqa_s1_v = vector.splat %dqa_s1_32 : vector<4xi32>
       %dqa_s2_v = vector.splat %dqa_s2_32 : vector<4xi32>
-      %dqa_m15 = vector.constant 252645135 : vector<4xi32>
-      %dqa_m3 = vector.constant 50529027 : vector<4xi32>
-      %dqa_f4 = vector.constant 4 : vector<4xi32>
+      %dqa_m15 = vector.splati 252645135 : vector<4xi32>
+      %dqa_m3 = vector.splati 50529027 : vector<4xi32>
+      %dqa_f4 = vector.splati 4 : vector<4xi32>
       // Word-wide bit work (4 codes per i32): a byte's bits shifted in from its neighbour are masked off.
       %dqa_lo_s = vector.shrui %cr_dqa_ql, %dqa_s1_v : vector<4xi32>
       %dqa_lo = vector.andi %dqa_lo_s, %dqa_m15 : vector<4xi32>
@@ -52090,9 +52154,9 @@ kernel.def target(@rdna4) export("g_gemm_q6_k_store_m256_rdna4") @g_gemm_q6_k_st
       %dqb_s2_32 = index.cast %dqb_s2 : index to i32
       %dqb_s1_v = vector.splat %dqb_s1_32 : vector<4xi32>
       %dqb_s2_v = vector.splat %dqb_s2_32 : vector<4xi32>
-      %dqb_m15 = vector.constant 252645135 : vector<4xi32>
-      %dqb_m3 = vector.constant 50529027 : vector<4xi32>
-      %dqb_f4 = vector.constant 4 : vector<4xi32>
+      %dqb_m15 = vector.splati 252645135 : vector<4xi32>
+      %dqb_m3 = vector.splati 50529027 : vector<4xi32>
+      %dqb_f4 = vector.splati 4 : vector<4xi32>
       // Word-wide bit work (4 codes per i32): a byte's bits shifted in from its neighbour are masked off.
       %dqb_lo_s = vector.shrui %cr_dqb_ql, %dqb_s1_v : vector<4xi32>
       %dqb_lo = vector.andi %dqb_lo_s, %dqb_m15 : vector<4xi32>
@@ -52476,7 +52540,7 @@ kernel.def target(@rdna3) export("g_gemm_q8_0_store") @g_gemm_q8_0_store(%rows: 
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -52526,7 +52590,7 @@ kernel.def target(@rdna3) export("g_gemm_q8_0_store") @g_gemm_q8_0_store(%rows: 
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -52649,7 +52713,7 @@ kernel.def target(@rdna4) export("g_gemm_q8_0_store_rdna4") @g_gemm_q8_0_store_r
   %c32 = index.constant 32 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %stage_bytes = index.constant 9216 : offset
   %row_tile_count = index.div %rows, %c64 : index
   %out_tile_count = index.div %n, %c64 : index
@@ -52701,7 +52765,7 @@ kernel.def target(@rdna4) export("g_gemm_q8_0_store_rdna4") @g_gemm_q8_0_store_r
   %w_out_row = index.add %out_origin, %stage_row : index
   %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
   %w_row_origin = index.scale %bounded_w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
@@ -52830,7 +52894,7 @@ kernel.def target(@rdna3) export("g_gemm_q8_0_store_m128") @g_gemm_q8_0_store_m1
   %c128 = index.constant 128 : index
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c128 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -52892,7 +52956,7 @@ kernel.def target(@rdna3) export("g_gemm_q8_0_store_m128") @g_gemm_q8_0_store_m1
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wc0_0_cp = index.constant 0 : index
@@ -53223,7 +53287,7 @@ kernel.def target(@rdna4) export("g_gemm_q8_0_store_m128_rdna4") @g_gemm_q8_0_st
   %c128 = index.constant 128 : index
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c128 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -53287,7 +53351,7 @@ kernel.def target(@rdna4) export("g_gemm_q8_0_store_m128_rdna4") @g_gemm_q8_0_st
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wc0_0_cp = index.constant 0 : index
@@ -53621,7 +53685,7 @@ kernel.def target(@rdna3) export("g_gemm_q8_0_store_m256") @g_gemm_q8_0_store_m2
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
   %c144_off = index.constant 144 : offset
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c256 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -53687,7 +53751,7 @@ kernel.def target(@rdna3) export("g_gemm_q8_0_store_m256") @g_gemm_q8_0_store_m2
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wb_row = index.add %wave_col, %lane_row : index
@@ -54056,7 +54120,7 @@ kernel.def target(@rdna4) export("g_gemm_q8_0_store_m256_rdna4") @g_gemm_q8_0_st
   %c256 = index.constant 256 : index
   %tn = index.constant 128 : index
   %c144_off = index.constant 144 : offset
-  %nibble_mask = vector.constant 252645135 : vector<4xi32>
+  %nibble_mask = vector.splati 252645135 : vector<4xi32>
   %row_tile_count = index.div %rows, %c256 : index
   %out_tile_count = index.div %n, %tn : index
   %row_group_id = kernel.workgroup.id<y> : index
@@ -54124,7 +54188,7 @@ kernel.def target(@rdna4) export("g_gemm_q8_0_store_m256_rdna4") @g_gemm_q8_0_st
   %w_out_row_value = index.add %out_origin, %stage_row : index
   %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
   %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %k_steps = index.div %k, %c64 : index
   %wb_row = index.add %wave_col, %lane_row : index
@@ -54670,7 +54734,7 @@ kernel.def target(@rdna3) export("g_attention_flash2") @g_attention_flash2(%toke
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 16, 8192), multiple_of(%tokens_arg, 16)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, 63)] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
-  %pool = index.assume %pool_arg [range(%pool_arg, 16, 1048576)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
   %origin = index.constant 0 : offset
   %c0 = index.constant 0 : index
   %c1 = index.constant 1 : index
@@ -54817,7 +54881,7 @@ kernel.def target(@rdna3) export("g_attention_flash2") @g_attention_flash2(%toke
   %qraw7 = vector.load %q_view[%q_token, %head, %qd7] : view<[%tokens]x24x256xf32> -> vector<16xf32>
   %qh7 = vector.fptrunc %qraw7 : vector<16xf32> to vector<16xf16>
   %qf7 = vector.fragment<rhs> %qh7 shape [%c16, %c16] : vector<16xf16>
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %zero_f = scalar.constant 0.0 : f32
   %neg_big = scalar.constant -3.0e38 : f32
@@ -54849,7 +54913,7 @@ kernel.def target(@rdna3) export("g_attention_flash2") @g_attention_flash2(%toke
   %cseg_w = index.constant 32 : index
   %st_dim_value = index.mul %st_seg, %cseg_w : index
   %st_dim = index.assume %st_dim_value [range(%st_dim_value, 0, 224)] : index
-  %kz = vector.constant 0.0 : vector<32xf16>
+  %kz = vector.splatf 0.0 : vector<32xf16>
   %plane_bytes_i = index.mul %pool, %c1 : index
   %pos_bytes = index.constant 2048 : offset
   %v_plane_delta = index.scale %plane_bytes_i, %pos_bytes : index, offset -> offset
@@ -55052,7 +55116,7 @@ kernel.def target(@rdna3) export("g_attention_flash2") @g_attention_flash2(%toke
     %pos15_i32 = scalar.addi %pos0_i32, %c15_i32m : i32
     %lane_col32m = index.cast %lane_col : index to i32
     %win_lo15 = scalar.subi %pos15_i32, %cwin_i32 : i32
-    %zero16h = vector.constant 0.0 : vector<16xf16>
+    %zero16h = vector.splatf 0.0 : vector<16xf16>
     %iota16 = vector.iota %c0_i32 step %c1_i32m : vector<16xi32>
     %nb_last0 = scalar.addi %base0, %c15_i32m : i32
     %nb_diag0 = scalar.cmpi sgt, %nb_last0, %pos0_i32 : i32
@@ -55607,7 +55671,7 @@ kernel.def target(@rdna3) export("g_attention_flash2") @g_attention_flash2(%toke
     %pos15_i32_pt = scalar.addi %pos0_i32_pt, %c15_i32m : i32
     %lane_col32m_pt = index.cast %lane_col : index to i32
     %win_lo15_pt = scalar.subi %pos15_i32_pt, %cwin_i32 : i32
-    %zero16h_pt = vector.constant 0.0 : vector<16xf16>
+    %zero16h_pt = vector.splatf 0.0 : vector<16xf16>
     %iota16_pt = vector.iota %c0_i32 step %c1_i32m : vector<16xi32>
     %nb_last0_pt = scalar.addi %base0_pt, %c15_i32m : i32
     %nb_diag0_pt = scalar.cmpi sgt, %nb_last0_pt, %pos0_i32_pt : i32
@@ -56046,7 +56110,7 @@ kernel.def target(@rdna3) export("g_attention_flash2_partial") @g_attention_flas
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 16, 8192), multiple_of(%tokens_arg, 16)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, 63)] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
-  %pool = index.assume %pool_arg [range(%pool_arg, 16, 1048576)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
   %origin = index.constant 0 : offset
   %c0 = index.constant 0 : index
   %c1 = index.constant 1 : index
@@ -56255,7 +56319,7 @@ kernel.def target(@rdna3) export("g_attention_flash2_partial") @g_attention_flas
   %qraw7 = vector.load %q_view[%q_token, %head, %qd7] : view<[%tokens]x24x256xf32> -> vector<16xf32>
   %qh7 = vector.fptrunc %qraw7 : vector<16xf32> to vector<16xf16>
   %qf7 = vector.fragment<rhs> %qh7 shape [%c16, %c16] : vector<16xf16>
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %zero_f = scalar.constant 0.0 : f32
   %neg_big = scalar.constant -3.0e38 : f32
@@ -56287,7 +56351,7 @@ kernel.def target(@rdna3) export("g_attention_flash2_partial") @g_attention_flas
   %cseg_w = index.constant 32 : index
   %st_dim_value = index.mul %st_seg, %cseg_w : index
   %st_dim = index.assume %st_dim_value [range(%st_dim_value, 0, 224)] : index
-  %kz = vector.constant 0.0 : vector<32xf16>
+  %kz = vector.splatf 0.0 : vector<32xf16>
   %plane_bytes_i = index.mul %pool, %c1 : index
   %pos_bytes = index.constant 2048 : offset
   %v_plane_delta = index.scale %plane_bytes_i, %pos_bytes : index, offset -> offset
@@ -56490,7 +56554,7 @@ kernel.def target(@rdna3) export("g_attention_flash2_partial") @g_attention_flas
     %pos15_i32 = scalar.addi %pos0_i32, %c15_i32m : i32
     %lane_col32m = index.cast %lane_col : index to i32
     %win_lo15 = scalar.subi %pos15_i32, %cwin_i32 : i32
-    %zero16h = vector.constant 0.0 : vector<16xf16>
+    %zero16h = vector.splatf 0.0 : vector<16xf16>
     %iota16 = vector.iota %c0_i32 step %c1_i32m : vector<16xi32>
     %nb_last0 = scalar.addi %base0, %c15_i32m : i32
     %nb_diag0 = scalar.cmpi sgt, %nb_last0, %pos0_i32 : i32
@@ -57045,7 +57109,7 @@ kernel.def target(@rdna3) export("g_attention_flash2_partial") @g_attention_flas
     %pos15_i32_pt = scalar.addi %pos0_i32_pt, %c15_i32m : i32
     %lane_col32m_pt = index.cast %lane_col : index to i32
     %win_lo15_pt = scalar.subi %pos15_i32_pt, %cwin_i32 : i32
-    %zero16h_pt = vector.constant 0.0 : vector<16xf16>
+    %zero16h_pt = vector.splatf 0.0 : vector<16xf16>
     %iota16_pt = vector.iota %c0_i32 step %c1_i32m : vector<16xi32>
     %nb_last0_pt = scalar.addi %base0_pt, %c15_i32m : i32
     %nb_diag0_pt = scalar.cmpi sgt, %nb_last0_pt, %pos0_i32_pt : i32
@@ -57855,7 +57919,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_rdna4") @g_attention_flash2
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 16, 8192), multiple_of(%tokens_arg, 16)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, 63)] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
-  %pool = index.assume %pool_arg [range(%pool_arg, 16, 1048576)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
   %origin = index.constant 0 : offset
   %c0 = index.constant 0 : index
   %c1 = index.constant 1 : index
@@ -58021,7 +58085,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_rdna4") @g_attention_flash2
   %qraw7 = vector.load %q_view[%q_token, %head, %qdh7] : view<[%tokens]x24x256xf32> -> vector<8xf32>
   %qh7 = vector.fptrunc %qraw7 : vector<8xf32> to vector<8xf16>
   %qf7 = vector.fragment<rhs> %qh7 shape [%c16, %c16] : vector<8xf16>
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %zero_f = scalar.constant 0.0 : f32
   %neg_big = scalar.constant -3.0e38 : f32
@@ -58055,7 +58119,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_rdna4") @g_attention_flash2
   %cseg_w = index.constant 32 : index
   %st_dim_value = index.mul %st_seg, %cseg_w : index
   %st_dim = index.assume %st_dim_value [range(%st_dim_value, 0, 224)] : index
-  %kz = vector.constant 0.0 : vector<32xf16>
+  %kz = vector.splatf 0.0 : vector<32xf16>
   %plane_bytes_i = index.mul %pool, %c1 : index
   %pos_bytes = index.constant 2048 : offset
   %v_plane_delta = index.scale %plane_bytes_i, %pos_bytes : index, offset -> offset
@@ -58218,7 +58282,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_rdna4") @g_attention_flash2
     %pos15_i32 = scalar.addi %pos0_i32, %c15_i32m : i32
     %lane_col32m = index.cast %lane_col : index to i32
     %win_lo15 = scalar.subi %pos15_i32, %cwin_i32 : i32
-    %zero16h = vector.constant 0.0 : vector<8xf16>
+    %zero16h = vector.splatf 0.0 : vector<8xf16>
     %iota16 = vector.iota %lane_h8_i32 step %c1_i32m : vector<8xi32>
     %nb_last0 = scalar.addi %base0, %c15_i32m : i32
     %nb_diag0 = scalar.cmpi sgt, %nb_last0, %pos0_i32 : i32
@@ -58733,7 +58797,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_rdna4") @g_attention_flash2
     %pos15_i32_pt = scalar.addi %pos0_i32_pt, %c15_i32m : i32
     %lane_col32m_pt = index.cast %lane_col : index to i32
     %win_lo15_pt = scalar.subi %pos15_i32_pt, %cwin_i32 : i32
-    %zero16h_pt = vector.constant 0.0 : vector<8xf16>
+    %zero16h_pt = vector.splatf 0.0 : vector<8xf16>
     %iota16_pt = vector.iota %lane_h8_i32 step %c1_i32m : vector<8xi32>
     %nb_last0_pt = scalar.addi %base0_pt, %c15_i32m : i32
     %nb_diag0_pt = scalar.cmpi sgt, %nb_last0_pt, %pos0_i32_pt : i32
@@ -59172,7 +59236,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_partial_rdna4") @g_attentio
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 16, 8192), multiple_of(%tokens_arg, 16)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, 63)] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
-  %pool = index.assume %pool_arg [range(%pool_arg, 16, 1048576)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
   %origin = index.constant 0 : offset
   %c0 = index.constant 0 : index
   %c1 = index.constant 1 : index
@@ -59400,7 +59464,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_partial_rdna4") @g_attentio
   %qraw7 = vector.load %q_view[%q_token, %head, %qdh7] : view<[%tokens]x24x256xf32> -> vector<8xf32>
   %qh7 = vector.fptrunc %qraw7 : vector<8xf32> to vector<8xf16>
   %qf7 = vector.fragment<rhs> %qh7 shape [%c16, %c16] : vector<8xf16>
-  %zero8 = vector.constant 0.0 : vector<8xf32>
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %zero_f = scalar.constant 0.0 : f32
   %neg_big = scalar.constant -3.0e38 : f32
@@ -59434,7 +59498,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_partial_rdna4") @g_attentio
   %cseg_w = index.constant 32 : index
   %st_dim_value = index.mul %st_seg, %cseg_w : index
   %st_dim = index.assume %st_dim_value [range(%st_dim_value, 0, 224)] : index
-  %kz = vector.constant 0.0 : vector<32xf16>
+  %kz = vector.splatf 0.0 : vector<32xf16>
   %plane_bytes_i = index.mul %pool, %c1 : index
   %pos_bytes = index.constant 2048 : offset
   %v_plane_delta = index.scale %plane_bytes_i, %pos_bytes : index, offset -> offset
@@ -59597,7 +59661,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_partial_rdna4") @g_attentio
     %pos15_i32 = scalar.addi %pos0_i32, %c15_i32m : i32
     %lane_col32m = index.cast %lane_col : index to i32
     %win_lo15 = scalar.subi %pos15_i32, %cwin_i32 : i32
-    %zero16h = vector.constant 0.0 : vector<8xf16>
+    %zero16h = vector.splatf 0.0 : vector<8xf16>
     %iota16 = vector.iota %lane_h8_i32 step %c1_i32m : vector<8xi32>
     %nb_last0 = scalar.addi %base0, %c15_i32m : i32
     %nb_diag0 = scalar.cmpi sgt, %nb_last0, %pos0_i32 : i32
@@ -60112,7 +60176,7 @@ kernel.def target(@rdna4) export("g_attention_flash2_partial_rdna4") @g_attentio
     %pos15_i32_pt = scalar.addi %pos0_i32_pt, %c15_i32m : i32
     %lane_col32m_pt = index.cast %lane_col : index to i32
     %win_lo15_pt = scalar.subi %pos15_i32_pt, %cwin_i32 : i32
-    %zero16h_pt = vector.constant 0.0 : vector<8xf16>
+    %zero16h_pt = vector.splatf 0.0 : vector<8xf16>
     %iota16_pt = vector.iota %lane_h8_i32 step %c1_i32m : vector<8xi32>
     %nb_last0_pt = scalar.addi %base0_pt, %c15_i32m : i32
     %nb_diag0_pt = scalar.cmpi sgt, %nb_last0_pt, %pos0_i32_pt : i32
@@ -61465,9 +61529,9 @@ config.decl @llm.spans : %value: index where [range(%value, 1, 8192)]
 
 config.decl @llm.tokens : %value: index where [range(%value, 1, 8192)]
 
-config.decl @llm.pool : %value: index where [range(%value, 16, 1048576)]
+config.decl @llm.pool : %value: index where [range(%value, 16, 2147483584)]
 
-command.program.def public target(@device) @llm_advance() launch(%weights: buffer, %h: buffer, %metadata: buffer, %origins: buffer, %arena: buffer, %tokens: buffer, %outputs: buffer) {
+command.def public target(@device) @llm_advance() launch(%weights: buffer, %h: buffer, %metadata: buffer, %origins: buffer, %arena: buffer, %tokens: buffer, %outputs: buffer) {
   %t = config.get @llm.tokens : index
   %c5_mm = index.constant 17 : index
   %c63_tp = index.constant 63 : index
@@ -76346,7 +76410,7 @@ config.decl @llm.width : %value: index where [range(%value, 2, 8)]
 
 config.decl @llm.gated : %value: index where [range(%value, 0, 1)]
 
-command.program.def public target(@device) @llm_verify() launch(%weights: buffer, %h: buffer, %metadata: buffer, %origins: buffer, %arena: buffer, %tokens: buffer, %committed: buffer, %results: buffer) {
+command.def public target(@device) @llm_verify() launch(%weights: buffer, %h: buffer, %metadata: buffer, %origins: buffer, %arena: buffer, %tokens: buffer, %committed: buffer, %results: buffer) {
   %gate_cfg = config.get @llm.gated : index
   %gate_zero = index.constant 0 : index
   %not_gated = index.cmp eq, %gate_cfg, %gate_zero : index
@@ -91141,7 +91205,7 @@ kernel.def export("g_mtp_copy") @g_mtp_copy(%tokens: index) {
 
 // MTP catch-up: K/V of the NextN block at every consumed position, from (embedding of token P, target
 // hidden P-1). Query, attention output and FFN have no consumer here. Also saves the per-row carry.
-command.program.def public target(@device) @llm_mtp_warm() launch(%w_embed: buffer, %wr0: buffer, %wr1: buffer, %wr2: buffer, %wr3: buffer, %wr4: buffer, %wr5: buffer, %wr6: buffer, %wr7: buffer,  %target: buffer, %metadata: buffer, %origins: buffer, %arena: buffer, %carry: buffer, %tokens: buffer) {
+command.def public target(@device) @llm_mtp_warm() launch(%w_embed: buffer, %wr0: buffer, %wr1: buffer, %wr2: buffer, %wr3: buffer, %wr4: buffer, %wr5: buffer, %wr6: buffer, %wr7: buffer,  %target: buffer, %metadata: buffer, %origins: buffer, %arena: buffer, %carry: buffer, %tokens: buffer) {
 
   %t = config.get @llm.tokens : index
   %c5_mm = index.constant 5 : index
@@ -91351,7 +91415,7 @@ command.program.def public target(@device) @llm_mtp_warm() launch(%w_embed: buff
 
 // MTP proposals: draft_depth autoregressive rounds of the NextN block for the PROPOSE spans; each round's
 // greedy token goes straight into the verifier's input slot and feeds the next round.
-command.program.def public target(@device) @llm_mtp_propose() launch(%w_embed: buffer, %weights: buffer, %w_phead: buffer, %epoch: buffer, %target_tokens: buffer, %origins: buffer, %arena: buffer, %carry: buffer) {
+command.def public target(@device) @llm_mtp_propose() launch(%w_embed: buffer, %weights: buffer, %w_phead: buffer, %epoch: buffer, %target_tokens: buffer, %origins: buffer, %arena: buffer, %carry: buffer) {
 
   %t = config.get @llm.tokens : index
   %c5_mm = index.constant 17 : index
@@ -91985,7 +92049,7 @@ kernel.def export("g_post_add_norm_rs_live_lv") @g_post_add_norm_rs_live_lv(%tok
   %c0 = index.constant 0 : index
   %groups = index.constant 160 : index
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %count = scalar.constant 5120.0 : f32
   %active = index.cmp ult, %lane, %groups : index
   %bl_raw = index.min %lane, %groups : index
@@ -92192,7 +92256,7 @@ kernel.def export("g_post_add_norm_lv") @g_post_add_norm_lv(%tokens: index) {
   %c0 = index.constant 0 : index
   %groups = index.constant 160 : index
   %zero_f = scalar.constant 0.0 : f32
-  %zero32 = vector.constant 0.0 : vector<32xf32>
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
   %count = scalar.constant 5120.0 : f32
   %active = index.cmp ult, %lane, %groups : index
   %bl_raw = index.min %lane, %groups : index

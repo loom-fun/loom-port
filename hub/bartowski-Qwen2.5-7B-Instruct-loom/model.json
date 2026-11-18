@@ -66,7 +66,17 @@
    "execution": {
     "rows": 4,
     "context_capacity": 32768,
-    "pool_capacity": 98304,
+    "prefill_capacity": 1024,
+    "max_tokens": 4096
+   }
+  },
+  "chat-16gb": {
+   "service": "chat",
+   "variant": "gguf",
+   "programs": "source",
+   "execution": {
+    "rows": 4,
+    "context_capacity": 32768,
     "prefill_capacity": 1024,
     "max_tokens": 4096
    }

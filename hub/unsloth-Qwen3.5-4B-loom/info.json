@@ -70,54 +70,651 @@
   "memory_bytes": 28000000000
  },
  "devices": {
-  "radeon-r9700": {
+  "gfx1150": {
    "gates": {
     "agent": {
-     "date": "2026-11-15",
+     "date": "2026-11-16",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203122",
+     "programs_sha256": "0d6ec6f997c814f22073a4b49bf433c10d98a87ab2efe9488c3f6b7f4e9fde99",
+     "source": "machine",
      "status": "pass"
     },
     "agent_think_off": {
-     "date": "2026-11-15",
+     "date": "2026-11-16",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203122",
+     "programs_sha256": "0d6ec6f997c814f22073a4b49bf433c10d98a87ab2efe9488c3f6b7f4e9fde99",
+     "source": "machine",
      "status": "pass"
     },
     "compare": {
-     "date": "2026-11-15",
+     "date": "2026-11-16",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203122",
+     "programs_sha256": "0d6ec6f997c814f22073a4b49bf433c10d98a87ab2efe9488c3f6b7f4e9fde99",
+     "source": "machine",
      "status": "pass"
     },
     "consistency": {
-     "date": "2026-11-15",
+     "date": "2026-11-16",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203122",
+     "programs_sha256": "0d6ec6f997c814f22073a4b49bf433c10d98a87ab2efe9488c3f6b7f4e9fde99",
+     "source": "machine",
      "status": "pass"
     },
     "golden": {
-     "date": "2026-11-15",
+     "date": "2026-11-16",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203122",
+     "programs_sha256": "0d6ec6f997c814f22073a4b49bf433c10d98a87ab2efe9488c3f6b7f4e9fde99",
+     "source": "machine",
+     "status": "pass"
+    },
+    "sampling": {
+     "date": "2026-11-16",
+     "detail": null,
+     "level": "dev",
+     "programs_sha256": "0d6ec6f997c814f22073a4b49bf433c10d98a87ab2efe9488c3f6b7f4e9fde99",
+     "source": "machine",
+     "status": "pass"
+    },
+    "spec": {
+     "date": "2026-11-16",
+     "detail": null,
+     "level": "dev",
+     "programs_sha256": "0d6ec6f997c814f22073a4b49bf433c10d98a87ab2efe9488c3f6b7f4e9fde99",
+     "source": "machine",
+     "status": "pass"
+    },
+    "vision": {
+     "date": "2026-11-16",
+     "detail": null,
+     "level": "dev",
+     "programs_sha256": "0d6ec6f997c814f22073a4b49bf433c10d98a87ab2efe9488c3f6b7f4e9fde99",
+     "source": "machine",
+     "status": "pass"
+    }
+   },
+   "memory_bytes": 14000000000,
+   "performance": {
+    "baseline": {
+     "args": "-ngl 99 -cram 0 --spec-type draft-dflash --spec-draft-model hf:AtomicChat/Qwen3.5-4B-DFlash-GGUF/Qwen3.5-4B-DFlash.Q8_0.gguf --spec-draft-n-max 7 -ngld 99 -c 65536 -np 1",
+     "name": "llama.cpp",
+     "version": "llamacpp-rocm/b1374"
+    },
+    "baselines": {
+     "vulkan": {
+      "baseline": {
+       "args": "-ngl 99 -cram 0 --spec-type draft-dflash --spec-draft-model hf:AtomicChat/Qwen3.5-4B-DFlash-GGUF/Qwen3.5-4B-DFlash.Q8_0.gguf --spec-draft-n-max 7 -ngld 99 -c 36864 -np 1",
+       "name": "llama.cpp",
+       "sha256": "9759acd293d3738f39d3ceed740bd3125d87dfb492ef8c4f00114d3393d37942",
+       "version": "llamacpp-vulkan/b12211"
+      },
+      "session": {
+       "aggregate": "median",
+       "date": "2026-11-16",
+       "metrics": {
+        "decode": {
+         "baseline": 21.1,
+         "baseline_runs": [
+          21.11,
+          21.15
+         ]
+        },
+        "decode_2k": {
+         "baseline": 21.2,
+         "baseline_runs": [
+          21.55,
+          20.88
+         ]
+        },
+        "decode_32k": {
+         "baseline": 14.5,
+         "baseline_runs": [
+          14.84,
+          14.19
+         ]
+        },
+        "prefill_16k": {
+         "baseline": 583.4,
+         "baseline_runs": [
+          582.5,
+          584.2
+         ]
+        },
+        "prefill_1k": {
+         "baseline": 608.0,
+         "baseline_runs": [
+          596.0,
+          620.0
+         ]
+        },
+        "prefill_2k": {
+         "baseline": 640.5,
+         "baseline_runs": [
+          640.3,
+          640.6
+         ]
+        },
+        "prefill_32k": {
+         "baseline": 495.1,
+         "baseline_runs": [
+          494.5,
+          495.8
+         ]
+        },
+        "prefill_8k": {
+         "baseline": 631.5,
+         "baseline_runs": [
+          630.8,
+          632.3
+         ]
+        },
+        "streams4": {
+         "baseline": 69.4,
+         "baseline_runs": [
+          69.4,
+          69.3,
+          69.5
+         ]
+        }
+       },
+       "programs_sha256": "0d6ec6f997c814f22073a4b49bf433c10d98a87ab2efe9488c3f6b7f4e9fde99",
+       "runs": {
+        "decode_prefill": 2,
+        "streams4": 3
+       },
+       "source": "machine-2"
+      }
+     }
+    },
+    "sessions": [
+     {
+      "aggregate": "median",
+      "commands": [],
+      "date": "2026-11-16",
+      "metrics": {
+       "decode": {
+        "acceptance": 0.327,
+        "baseline": 21.7,
+        "baseline_runs": [
+         20.56,
+         22.87
+        ],
+        "loom": 31.1,
+        "loom_runs": [
+         31.1
+        ]
+       },
+       "decode_2k": {
+        "acceptance": 0.418,
+        "baseline": 24.0,
+        "baseline_runs": [
+         24.32,
+         23.77
+        ],
+        "loom": 28.2,
+        "loom_runs": [
+         28.155
+        ]
+       },
+       "decode_32k": {
+        "acceptance": 0.392,
+        "baseline": 17.2,
+        "baseline_runs": [
+         17.43,
+         16.99
+        ],
+        "loom": 22.4,
+        "loom_runs": [
+         22.375
+        ]
+       },
+       "prefill_16k": {
+        "baseline": 497.2,
+        "baseline_runs": [
+         497.2,
+         497.2
+        ],
+        "loom": 1040.7,
+        "loom_runs": [
+         1040.65
+        ]
+       },
+       "prefill_1k": {
+        "baseline": 702.7,
+        "baseline_runs": [
+         704.2,
+         701.2
+        ],
+        "loom": 995.5,
+        "loom_runs": [
+         995.5
+        ]
+       },
+       "prefill_2k": {
+        "baseline": 703.4,
+        "baseline_runs": [
+         703.4,
+         703.4
+        ],
+        "loom": 1016.4,
+        "loom_runs": [
+         1016.4
+        ]
+       },
+       "prefill_32k": {
+        "baseline": 356.8,
+        "baseline_runs": [
+         357.1,
+         356.5
+        ],
+        "loom": 929.2,
+        "loom_runs": [
+         929.1500000000001
+        ]
+       },
+       "prefill_8k": {
+        "baseline": 624.7,
+        "baseline_runs": [
+         624.6,
+         624.7
+        ],
+        "loom": 1021.2,
+        "loom_runs": [
+         1021.25
+        ]
+       },
+       "streams4": {
+        "baseline": 74.4,
+        "baseline_runs": [
+         74.4,
+         74.6,
+         73.1
+        ],
+        "loom": 82.3,
+        "loom_runs": [
+         81.8,
+         82.8,
+         82.3
+        ]
+       }
+      },
+      "programs_sha256": "0d6ec6f997c814f22073a4b49bf433c10d98a87ab2efe9488c3f6b7f4e9fde99",
+      "runs": {
+       "decode_prefill": 1,
+       "samples": {
+        "decode": 2,
+        "decode_2k": 2,
+        "decode_32k": 2,
+        "prefill_16k": 2,
+        "prefill_1k": 2,
+        "prefill_2k": 2,
+        "prefill_32k": 2,
+        "prefill_8k": 2
+       },
+       "streams4": 3
+      },
+      "source": "machine"
+     },
+     {
+      "commands": [],
+      "date": "2026-11-16",
+      "metrics": {
+       "spec_acceptance": {
+        "loom": 0.53
+       }
+      },
+      "programs_sha256": "0d6ec6f997c814f22073a4b49bf433c10d98a87ab2efe9488c3f6b7f4e9fde99",
+      "runs": {
+       "decode_prefill": null,
+       "streams4": null
+      },
+      "source": "machine"
+     }
+    ]
+   },
+   "roofline": {
+    "checkpoint": "Qwen3.5-4B-Q4_K_M.gguf",
+    "device": {
+     "bandwidth_bytes_per_s": 96000000000.0,
+     "name": "AMD Radeon 890M (gfx1150)",
+     "peak_flops": 23800000000000.0
+    },
+    "drafting": {
+     "acceptance": null,
+     "depth": 3,
+     "method": "dflash",
+     "tokens_per_pass": null
+    },
+    "metrics": {
+     "decode": {
+      "ceiling": 35.2,
+      "efficiency": 0.9
+     },
+     "decode_2k": {
+      "ceiling": 34.3,
+      "efficiency": 0.902
+     },
+     "decode_32k": {
+      "ceiling": 25.4,
+      "efficiency": 0.918
+     },
+     "prefill_16k": {
+      "ceiling": 2906.6,
+      "efficiency": 0.33
+     },
+     "prefill_1k": {
+      "ceiling": 3303.1,
+      "efficiency": 0.33
+     },
+     "prefill_2k": {
+      "ceiling": 3273.4,
+      "efficiency": 0.33
+     },
+     "prefill_32k": {
+      "ceiling": 2576.6,
+      "efficiency": 0.33
+     },
+     "prefill_8k": {
+      "ceiling": 3105.4,
+      "efficiency": 0.33
+     },
+     "streams4": {
+      "ceiling": 136.7,
+      "efficiency": 0.7
+     }
+    },
+    "tool": {
+     "script": "skills/loom-roofline/roofline.py",
+     "sha256": "f0bb822790da2e463618a92c3e9b367b2bdb7794c5bb5312827542a3ae14796c",
+     "skills_commit": "0c531603d7b7e39a1304e9af4e7b7ec5e201b6fb"
+    }
+   },
+   "serve_args": [
+    "--memory_bytes=14000000000",
+    "--parameter_mode=preload"
+   ],
+   "served_context": 63488
+  },
+  "gfx1201-16gb": {
+   "gates": {},
+   "memory_bytes": 15000000000,
+   "performance": {
+    "baseline": {
+     "args": "-ngl 99 -cram 0 --spec-type draft-dflash --spec-draft-model hf:AtomicChat/Qwen3.5-4B-DFlash-GGUF/Qwen3.5-4B-DFlash.Q8_0.gguf --spec-draft-n-max 7 -ngld 99 -c 65536 -np 1",
+     "name": "llama.cpp",
+     "version": "llamacpp-rocm/b1375"
+    },
+    "sessions": [
+     {
+      "aggregate": "median",
+      "commands": [
+       "devlab_perf.sh (local, RX 9070 XT): perf:ws64:1 x4 ABBA, perf:ws64:1:long x2, c4:ws64nd x2; llama@rocm.np1:3, llamac4@rocm.nodraft"
+      ],
+      "date": "2026-11-16",
+      "metrics": {
+       "decode": {
+        "acceptance": 0.336,
+        "baseline": 94.6,
+        "baseline_runs": [
+         94.61,
+         94.61,
+         94.1
+        ],
+        "loom": 202.5,
+        "loom_runs": [
+         202.89,
+         202.16
+        ]
+       },
+       "decode_2k": {
+        "acceptance": 0.454,
+        "baseline": 107.6,
+        "baseline_runs": [
+         106.74,
+         107.6,
+         108.06
+        ],
+        "loom": 197.7,
+        "loom_runs": [
+         200.13,
+         195.24
+        ]
+       },
+       "decode_32k": {
+        "acceptance": 0.417,
+        "baseline": 101.1,
+        "baseline_runs": [
+         100.87,
+         101.11,
+         102.73
+        ],
+        "loom": 146.3,
+        "loom_runs": [
+         146.12,
+         146.48
+        ]
+       },
+       "prefill_16k": {
+        "baseline": 5461.8,
+        "baseline_runs": [
+         5461.4,
+         5461.8,
+         5467.5
+        ],
+        "loom": 8073.1,
+        "loom_runs": [
+         8082.6,
+         8063.6
+        ]
+       },
+       "prefill_1k": {
+        "baseline": 5134.4,
+        "baseline_runs": [
+         5082.1,
+         5135.4,
+         5134.4
+        ],
+        "loom": 8016.4,
+        "loom_runs": [
+         8038.4,
+         7994.4
+        ]
+       },
+       "prefill_2k": {
+        "baseline": 5565.4,
+        "baseline_runs": [
+         5565.4,
+         5565.4,
+         5553.0
+        ],
+        "loom": 8526.0,
+        "loom_runs": [
+         8564.9,
+         8487.2
+        ]
+       },
+       "prefill_32k": {
+        "baseline": 4850.8,
+        "baseline_runs": [
+         4843.2,
+         4850.8,
+         4856.3
+        ],
+        "loom": 6936.4,
+        "loom_runs": [
+         6972.0,
+         6900.7
+        ]
+       },
+       "prefill_8k": {
+        "baseline": 5804.9,
+        "baseline_runs": [
+         5804.9,
+         5802.7,
+         5816.0
+        ],
+        "loom": 8609.7,
+        "loom_runs": [
+         8624.1,
+         8595.2
+        ]
+       },
+       "streams4": {
+        "baseline": 333.5,
+        "baseline_runs": [
+         333.5,
+         333.5,
+         334.5
+        ],
+        "loom": 542.2,
+        "loom_runs": [
+         544.4,
+         544.4,
+         543.6,
+         539.7,
+         540.4,
+         540.1
+        ]
+       }
+      },
+      "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+      "runs": {
+       "decode_prefill": 2,
+       "streams4": 6
+      },
+      "source": "machine-3"
+     }
+    ]
+   },
+   "roofline": {
+    "checkpoint": "Qwen3.5-4B-Q4_K_M.gguf",
+    "device": {
+     "bandwidth_bytes_per_s": 640000000000.0,
+     "name": "AMD Radeon RX 9070 XT (gfx1201, 16 GB)",
+     "peak_flops": 194600000000000.0
+    },
+    "drafting": {
+     "acceptance": null,
+     "depth": 3,
+     "method": "dflash",
+     "tokens_per_pass": null
+    },
+    "metrics": {
+     "decode": {
+      "acceptance": 0.336,
+      "acceptance_from": "session",
+      "ceiling": 470.7,
+      "efficiency": 0.69,
+      "single_pass": 234.4,
+      "tokens_per_pass": 2.008
+     },
+     "decode_2k": {
+      "acceptance": 0.454,
+      "acceptance_from": "session",
+      "ceiling": 540.8,
+      "efficiency": 0.695,
+      "single_pass": 228.9,
+      "tokens_per_pass": 2.362
+     },
+     "decode_32k": {
+      "acceptance": 0.417,
+      "acceptance_from": "session",
+      "ceiling": 381.3,
+      "efficiency": 0.75,
+      "single_pass": 169.4,
+      "tokens_per_pass": 2.251
+     },
+     "prefill_16k": {
+      "ceiling": 23765.5,
+      "efficiency": 0.33
+     },
+     "prefill_1k": {
+      "ceiling": 27007.9,
+      "efficiency": 0.33
+     },
+     "prefill_2k": {
+      "ceiling": 26764.5,
+      "efficiency": 0.33
+     },
+     "prefill_32k": {
+      "ceiling": 21067.7,
+      "efficiency": 0.33
+     },
+     "prefill_8k": {
+      "ceiling": 25391.3,
+      "efficiency": 0.33
+     },
+     "streams4": {
+      "ceiling": 911.5,
+      "efficiency": 0.7
+     }
+    },
+    "tool": {
+     "script": "skills/loom-roofline/roofline.py",
+     "sha256": "d2408190b0988ebfe5b9e6b4dbaf5d301f83775915ce405262a24b9ae8f1ae22",
+     "skills_commit": "1c503ee32b00bb6e12387f3cb29f3758dd22175a"
+    }
+   },
+   "serve_args": [
+    "--memory_bytes=15000000000",
+    "--state_slab_bytes=4mib",
+    "--weight_slab_bytes=64mib",
+    "--parameter_mode=preload"
+   ],
+   "served_context": 151552
+  },
+  "radeon-r9700": {
+   "gates": {
+    "agent": {
+     "date": "2026-11-17",
+     "detail": null,
+     "level": "dev",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-43993264125-job133738991621",
+     "status": "pass"
+    },
+    "agent_think_off": {
+     "date": "2026-11-17",
+     "detail": null,
+     "level": "dev",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-43993264125-job133738991621",
+     "status": "pass"
+    },
+    "compare": {
+     "date": "2026-11-17",
+     "detail": null,
+     "level": "dev",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-43993264125-job133738991621",
+     "status": "pass"
+    },
+    "consistency": {
+     "date": "2026-11-17",
+     "detail": null,
+     "level": "dev",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-43993264125-job133738991621",
+     "status": "pass"
+    },
+    "golden": {
+     "date": "2026-11-17",
+     "detail": null,
+     "level": "dev",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-43993264125-job133738991621",
      "status": "pass"
     },
     "kernel_tests": {
-     "date": "2026-11-15",
-     "detail": "72/72",
+     "date": "2026-11-17",
+     "detail": "73/73",
      "level": null,
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203122",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-43993264125-job133738991621",
      "status": "pass"
     },
     "logits": {
@@ -129,27 +726,27 @@
      "status": "pass"
     },
     "sampling": {
-     "date": "2026-11-15",
+     "date": "2026-11-17",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203122",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-43993264125-job133738991621",
      "status": "pass"
     },
     "spec": {
-     "date": "2026-11-15",
+     "date": "2026-11-17",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203122",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-43993264125-job133738991621",
      "status": "pass"
     },
     "vision": {
-     "date": "2026-11-15",
+     "date": "2026-11-17",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203122",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-43993264125-job133738991621",
      "status": "pass"
     }
    },
@@ -255,283 +852,163 @@
     },
     "sessions": [
      {
-      "commands": [],
-      "date": "2026-11-14",
-      "metrics": {
-       "decode": {
-        "acceptance": 0.336,
-        "baseline": 93.4,
-        "baseline_runs": [
-         92.44,
-         94.59,
-         93.06
-        ],
-        "loom": 198.8,
-        "loom_runs": [
-         199.02,
-         198.82,
-         198.42
-        ]
-       },
-       "decode_2k": {
-        "acceptance": 0.423,
-        "baseline": 107.8,
-        "baseline_runs": [
-         105.01,
-         106.15,
-         112.19
-        ],
-        "loom": 185.3,
-        "loom_runs": [
-         193.13,
-         186.62,
-         176.23
-        ]
-       },
-       "decode_32k": {
-        "acceptance": 0.413,
-        "baseline": 104.6,
-        "baseline_runs": [
-         110.99,
-         100.53,
-         102.26
-        ],
-        "loom": 138.8,
-        "loom_runs": [
-         139.59,
-         139.66,
-         137.04
-        ]
-       },
-       "prefill_16k": {
-        "baseline": 5432.0,
-        "baseline_runs": [
-         5423.4,
-         5440.5,
-         5432.0
-        ],
-        "loom": 7908.1,
-        "loom_runs": [
-         7927.8,
-         7900.8,
-         7895.6
-        ]
-       },
-       "prefill_1k": {
-        "baseline": 5068.1,
-        "baseline_runs": [
-         5116.7,
-         5058.3,
-         5029.4
-        ],
-        "loom": 7402.7,
-        "loom_runs": [
-         7428.0,
-         7406.4,
-         7373.6
-        ]
-       },
-       "prefill_2k": {
-        "baseline": 5501.5,
-        "baseline_runs": [
-         5514.7,
-         5487.6,
-         5502.3
-        ],
-        "loom": 8062.6,
-        "loom_runs": [
-         8078.7,
-         8059.9,
-         8049.3
-        ]
-       },
-       "prefill_32k": {
-        "baseline": 4836.0,
-        "baseline_runs": [
-         4843.6,
-         4835.9,
-         4828.4
-        ],
-        "loom": 6910.2,
-        "loom_runs": [
-         6923.4,
-         6907.4,
-         6899.8
-        ]
-       },
-       "prefill_8k": {
-        "baseline": 5746.2,
-        "baseline_runs": [
-         5765.6,
-         5724.6,
-         5748.5
-        ],
-        "loom": 8469.4,
-        "loom_runs": [
-         8483.5,
-         8455.9,
-         8468.8
-        ]
-       },
-       "streams4": {
-        "baseline": 331.1,
-        "baseline_runs": [
-         333.3,
-         330.6,
-         331.1
-        ],
-        "loom": 532.1,
-        "loom_runs": [
-         530.7,
-         532.3,
-         532.1
-        ]
-       }
-      },
-      "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-      "runs": {
-       "decode_prefill": 3,
-       "streams4": 3
-      },
-      "source": "devlab-43560709637-job132343556128"
-     },
-     {
-      "commands": [],
-      "date": "2026-11-14",
-      "metrics": {
-       "spec_acceptance": {
-        "loom": 0.53
-       }
-      },
-      "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-      "runs": {
-       "decode_prefill": null,
-       "streams4": null
-      },
-      "source": "devlab-43560709637-job132343556128"
-     },
-     {
       "aggregate": "median",
       "commands": [],
-      "date": "2026-11-14",
+      "date": "2026-11-17",
       "metrics": {
        "decode": {
         "acceptance": 0.336,
         "baseline": 94.0,
+        "baseline_from": {
+         "date": "2026-11-14",
+         "source": "devlab-43633451014-job132565026297"
+        },
         "baseline_runs": [
          94.36,
          94.03,
          93.71
         ],
-        "loom": 200.0,
+        "loom": 204.3,
         "loom_runs": [
-         200.64,
-         199.37,
-         199.97
+         204.3,
+         204.51,
+         201.87
         ]
        },
        "decode_2k": {
-        "acceptance": 0.446,
+        "acceptance": 0.432,
         "baseline": 109.9,
+        "baseline_from": {
+         "date": "2026-11-14",
+         "source": "devlab-43633451014-job132565026297"
+        },
         "baseline_runs": [
          108.98,
          109.86,
          117.79
         ],
-        "loom": 192.2,
+        "loom": 193.8,
         "loom_runs": [
-         194.92,
-         190.41,
-         192.2
+         179.86,
+         195.51,
+         193.78
         ]
        },
        "decode_32k": {
         "acceptance": 0.417,
         "baseline": 100.9,
+        "baseline_from": {
+         "date": "2026-11-14",
+         "source": "devlab-43633451014-job132565026297"
+        },
         "baseline_runs": [
          106.44,
          93.53,
          100.88
         ],
-        "loom": 141.1,
+        "loom": 145.7,
         "loom_runs": [
-         128.03,
-         141.1,
-         141.39
+         146.85,
+         143.71,
+         145.69
         ]
        },
        "prefill_16k": {
         "baseline": 5496.7,
+        "baseline_from": {
+         "date": "2026-11-14",
+         "source": "devlab-43633451014-job132565026297"
+        },
         "baseline_runs": [
          5496.7,
          5478.5,
          5501.4
         ],
-        "loom": 8039.4,
+        "loom": 8288.9,
         "loom_runs": [
-         8071.4,
-         8039.4,
-         8038.0
+         8315.3,
+         8288.9,
+         8272.3
         ]
        },
        "prefill_1k": {
         "baseline": 4985.2,
+        "baseline_from": {
+         "date": "2026-11-14",
+         "source": "devlab-43633451014-job132565026297"
+        },
         "baseline_runs": [
          4951.4,
          4985.2,
          5032.5
         ],
-        "loom": 7546.0,
+        "loom": 8337.0,
         "loom_runs": [
-         7558.2,
-         7546.0,
-         7482.2
+         8383.8,
+         8337.0,
+         8312.0
         ]
        },
        "prefill_2k": {
         "baseline": 5555.1,
+        "baseline_from": {
+         "date": "2026-11-14",
+         "source": "devlab-43633451014-job132565026297"
+        },
         "baseline_runs": [
          5532.8,
          5555.1,
          5561.2
         ],
-        "loom": 8184.2,
+        "loom": 8784.9,
         "loom_runs": [
-         8221.1,
-         8184.2,
-         8142.2
+         8842.5,
+         8784.9,
+         8764.7
         ]
        },
        "prefill_32k": {
         "baseline": 4896.7,
+        "baseline_from": {
+         "date": "2026-11-14",
+         "source": "devlab-43633451014-job132565026297"
+        },
         "baseline_runs": [
          4896.7,
          4890.2,
          4900.2
         ],
-        "loom": 7030.0,
+        "loom": 7208.4,
         "loom_runs": [
-         7045.0,
-         7030.0,
-         7020.1
+         7229.1,
+         7208.4,
+         7195.2
         ]
        },
        "prefill_8k": {
         "baseline": 5811.0,
+        "baseline_from": {
+         "date": "2026-11-14",
+         "source": "devlab-43633451014-job132565026297"
+        },
         "baseline_runs": [
          5841.8,
          5811.0,
          5806.4
         ],
-        "loom": 8600.9,
+        "loom": 8927.8,
         "loom_runs": [
-         8633.9,
-         8600.9,
-         8596.3
+         8958.6,
+         8927.8,
+         8924.9
         ]
        },
        "streams4": {
         "baseline": 332.4,
+        "baseline_from": {
+         "date": "2026-11-14",
+         "source": "devlab-43633451014-job132565026297"
+        },
         "baseline_runs": [
          332.2,
          332.4,
@@ -539,54 +1016,38 @@
         ],
         "loom": 535.5,
         "loom_runs": [
-         533.9,
-         532.4,
-         533.7,
-         537.0,
-         537.4,
-         537.4
+         536.4,
+         536.4,
+         537.7,
+         534.5,
+         534.0,
+         534.5
         ]
        }
       },
-      "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
+      "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
       "runs": {
        "decode_prefill": 3,
        "streams4": 6
       },
-      "source": "devlab-43633451014-job132565026297"
+      "source": "devlab-43993264125-job133738991621"
      },
      {
       "commands": [],
-      "date": "2026-11-15",
+      "date": "2026-11-17",
       "metrics": {
        "spec_acceptance": {
-        "loom": 0.53
+        "loom": 0.54
        }
       },
-      "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
+      "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
       "runs": {
        "decode_prefill": null,
        "streams4": null
       },
-      "source": "devlab-43644835047-job132600203122"
+      "source": "devlab-43993264125-job133738991621"
      }
     ]
-   },
-   "remeasure": {
-    "band": 0,
-    "carried_programs": [
-     "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce"
-    ],
-    "compared_programs": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-    "date": "2026-11-15",
-    "programs_sha256": "1b31c062dd79b879688ee43d5510d2d86a3af7c08e9cb260d22a3ec55c96d96b",
-    "proof": {
-     "summary": "fleet/stage_equiv.py at d2be0384d7 against the measured revision 1399b19128; storage, prepare and control differ only inside the logits blocks",
-     "tool": "fleet/stage_equiv.py",
-     "url": null
-    },
-    "result": "identical",
-    "source": "local-2"
    },
    "roofline": {
     "checkpoint": "Qwen3.5-4B-Q4_K_M.gguf",
@@ -596,10 +1057,10 @@
      "peak_flops": 214000000000000.0
     },
     "drafting": {
-     "acceptance": 0.53,
+     "acceptance": null,
      "depth": 3,
      "method": "dflash",
-     "tokens_per_pass": 2.59
+     "tokens_per_pass": null
     },
     "metrics": {
      "decode": {
@@ -611,12 +1072,12 @@
       "tokens_per_pass": 2.008
      },
      "decode_2k": {
-      "acceptance": 0.446,
+      "acceptance": 0.432,
       "acceptance_from": "session",
-      "ceiling": 512.7,
+      "ceiling": 503.5,
       "efficiency": 0.695,
       "single_pass": 219.3,
-      "tokens_per_pass": 2.338
+      "tokens_per_pass": 2.296
      },
      "decode_32k": {
       "acceptance": 0.417,
@@ -654,58 +1115,58 @@
     "tool": {
      "script": "skills/loom-roofline/roofline.py",
      "sha256": "f0bb822790da2e463618a92c3e9b367b2bdb7794c5bb5312827542a3ae14796c",
-     "skills_commit": "b06933664dd4f402ec0b686daf56f128d3f4f65a"
+     "skills_commit": "203cf3320bef981e9a3297b61399699ffc1a0e8a"
     }
    }
   },
   "strix-halo": {
    "gates": {
     "agent": {
-     "date": "2026-11-14",
+     "date": "2026-11-17",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203168",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-44088715568-job134058002131",
      "status": "pass"
     },
     "agent_think_off": {
-     "date": "2026-11-14",
+     "date": "2026-11-17",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203168",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-44088715568-job134058002131",
      "status": "pass"
     },
     "compare": {
-     "date": "2026-11-14",
+     "date": "2026-11-17",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203168",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-44088715568-job134058002131",
      "status": "pass"
     },
     "consistency": {
-     "date": "2026-11-14",
+     "date": "2026-11-17",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203168",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-44088715568-job134058002131",
      "status": "pass"
     },
     "golden": {
-     "date": "2026-11-14",
+     "date": "2026-11-17",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203168",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-44088715568-job134058002131",
      "status": "pass"
     },
     "kernel_tests": {
-     "date": "2026-11-14",
-     "detail": "72/72",
+     "date": "2026-11-17",
+     "detail": "73/73",
      "level": null,
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203168",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-44088715568-job134058002131",
      "status": "pass"
     },
     "logits": {
@@ -725,27 +1186,27 @@
      "status": "pass"
     },
     "sampling": {
-     "date": "2026-11-14",
+     "date": "2026-11-17",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203168",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-44088715568-job134058002131",
      "status": "pass"
     },
     "spec": {
-     "date": "2026-11-14",
+     "date": "2026-11-17",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203168",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-44088715568-job134058002131",
      "status": "pass"
     },
     "vision": {
-     "date": "2026-11-14",
+     "date": "2026-11-17",
      "detail": null,
      "level": "dev",
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "source": "devlab-43644835047-job132600203168",
+     "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
+     "source": "devlab-44088715568-job134058002131",
      "status": "pass"
     }
    },
@@ -856,700 +1317,91 @@
     },
     "sessions": [
      {
+      "aggregate": "median",
       "commands": [],
-      "date": "2026-11-08",
-      "metrics": {
-       "spec_acceptance": {
-        "loom": 0.63
-       }
-      },
-      "programs_sha256": "8dea1796fe7515f5ad2ba557df02f35d99a9126daeca6e7b48a7efb5196b4c72",
-      "runs": {
-       "decode_prefill": null,
-       "streams4": null
-      },
-      "source": "devlab-42504808783-job128805071571"
-     },
-     {
-      "commands": [
-       "devlab_perf.sh: perf.py URL card --model ID --no-campaign --thinking off [--long]  # 2 runs each",
-       "devlab_perf.sh: c4_steady.py URL 4 --model ID --thinking off  # 3 runs",
-       "serve.sh: --device=amdgpu://?completion_spin_ns=1000000000  # active wait"
-      ],
-      "date": "2026-11-11",
-      "metrics": {
-       "decode": {
-        "acceptance": 0.314,
-        "baseline": 56.2,
-        "baseline_runs": [
-         58.16,
-         54.24
-        ],
-        "loom": 85.1,
-        "loom_runs": [
-         85.55,
-         84.67
-        ]
-       },
-       "decode_2k": {
-        "acceptance": 0.432,
-        "baseline": 66.4,
-        "baseline_runs": [
-         65.43,
-         67.45
-        ],
-        "loom": 83.5,
-        "loom_runs": [
-         81.99,
-         84.97
-        ]
-       },
-       "decode_32k": {
-        "acceptance": 0.383,
-        "baseline": 46.8,
-        "baseline_runs": [
-         47.37,
-         46.32
-        ],
-        "loom": 54.9,
-        "loom_runs": [
-         52.44,
-         57.38
-        ]
-       },
-       "prefill_16k": {
-        "baseline": 1036.5,
-        "baseline_runs": [
-         1367.8,
-         705.2
-        ],
-        "loom": 2685.6,
-        "loom_runs": [
-         2709.9,
-         2661.3
-        ]
-       },
-       "prefill_1k": {
-        "baseline": 1559.4,
-        "baseline_runs": [
-         1579.2,
-         1539.6
-        ],
-        "loom": 2825.6,
-        "loom_runs": [
-         2803.2,
-         2847.9
-        ]
-       },
-       "prefill_2k": {
-        "baseline": 1572.8,
-        "baseline_runs": [
-         1579.4,
-         1566.3
-        ],
-        "loom": 2893.8,
-        "loom_runs": [
-         2897.3,
-         2890.3
-        ]
-       },
-       "prefill_32k": {
-        "baseline": 876.7,
-        "baseline_runs": [
-         936.0,
-         817.4
-        ],
-        "loom": 2344.1,
-        "loom_runs": [
-         2340.4,
-         2347.8
-        ]
-       },
-       "prefill_8k": {
-        "baseline": 1142.4,
-        "baseline_runs": [
-         1583.7,
-         701.1
-        ],
-        "loom": 2859.3,
-        "loom_runs": [
-         2908.2,
-         2810.5
-        ]
-       },
-       "streams4": {
-        "acceptance": 0.365,
-        "baseline": 129.3,
-        "baseline_runs": [
-         126.8,
-         131.9
-        ],
-        "loom": 217.8,
-        "loom_runs": [
-         219.1,
-         215.7,
-         217.8
-        ]
-       }
-      },
-      "programs_sha256": "8dea1796fe7515f5ad2ba557df02f35d99a9126daeca6e7b48a7efb5196b4c72",
-      "runs": {
-       "decode_prefill": 2,
-       "streams4": 3
-      },
-      "source": "devlab-43033815593"
-     },
-     {
-      "commands": [],
-      "date": "2026-11-12",
+      "date": "2026-11-17",
       "metrics": {
        "decode": {
         "acceptance": 0.327,
-        "baseline": 60.5,
+        "baseline": 55.9,
+        "baseline_from": {
+         "date": "2026-11-13",
+         "source": "devlab-43400168275-job131800803214"
+        },
         "baseline_runs": [
-         65.6,
-         55.39
+         55.95,
+         55.36,
+         56.37
         ],
-        "loom": 87.7,
+        "loom": 87.6,
         "loom_runs": [
-         87.58,
-         87.74
+         87.97,
+         87.6,
+         85.98
         ]
        },
        "decode_2k": {
-        "acceptance": 0.446,
-        "baseline": 67.5,
+        "acceptance": 0.436,
+        "baseline": 58.8,
+        "baseline_from": {
+         "date": "2026-11-13",
+         "source": "devlab-43400168275-job131800803214"
+        },
         "baseline_runs": [
-         65.99,
-         69.06
+         62.21,
+         57.13,
+         57.0
         ],
-        "loom": 86.1,
+        "loom": 84.2,
         "loom_runs": [
-         86.09,
-         86.01
+         85.66,
+         84.24,
+         81.87
         ]
        },
        "decode_32k": {
         "acceptance": 0.417,
-        "baseline": 50.3,
-        "baseline_runs": [
-         50.3
-        ],
-        "loom": 58.4,
-        "loom_runs": [
-         58.35
-        ]
-       },
-       "prefill_16k": {
-        "baseline": 1326.1,
-        "baseline_runs": [
-         1326.1
-        ],
-        "loom": 2684.6,
-        "loom_runs": [
-         2684.6
-        ]
-       },
-       "prefill_1k": {
-        "baseline": 1592.7,
-        "baseline_runs": [
-         1609.8,
-         1575.6
-        ],
-        "loom": 2830.0,
-        "loom_runs": [
-         2823.0,
-         2837.0
-        ]
-       },
-       "prefill_2k": {
-        "baseline": 1597.5,
-        "baseline_runs": [
-         1590.6,
-         1604.5
-        ],
-        "loom": 2896.5,
-        "loom_runs": [
-         2894.1,
-         2898.9
-        ]
-       },
-       "prefill_32k": {
-        "baseline": 1059.2,
-        "baseline_runs": [
-         1059.2
-        ],
-        "loom": 2304.0,
-        "loom_runs": [
-         2304.0
-        ]
-       },
-       "prefill_8k": {
-        "baseline": 1565.4,
-        "baseline_runs": [
-         1565.4
-        ],
-        "loom": 2901.1,
-        "loom_runs": [
-         2901.1
-        ]
-       },
-       "streams4": {
-        "baseline": 131.6,
-        "baseline_runs": [
-         131.6
-        ],
-        "loom": 227.0,
-        "loom_runs": [
-         227.0
-        ]
-       }
-      },
-      "programs_sha256": "2e5cafed8464b32c292f38fc80a107aab043181583fc35903f8c06142500f8e1",
-      "runs": {
-       "decode_prefill": 2,
-       "streams4": 1
-      },
-      "source": "devlab-43204770862"
-     },
-     {
-      "commands": [],
-      "date": "2026-11-12",
-      "metrics": {
-       "spec_acceptance": {
-        "loom": 0.58
-       }
-      },
-      "programs_sha256": "2e5cafed8464b32c292f38fc80a107aab043181583fc35903f8c06142500f8e1",
-      "runs": {
-       "decode_prefill": null,
-       "streams4": null
-      },
-      "source": "devlab-43204770862"
-     },
-     {
-      "commands": [],
-      "date": "2026-11-12",
-      "metrics": {
-       "spec_acceptance": {
-        "loom": 0.58
-       }
-      },
-      "programs_sha256": "a1becf843343ab3e7fbbfbc5e8734a33ec6041f9a680e326de186da9369d749d",
-      "runs": {
-       "decode_prefill": null,
-       "streams4": null
-      },
-      "source": "devlab-43325632377"
-     },
-     {
-      "commands": [],
-      "date": "2026-11-12",
-      "metrics": {
-       "spec_acceptance": {
-        "loom": 0.58
-       }
-      },
-      "programs_sha256": "a1becf843343ab3e7fbbfbc5e8734a33ec6041f9a680e326de186da9369d749d",
-      "runs": {
-       "decode_prefill": null,
-       "streams4": null
-      },
-      "source": "devlab-43325632377"
-     },
-     {
-      "commands": [],
-      "date": "2026-11-13",
-      "metrics": {
-       "decode": {
-        "acceptance": 0.327,
-        "baseline": 70.0,
-        "baseline_runs": [
-         72.33,
-         67.76
-        ],
-        "loom": 86.9,
-        "loom_runs": [
-         87.3,
-         86.58
-        ]
-       },
-       "decode_2k": {
-        "acceptance": 0.431,
-        "baseline": 72.7,
-        "baseline_runs": [
-         70.1,
-         75.34
-        ],
-        "loom": 82.9,
-        "loom_runs": [
-         84.63,
-         81.11
-        ]
-       },
-       "decode_32k": {
-        "acceptance": 0.389,
-        "baseline": 50.9,
-        "baseline_runs": [
-         51.81,
-         49.94
-        ],
-        "loom": 59.8,
-        "loom_runs": [
-         61.97,
-         57.62
-        ]
-       },
-       "prefill_16k": {
-        "baseline": 1025.7,
-        "baseline_runs": [
-         1351.7,
-         699.6
-        ],
-        "loom": 2612.8,
-        "loom_runs": [
-         2636.8,
-         2588.7
-        ]
-       },
-       "prefill_1k": {
-        "baseline": 1534.4,
-        "baseline_runs": [
-         1534.8,
-         1534.0
-        ],
-        "loom": 2772.1,
-        "loom_runs": [
-         2751.1,
-         2793.1
-        ]
-       },
-       "prefill_2k": {
-        "baseline": 1555.8,
-        "baseline_runs": [
-         1555.9,
-         1555.7
-        ],
-        "loom": 2838.2,
-        "loom_runs": [
-         2838.5,
-         2837.9
-        ]
-       },
-       "prefill_32k": {
-        "baseline": 865.5,
-        "baseline_runs": [
-         924.4,
-         806.6
-        ],
-        "loom": 2267.4,
-        "loom_runs": [
-         2264.7,
-         2270.2
-        ]
-       },
-       "prefill_8k": {
-        "baseline": 1132.2,
-        "baseline_runs": [
-         1570.5,
-         693.8
-        ],
-        "loom": 2791.5,
-        "loom_runs": [
-         2835.4,
-         2747.6
-        ]
-       },
-       "streams4": {
-        "acceptance": 0.0,
-        "baseline": 159.3,
-        "baseline_runs": [
-         157.0,
-         159.3,
-         162.2
-        ],
-        "loom": 223.9,
-        "loom_runs": [
-         223.9,
-         224.6,
-         223.6
-        ]
-       }
-      },
-      "programs_sha256": "a1becf843343ab3e7fbbfbc5e8734a33ec6041f9a680e326de186da9369d749d",
-      "runs": {
-       "decode_prefill": 2,
-       "streams4": 3
-      },
-      "source": "devlab-43345258011-job131623047189"
-     },
-     {
-      "commands": [],
-      "date": "2026-11-13",
-      "metrics": {
-       "decode": {
-        "acceptance": 0.327,
-        "baseline": null,
-        "loom": 86.6,
-        "loom_runs": [
-         87.07,
-         86.54,
-         86.07
-        ]
-       },
-       "decode_2k": {
-        "acceptance": 0.42,
-        "baseline": null,
-        "loom": 81.7,
-        "loom_runs": [
-         76.81,
-         84.59,
-         83.81
-        ]
-       },
-       "decode_32k": {
-        "acceptance": 0.413,
-        "baseline": null,
-        "loom": 62.4,
-        "loom_runs": [
-         61.64,
-         62.71,
-         62.77
-        ]
-       },
-       "prefill_16k": {
-        "baseline": null,
-        "loom": 2608.4,
-        "loom_runs": [
-         2637.4,
-         2594.0,
-         2593.9
-        ]
-       },
-       "prefill_1k": {
-        "baseline": null,
-        "loom": 2772.2,
-        "loom_runs": [
-         2747.1,
-         2784.5,
-         2785.0
-        ]
-       },
-       "prefill_2k": {
-        "baseline": null,
-        "loom": 2843.8,
-        "loom_runs": [
-         2846.3,
-         2841.2,
-         2843.9
-        ]
-       },
-       "prefill_32k": {
-        "baseline": null,
-        "loom": 2265.0,
-        "loom_runs": [
-         2260.9,
-         2269.4,
-         2264.7
-        ]
-       },
-       "prefill_8k": {
-        "baseline": null,
-        "loom": 2781.0,
-        "loom_runs": [
-         2840.8,
-         2751.5,
-         2750.7
-        ]
-       },
-       "streams4": {
-        "baseline": 164.5,
-        "baseline_runs": [
-         163.5,
-         164.5,
-         164.9
-        ],
-        "loom": 232.8,
-        "loom_runs": [
-         232.8,
-         232.6,
-         233.0
-        ]
-       }
-      },
-      "programs_sha256": "a1becf843343ab3e7fbbfbc5e8734a33ec6041f9a680e326de186da9369d749d",
-      "runs": {
-       "decode_prefill": 3,
-       "streams4": 3
-      },
-      "source": "devlab-43376548212-job131724300535"
-     },
-     {
-      "commands": [],
-      "date": "2026-11-13",
-      "metrics": {
-       "decode": {
-        "acceptance": 0.327,
-        "baseline": null,
-        "loom": 86.6,
-        "loom_runs": [
-         87.07,
-         86.54,
-         86.07
-        ]
-       },
-       "decode_2k": {
-        "acceptance": 0.42,
-        "baseline": null,
-        "loom": 81.7,
-        "loom_runs": [
-         76.81,
-         84.59,
-         83.81
-        ]
-       },
-       "decode_32k": {
-        "acceptance": 0.413,
-        "baseline": null,
-        "loom": 62.4,
-        "loom_runs": [
-         61.64,
-         62.71,
-         62.77
-        ]
-       },
-       "prefill_16k": {
-        "baseline": null,
-        "loom": 2608.4,
-        "loom_runs": [
-         2637.4,
-         2594.0,
-         2593.9
-        ]
-       },
-       "prefill_1k": {
-        "baseline": null,
-        "loom": 2772.2,
-        "loom_runs": [
-         2747.1,
-         2784.5,
-         2785.0
-        ]
-       },
-       "prefill_2k": {
-        "baseline": null,
-        "loom": 2843.8,
-        "loom_runs": [
-         2846.3,
-         2841.2,
-         2843.9
-        ]
-       },
-       "prefill_32k": {
-        "baseline": null,
-        "loom": 2265.0,
-        "loom_runs": [
-         2260.9,
-         2269.4,
-         2264.7
-        ]
-       },
-       "prefill_8k": {
-        "baseline": null,
-        "loom": 2781.0,
-        "loom_runs": [
-         2840.8,
-         2751.5,
-         2750.7
-        ]
-       },
-       "streams4": {
-        "baseline": 164.5,
-        "baseline_runs": [
-         163.5,
-         164.5,
-         164.9
-        ],
-        "loom": 232.8,
-        "loom_runs": [
-         232.8,
-         232.6,
-         233.0
-        ]
-       }
-      },
-      "programs_sha256": "a1becf843343ab3e7fbbfbc5e8734a33ec6041f9a680e326de186da9369d749d",
-      "runs": {
-       "decode_prefill": 3,
-       "streams4": 3
-      },
-      "source": "devlab-43376548212-job131724300535"
-     },
-     {
-      "commands": [],
-      "date": "2026-11-13",
-      "metrics": {
-       "decode": {
-        "acceptance": 0.327,
-        "baseline": 55.9,
-        "baseline_runs": [
-         55.95,
-         55.36,
-         56.37
-        ],
-        "loom": 87.4,
-        "loom_runs": [
-         87.94,
-         87.16,
-         87.05
-        ]
-       },
-       "decode_2k": {
-        "acceptance": 0.437,
-        "baseline": 58.8,
-        "baseline_runs": [
-         62.21,
-         57.13,
-         57.0
-        ],
-        "loom": 84.1,
-        "loom_runs": [
-         87.4,
-         81.76,
-         83.19
-        ]
-       },
-       "decode_32k": {
-        "acceptance": 0.393,
         "baseline": 49.0,
+        "baseline_from": {
+         "date": "2026-11-13",
+         "source": "devlab-43400168275-job131800803214"
+        },
         "baseline_runs": [
          46.01,
          50.48,
          50.47
         ],
-        "loom": 60.9,
+        "loom": 64.2,
         "loom_runs": [
-         61.82,
-         59.16,
-         61.69
+         64.21,
+         64.15,
+         57.81
         ]
        },
        "prefill_16k": {
         "baseline": 1614.1,
+        "baseline_from": {
+         "date": "2026-11-13",
+         "source": "devlab-43400168275-job131800803214"
+        },
         "baseline_runs": [
          1615.6,
          1613.2,
          1613.6
         ],
-        "loom": 2649.1,
+        "loom": 2668.5,
         "loom_runs": [
-         2683.1,
-         2634.7,
-         2629.5
+         2681.8,
+         2668.5,
+         2639.1
         ]
        },
        "prefill_1k": {
         "baseline": 1681.3,
+        "baseline_from": {
+         "date": "2026-11-13",
+         "source": "devlab-43400168275-job131800803214"
+        },
         "baseline_runs": [
          1680.2,
          1694.6,
@@ -1557,280 +1409,110 @@
         ],
         "loom": 2839.5,
         "loom_runs": [
-         2826.7,
-         2836.3,
-         2855.5
+         2854.3,
+         2839.5,
+         2816.7
         ]
        },
        "prefill_2k": {
         "baseline": 1776.6,
+        "baseline_from": {
+         "date": "2026-11-13",
+         "source": "devlab-43400168275-job131800803214"
+        },
         "baseline_runs": [
          1777.3,
          1782.9,
          1769.6
         ],
-        "loom": 2905.6,
+        "loom": 2888.9,
         "loom_runs": [
-         2911.2,
-         2905.9,
-         2899.7
+         2895.7,
+         2888.9,
+         2872.2
         ]
        },
        "prefill_32k": {
         "baseline": 1352.6,
+        "baseline_from": {
+         "date": "2026-11-13",
+         "source": "devlab-43400168275-job131800803214"
+        },
         "baseline_runs": [
          1353.9,
          1352.8,
          1351.0
         ],
-        "loom": 2305.7,
+        "loom": 2322.1,
         "loom_runs": [
-         2303.9,
-         2307.8,
-         2305.3
+         2328.5,
+         2322.1,
+         2314.9
         ]
        },
        "prefill_8k": {
         "baseline": 1761.1,
+        "baseline_from": {
+         "date": "2026-11-13",
+         "source": "devlab-43400168275-job131800803214"
+        },
         "baseline_runs": [
          1760.7,
          1762.0,
          1760.7
         ],
-        "loom": 2827.2,
+        "loom": 2889.1,
         "loom_runs": [
-         2888.4,
-         2799.1,
-         2794.1
+         2898.0,
+         2888.3,
+         2889.1
         ]
        },
        "streams4": {
         "baseline": 166.0,
+        "baseline_from": {
+         "date": "2026-11-13",
+         "source": "devlab-43400168275-job131800803214"
+        },
         "baseline_runs": [
          164.7,
          166.3,
          166.0
         ],
-        "loom": 223.4,
+        "loom": 228.2,
         "loom_runs": [
-         223.1,
-         223.6,
-         223.4
+         225.3,
+         222.8,
+         224.3,
+         232.1,
+         232.2,
+         231.9
         ]
        }
       },
-      "programs_sha256": "a1becf843343ab3e7fbbfbc5e8734a33ec6041f9a680e326de186da9369d749d",
+      "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
       "runs": {
        "decode_prefill": 3,
-       "streams4": 3
+       "streams4": 6
       },
-      "source": "devlab-43400168275-job131800803214"
+      "source": "devlab-44088715568-job134058002131"
      },
      {
       "commands": [],
-      "date": "2026-11-13",
+      "date": "2026-11-17",
       "metrics": {
-       "decode": {
-        "acceptance": 0.327,
-        "baseline": 55.9,
-        "baseline_runs": [
-         55.95,
-         55.36,
-         56.37
-        ],
-        "loom": 87.4,
-        "loom_runs": [
-         87.94,
-         87.16,
-         87.05
-        ]
-       },
-       "decode_2k": {
-        "acceptance": 0.437,
-        "baseline": 58.8,
-        "baseline_runs": [
-         62.21,
-         57.13,
-         57.0
-        ],
-        "loom": 84.1,
-        "loom_runs": [
-         87.4,
-         81.76,
-         83.19
-        ]
-       },
-       "decode_32k": {
-        "acceptance": 0.393,
-        "baseline": 49.0,
-        "baseline_runs": [
-         46.01,
-         50.48,
-         50.47
-        ],
-        "loom": 60.9,
-        "loom_runs": [
-         61.82,
-         59.16,
-         61.69
-        ]
-       },
-       "prefill_16k": {
-        "baseline": 1614.1,
-        "baseline_runs": [
-         1615.6,
-         1613.2,
-         1613.6
-        ],
-        "loom": 2649.1,
-        "loom_runs": [
-         2683.1,
-         2634.7,
-         2629.5
-        ]
-       },
-       "prefill_1k": {
-        "baseline": 1681.3,
-        "baseline_runs": [
-         1680.2,
-         1694.6,
-         1669.0
-        ],
-        "loom": 2839.5,
-        "loom_runs": [
-         2826.7,
-         2836.3,
-         2855.5
-        ]
-       },
-       "prefill_2k": {
-        "baseline": 1776.6,
-        "baseline_runs": [
-         1777.3,
-         1782.9,
-         1769.6
-        ],
-        "loom": 2905.6,
-        "loom_runs": [
-         2911.2,
-         2905.9,
-         2899.7
-        ]
-       },
-       "prefill_32k": {
-        "baseline": 1352.6,
-        "baseline_runs": [
-         1353.9,
-         1352.8,
-         1351.0
-        ],
-        "loom": 2368.5,
-        "loom_runs": [
-         2364.2,
-         2372.8
-        ]
-       },
-       "prefill_8k": {
-        "baseline": 1761.1,
-        "baseline_runs": [
-         1760.7,
-         1762.0,
-         1760.7
-        ],
-        "loom": 2827.2,
-        "loom_runs": [
-         2888.4,
-         2799.1,
-         2794.1
-        ]
-       },
-       "streams4": {
-        "baseline": 166.0,
-        "baseline_runs": [
-         164.7,
-         166.3,
-         166.0
-        ],
-        "loom": 223.4,
-        "loom_runs": [
-         223.1,
-         223.6,
-         223.4
-        ]
+       "spec_acceptance": {
+        "loom": 0.53
        }
       },
-      "programs_sha256": "a1becf843343ab3e7fbbfbc5e8734a33ec6041f9a680e326de186da9369d749d",
+      "programs_sha256": "6a47f53f1466bb7cad142b6b2874ccf9c5ee8b96aa77490155252e5d8d7c8f62",
       "runs": {
-       "decode_prefill": 3,
-       "streams4": 3
+       "decode_prefill": null,
+       "streams4": null
       },
-      "source": "devlab-43400168275-job131800803214"
+      "source": "devlab-44088715568-job134058002131"
      }
     ]
-   },
-   "remeasure": {
-    "band": 0,
-    "carried_programs": [
-     "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "a1becf843343ab3e7fbbfbc5e8734a33ec6041f9a680e326de186da9369d749d"
-    ],
-    "compared_programs": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-    "date": "2026-11-15",
-    "previous": {
-     "band": 0.04,
-     "bands": {
-      "decode": 0.035,
-      "decode_2k": 0.04,
-      "decode_32k": 0.03,
-      "prefill_16k": 0.02,
-      "prefill_1k": 0.03,
-      "prefill_2k": 0.03,
-      "prefill_32k": 0.02,
-      "prefill_8k": 0.02,
-      "spec_acceptance": 0.03,
-      "streams4": 0.04
-     },
-     "compared_programs": "a1becf843343ab3e7fbbfbc5e8734a33ec6041f9a680e326de186da9369d749d",
-     "date": "2026-11-14",
-     "exceptions": {
-      "prefill_8k": 1.0242
-     },
-     "first_source": "devlab-43633451014-job132565026308",
-     "improved": {
-      "prefill_32k": {
-       "loom": 2368.5,
-       "published": 2305.7,
-       "runs": [
-        2364.2,
-        2372.8
-       ]
-      }
-     },
-     "programs_sha256": "6648e8b0480389633628a5a85bc4d8ebbbb5f1edc989a3ff4359fbcbb64dd2ce",
-     "ratios": {
-      "decode": 1.0069,
-      "decode_2k": 0.9977,
-      "decode_32k": 1.0047,
-      "prefill_16k": 1.0119,
-      "prefill_1k": 1.0023,
-      "prefill_2k": 1.0013,
-      "prefill_32k": 1.023,
-      "prefill_8k": 1.0242,
-      "streams4": 0.9914
-     },
-     "result": "improved",
-     "source": "devlab-43644948726-job132600553571",
-     "worst_metric": "prefill_8k",
-     "worst_ratio": 1.0242
-    },
-    "programs_sha256": "1b31c062dd79b879688ee43d5510d2d86a3af7c08e9cb260d22a3ec55c96d96b",
-    "proof": {
-     "summary": "fleet/stage_equiv.py at d2be0384d7 against the measured revision 1399b19128; storage, prepare and control differ only inside the logits blocks",
-     "tool": "fleet/stage_equiv.py",
-     "url": null
-    },
-    "result": "identical",
-    "source": "local-2"
    },
    "roofline": {
     "checkpoint": "Qwen3.5-4B-Q4_K_M.gguf",
@@ -1840,10 +1522,10 @@
      "peak_flops": 59000000000000.0
     },
     "drafting": {
-     "acceptance": 0.58,
+     "acceptance": 0.53,
      "depth": 3,
      "method": "dflash",
-     "tokens_per_pass": 2.74
+     "tokens_per_pass": 2.59
     },
     "metrics": {
      "decode": {
@@ -1855,20 +1537,20 @@
       "tokens_per_pass": 1.981
      },
      "decode_2k": {
-      "acceptance": 0.437,
+      "acceptance": 0.436,
       "acceptance_from": "session",
-      "ceiling": 178.6,
+      "ceiling": 178.3,
       "efficiency": 0.695,
       "single_pass": 77.3,
-      "tokens_per_pass": 2.311
+      "tokens_per_pass": 2.308
      },
      "decode_32k": {
-      "acceptance": 0.393,
+      "acceptance": 0.417,
       "acceptance_from": "session",
-      "ceiling": 124.6,
+      "ceiling": 128.7,
       "efficiency": 0.75,
       "single_pass": 57.2,
-      "tokens_per_pass": 2.179
+      "tokens_per_pass": 2.251
      },
      "prefill_16k": {
       "ceiling": 7205.4,
@@ -1897,8 +1579,8 @@
     },
     "tool": {
      "script": "skills/loom-roofline/roofline.py",
-     "sha256": "a55f45c97b897f2bc1f2fae70fb0b45d38294c854a01b8c596baae1f3c30c2d7",
-     "skills_commit": "acd9ac7988e701bdadbeb3f4680aa76b98b489e2"
+     "sha256": "f0bb822790da2e463618a92c3e9b367b2bdb7794c5bb5312827542a3ae14796c",
+     "skills_commit": "8fef91d9151dd62f6d0135d85818ec3d5bdb5f58"
     }
    }
   }
@@ -1907,117 +1589,6 @@
  "report": "generated",
  "schema": "loom-card/3",
  "sources": {
-  "devlab-42504808783-job128805071571": {
-   "device": {
-    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
-    "gpu": "AMD Radeon 8060S Graphics",
-    "os": "Ubuntu 24.04"
-   },
-   "hrx_loom": {
-    "artifact_id": null,
-    "branch": "v0.1.0",
-    "hrx_loom": "0.1.0",
-    "hrx_system_sha": "d01d1c18b154189fd073777329052d23f6071f14",
-    "source": "pypi",
-    "wheel_sha256": "4d3897b83cc0857723593487a4372a31d203944a1637e5e3143cad1d0583b98b"
-   },
-   "kind": "devlab",
-   "run": "42504808783",
-   "url": "https://github.com/loom-fun/loom-skills/actions/runs/42504808783/job/128805071571"
-  },
-  "devlab-43033815593": {
-   "device": {
-    "cpu": "AMD Strix Halo (DevLab Dispatch runner X2-LA03-S04-D02)",
-    "os": "Linux"
-   },
-   "hrx_loom": {
-    "artifact_id": null,
-    "basis": "install.log of the run",
-    "branch": null,
-    "hrx_loom": "0.1.0",
-    "hrx_system_sha": "d01d1c18b154",
-    "recovered": true,
-    "source": "pypi",
-    "wheel_sha256": null
-   },
-   "kind": "devlab",
-   "run": "43033815593",
-   "url": "https://github.com/loom-fun/loom-skills/actions/runs/43033815593"
-  },
-  "devlab-43204770862": {
-   "device": {
-    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
-    "gpu": "AMD Radeon 8060S Graphics",
-    "os": "Ubuntu 24.04"
-   },
-   "hrx_loom": {
-    "artifact_id": null,
-    "branch": "v0.1.0",
-    "hrx_loom": "0.1.0",
-    "hrx_system_sha": "d01d1c18b154189fd073777329052d23f6071f14",
-    "source": "pypi",
-    "wheel_sha256": "4d3897b83cc0857723593487a4372a31d203944a1637e5e3143cad1d0583b98b"
-   },
-   "kind": "devlab",
-   "run": "43204770862",
-   "url": "https://github.com/loom-fun/loom-skills/actions/runs/43204770862"
-  },
-  "devlab-43325632377": {
-   "device": {
-    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
-    "gpu": "AMD Radeon 8060S Graphics",
-    "os": "Ubuntu 24.04"
-   },
-   "hrx_loom": {
-    "artifact_id": null,
-    "branch": "v0.1.0",
-    "hrx_loom": "0.1.0",
-    "hrx_system_sha": "d01d1c18b154189fd073777329052d23f6071f14",
-    "source": "pypi",
-    "wheel_sha256": "4d3897b83cc0857723593487a4372a31d203944a1637e5e3143cad1d0583b98b"
-   },
-   "kind": "devlab",
-   "run": "43325632377",
-   "url": "https://github.com/loom-fun/loom-skills/actions/runs/43325632377"
-  },
-  "devlab-43345258011-job131623047189": {
-   "device": {
-    "cpu": "AMD Strix Halo (DevLab Dispatch runner X2-LA03-S01-D04)",
-    "os": "Linux"
-   },
-   "hrx_loom": {
-    "artifact_id": null,
-    "basis": "install.log of the run",
-    "branch": null,
-    "hrx_loom": "0.1.0",
-    "hrx_system_sha": "d01d1c18b154",
-    "recovered": true,
-    "source": "pypi",
-    "wheel_sha256": null
-   },
-   "kind": "devlab",
-   "run": "43345258011",
-   "url": "https://github.com/loom-fun/loom-skills/actions/runs/43345258011/job/131623047189"
-  },
-  "devlab-43376548212-job131724300535": {
-   "device": {
-    "cpu": "AMD Strix Halo (DevLab Dispatch runner X2-LA03-S03-D02)",
-    "os": "Linux"
-   },
-   "hrx_loom": {
-    "artifact_id": null,
-    "basis": "install.log of the run",
-    "branch": null,
-    "hrx_loom": "0.1.0",
-    "hrx_system_sha": "d01d1c18b154",
-    "recovered": true,
-    "source": "pypi",
-    "wheel_sha256": null
-   },
-   "kind": "devlab",
-   "run": "43376548212",
-   "url": "https://github.com/loom-fun/loom-skills/actions/runs/43376548212/job/131724300535"
-  },
   "devlab-43400168275-job131800803214": {
    "device": {
     "cpu": "AMD Strix Halo (DevLab Dispatch runner X2-LA03-S01-D08)",
@@ -2043,26 +1614,6 @@
    "kind": "devlab",
    "run": "43400168275",
    "url": "https://github.com/loom-fun/loom-skills/actions/runs/43400168275/job/131800803214"
-  },
-  "devlab-43560709637-job132343556128": {
-   "device": {
-    "cpu": "DevLab Dispatch runner ephemeral-devlab-sm-01-02-r9700s-4-132343556116",
-    "gpu": "AMD Radeon AI PRO R9700S (gfx1201)",
-    "os": "Linux"
-   },
-   "hrx_loom": {
-    "artifact_id": null,
-    "basis": "install.log of the run",
-    "branch": null,
-    "hrx_loom": "0.1.0",
-    "hrx_system_sha": null,
-    "recovered": true,
-    "source": "pypi",
-    "wheel_sha256": null
-   },
-   "kind": "devlab",
-   "run": "43560709637",
-   "url": "https://github.com/loom-fun/loom-skills/actions/runs/43560709637/job/132343556128"
   },
   "devlab-43633451014-job132565026297": {
    "device": {
@@ -2090,83 +1641,6 @@
    "kind": "devlab",
    "run": "43633451014",
    "url": "https://github.com/loom-fun/loom-skills/actions/runs/43633451014/job/132565026297"
-  },
-  "devlab-43633451014-job132565026308": {
-   "device": {
-    "cpu": "AMD Strix Halo (DevLab Dispatch runner X2-LA03-S03-D03)",
-    "os": "Linux"
-   },
-   "hrx_loom": {
-    "artifact_id": null,
-    "basis": "install.log of the run",
-    "branch": null,
-    "hrx_loom": "0.1.0",
-    "hrx_system_sha": "d01d1c18b154",
-    "recovered": true,
-    "source": "pypi",
-    "wheel_sha256": null
-   },
-   "kind": "devlab",
-   "run": "43633451014",
-   "url": "https://github.com/loom-fun/loom-skills/actions/runs/43633451014/job/132565026308"
-  },
-  "devlab-43644835047-job132600203122": {
-   "device": {
-    "cpu": "DevLab Dispatch runner ephemeral-devlab-sm-01-02-r9700s-1-132600067371",
-    "gpu": "AMD Radeon AI PRO R9700S (gfx1201)",
-    "os": "Linux"
-   },
-   "hrx_loom": {
-    "artifact_id": null,
-    "basis": "install.log of the run",
-    "branch": null,
-    "hrx_loom": "0.1.0",
-    "hrx_system_sha": null,
-    "recovered": true,
-    "source": "pypi",
-    "wheel_sha256": null
-   },
-   "kind": "devlab",
-   "run": "43644835047",
-   "url": "https://github.com/loom-fun/loom-skills/actions/runs/43644835047/job/132600203122"
-  },
-  "devlab-43644835047-job132600203168": {
-   "device": {
-    "cpu": "AMD Strix Halo (DevLab Dispatch runner X2-LA03-S03-D03)",
-    "os": "Linux"
-   },
-   "hrx_loom": {
-    "artifact_id": null,
-    "basis": "install.log of the run",
-    "branch": null,
-    "hrx_loom": "0.1.0",
-    "hrx_system_sha": "d01d1c18b154",
-    "recovered": true,
-    "source": "pypi",
-    "wheel_sha256": null
-   },
-   "kind": "devlab",
-   "run": "43644835047",
-   "url": "https://github.com/loom-fun/loom-skills/actions/runs/43644835047/job/132600203168"
-  },
-  "devlab-43644948726-job132600553571": {
-   "device": {
-    "cpu": "AMD Strix Halo (DevLab Dispatch runner X2-LA03-S03-D03)",
-    "os": "Linux"
-   },
-   "hrx_loom": {
-    "artifact_id": null,
-    "basis": "install.log of the run",
-    "branch": null,
-    "hrx_loom": "0.1.0",
-    "hrx_system_sha": "d01d1c18b154",
-    "recovered": true,
-    "source": "pypi",
-    "wheel_sha256": null
-   },
-   "kind": "devlab",
-   "run": "43644948726",
-   "url": "https://github.com/loom-fun/loom-skills/actions/runs/43644948726/job/132600553571"
   },
   "devlab-43721362070-job132837019559": {
    "device": {
@@ -2207,6 +1681,45 @@
    "run": "43721368522",
    "url": "https://github.com/loom-fun/loom-skills/actions/runs/43721368522/job/132835931159"
   },
+  "devlab-43993264125-job133738991621": {
+   "device": {
+    "cpu": "DevLab Dispatch runner ephemeral-devlab-sm-01-02-r9700s-7-133738799762",
+    "gpu": "AMD Radeon AI PRO R9700S (gfx1201)",
+    "os": "Linux"
+   },
+   "hrx_loom": {
+    "artifact_id": null,
+    "basis": "install.log of the run",
+    "branch": null,
+    "hrx_loom": "0.2.0",
+    "hrx_system_sha": null,
+    "recovered": true,
+    "source": "pypi",
+    "wheel_sha256": null
+   },
+   "kind": "devlab",
+   "run": "43993264125",
+   "url": "https://github.com/loom-fun/loom-skills/actions/runs/43993264125/job/133738991621"
+  },
+  "devlab-44088715568-job134058002131": {
+   "device": {
+    "cpu": "AMD Strix Halo (DevLab Dispatch runner X2-LA03-S01-D07)",
+    "os": "Linux"
+   },
+   "hrx_loom": {
+    "artifact_id": null,
+    "basis": "install.log of the run",
+    "branch": null,
+    "hrx_loom": "0.2.0",
+    "hrx_system_sha": "0cd370f2baaa",
+    "recovered": true,
+    "source": "pypi",
+    "wheel_sha256": null
+   },
+   "kind": "devlab",
+   "run": "44088715568",
+   "url": "https://github.com/loom-fun/loom-skills/actions/runs/44088715568/job/134058002131"
+  },
   "local": {
    "device": {
     "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
@@ -2225,15 +1738,51 @@
    "run": null,
    "url": null
   },
-  "local-2": {
+  "machine": {
+   "device": {
+    "cpu": "AMD Ryzen AI 9 HX 375 w/ Radeon 890M (HP OmniBook Ultra 14, 32 GB LPDDR5X-7500; local machine hp-omni-1, not a DevLab runner)",
+    "gpu": "AMD Radeon 890M Graphics (gfx1150)",
+    "os": "Ubuntu 26.04, Linux 7.0.0-43-generic"
+   },
+   "hrx_loom": {
+    "artifact_id": null,
+    "branch": "v0.2.0",
+    "hrx_loom": "0.2.0",
+    "hrx_system_sha": "0cd370f2baaa0cfef47cc23007f1a109906f8a52",
+    "source": "pypi",
+    "wheel_sha256": "5148f9e3a264af400ec4bae38bd7b06bf551d28cc33b7a61d67f7bcefa590438"
+   },
+   "kind": "machine",
+   "run": null,
+   "url": null
+  },
+  "machine-2": {
    "device": null,
    "hrx_loom": null,
-   "kind": "local",
+   "kind": "machine",
+   "run": null,
+   "url": null
+  },
+  "machine-3": {
+   "device": {
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "gpu": "AMD Radeon RX 9070 XT",
+    "os": "Ubuntu 26.04"
+   },
+   "hrx_loom": {
+    "artifact_id": null,
+    "branch": "v0.2.0",
+    "hrx_loom": "0.2.0",
+    "hrx_system_sha": "0cd370f2baaa0cfef47cc23007f1a109906f8a52",
+    "source": "pypi",
+    "wheel_sha256": "5148f9e3a264af400ec4bae38bd7b06bf551d28cc33b7a61d67f7bcefa590438"
+   },
+   "kind": "machine",
    "run": null,
    "url": null
   }
  },
  "versions": {
-  "card_generator": "d2be0384d7ee4ffe37581b6ce72a70b38f1a9298"
+  "card_generator": "926f475af87c34568eae50a40a442f2b29d56d98"
  }
 }
