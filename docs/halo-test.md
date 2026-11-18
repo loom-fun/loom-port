@@ -4,17 +4,17 @@
 None was silently wrong.**
 
 None of these 10 models is published on [loom-fun](https://huggingface.co/loom-fun). Each package came straight from
-`python loom_next.py port <repo> --quant Q4_K_M`, with no changes to loom-next and no LLM.
+`python -m loom_next port <repo> --quant Q4_K_M`, with no changes to loom-next and no LLM.
 
 ## Setup
 
-* **Port:** run on a Windows desktop with the kit at `loom-skills` tag `sdk0.2.0-u5` (commit `33c407da`).
+* **Port:** run on a Windows desktop with the generator copied from `loom-skills` tag `sdk0.2.0-u5` (commit `33c407da`).
 * **Run:** on a Linux Strix Halo (gfx1151, 64 GB GPU memory) with `hrx-loom` 0.2.0 from PyPI and `loom-serve`, using
   the Strix Halo flags of the loom-fun cards (`--pool_backing=fixed --parameter_mode=preload`).
 * **End-to-end check:** each built package was run like this:
   1. Download the real Q4_K_M weights and serve the package.
   2. Ask three smoke questions: the capital of France, counting to 10, and writing `is_prime`.
-  3. Run the loom-skills correctness gates (`gates.sh`, `LEVEL=dev`) against llama.cpp ROCm b1378 on the same GGUF.
+  3. Run the loom-skills correctness gates (`loom-benchmark/scripts/gates.sh`, `LEVEL=dev`) against llama.cpp ROCm b1378 on the same GGUF.
 
 The dev gates check five things:
 
@@ -42,7 +42,7 @@ preloaded), and answered the smoke questions correctly. Most kernels were alread
 their base model's architecture. QwQ-32B had 7 kernels and Qwen2.5-3B had 50 that no published package contained, and
 both passed anyway.
 
-The same 10 models were first tested with the 0.1.0 kit (`8467b588`) on `hrx-loom` 0.1.0. Every verdict was the same:
+The same 10 models were first tested with the 0.1.0 generator (`8467b588`) on `hrx-loom` 0.1.0. Every verdict was the same:
 the same 5 built and passed all gates with the same number of replies identical to llama.cpp, and the same 5 stopped
 for the same reasons.
 
@@ -54,18 +54,18 @@ reasoning into the reply and never called a tool in the agent loop. Qwen3.5-27B 
 
 | model | type | why loom-next stopped |
 |---|---|---|
-| gemma-3-4b-it | new size | linear ×8 RoPE scaling, which the kit doesn't implement (the only published Gemma 3 is the 1B) |
+| gemma-3-4b-it | new size | linear ×8 RoPE scaling, which the generator doesn't implement (the only published Gemma 3 is the 1B) |
 | gemma-3-12b-it | new size | the same RoPE scaling |
-| Qwen3-VL-2B-Instruct | new size | the kit only guesses the RoPE type for the `qwen3vl` architecture |
+| Qwen3-VL-2B-Instruct | new size | the generator only guesses the RoPE type for the `qwen3vl` architecture |
 | openai gpt-oss-safeguard-20b | fine-tune of gpt-oss-20b | its chat template formats tools and reasoning history differently from gpt-oss-20b's |
-| Huihui-Qwen3-8B-abliterated-v2 | fine-tune of Qwen3-8B | its GGUF has no chat template, so the kit couldn't derive a chat block |
+| Huihui-Qwen3-8B-abliterated-v2 | fine-tune of Qwen3-8B | its GGUF has no chat template, so the generator couldn't derive a chat block |
 
 The `huihui-ai` repo has no GGUF, so `mradermacher/Huihui-Qwen3-8B-abliterated-v2-GGUF` was used.
 
 ## Takeaways
 
 * **Fine-tunes:** fine-tunes that keep the base model's chat format port with no LLM. Fine-tunes that change the
-  template, or ship without one, are caught by the kit's chat probes. gpt-oss-safeguard, for example, ships OpenAI's
+  template, or ship without one, are caught by the generator's chat probes. gpt-oss-safeguard, for example, ships OpenAI's
   original gpt-oss template rather than the Unsloth-fixed one the published gpt-oss-20b uses.
 * **New sizes:** a new size of a published family works when it uses the same features, as with Qwen2.5 and Qwen3.5.
   Gemma 3 above 1B adds RoPE scaling, so it's flagged.
@@ -76,11 +76,11 @@ The `huihui-ai` repo has no GGUF, so `mradermacher/Huihui-Qwen3-8B-abliterated-v
 ## Next steps
 
 Kernels were never the problem: even the 5 stopped models had 93–100% of their kernels published. Every stop came
-from a missing kit feature or from config and chat-template metadata, which points to these fixes:
+from a missing generator feature or from config and chat-template metadata, which points to these fixes:
 
-1. **Learn which kit warnings past reviewers accepted.** Fixes Qwen3-VL-2B.
+1. **Learn which generator warnings past reviewers accepted.** Fixes Qwen3-VL-2B.
    * Both published Qwen3-VL packages (4B and 8B) trip the same `rope_type 'neox' is a guess` warning, and their
-     reviewers kept the kit's value.
+     reviewers kept the generator's value.
    * The other setting the 2B needed, `mrope`, is already learned.
    * Treating these warnings as resolved would also remove 10 of the 15 unnecessary stops in the
      [52-model evaluation](evaluation.md).
@@ -90,8 +90,8 @@ from a missing kit feature or from config and chat-template metadata, which poin
    * gpt-oss-safeguard's template differs from the published gpt-oss-20b's only by Unsloth's known fixes (tool-call
      arguments, `developer_instructions`, thinking in history).
    * In both cases, reusing the base model's reviewed chat block should work. The GPU agent gate has to confirm it.
-3. **Add linear RoPE scaling to the loom-skills porting kit (`loom-port-llm`).** This unlocks Gemma 3 4B, 12B and 27B.
-   The 27B also needs its query scale. loom-next can't fix this on its own.
+3. **Add linear RoPE scaling to the generator (`loom_next/generator/`).** This unlocks Gemma 3 4B, 12B and 27B.
+   The 27B also needs its query scale. The generator lives in loom-next, so this fix is made here.
 
 These three steps should take this set from 5 working models to all 10. That's a projection until each model passes
 the gates.

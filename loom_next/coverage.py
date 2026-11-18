@@ -13,11 +13,10 @@ Each unit is scored against the units of every published model:
 """
 import base64
 import collections
-import os
 import re
 import struct
 
-from kit import FLEET, gguf_stub, published
+from . import corpus
 
 GGML = {0: "f32", 1: "f16", 2: "q4_0", 3: "q4_1", 6: "q5_0", 7: "q5_1", 8: "q8_0", 9: "q8_1", 10: "q2_k", 11: "q3_k",
         12: "q4_k", 13: "q5_k", 14: "q6_k", 15: "q8_k", 16: "iq2_xxs", 17: "iq2_xs", 18: "iq3_xxs", 19: "iq1_s",
@@ -114,12 +113,10 @@ def score(U, corpus):
     return {"have": len(have) / t, "regen": len(regen) / t, "new": len(new) / t, "new_units": new, "regen_units": regen}
 
 
-def fleet_units():
-    """slug -> (arch, units) of every published model's main GGUF (from the fleet's header dumps)."""
-    m = published()
-    out = {}
-    for slug, e in m.items():
-        main = [f for f in e["files"].values() if "mmproj" not in f["path"].lower() and f.get("origin") == "checkpoint"]
-        if main:
-            out[slug] = units(gguf_stub.load(os.path.join(FLEET, main[0]["dump"])))
-    return out
+def corpus_units():
+    """slug -> (arch, units) of every published model's main GGUF."""
+    return {slug: units(corpus.header(f)) for slug, m in corpus.models().items() if (f := corpus.main_file(m))}
+
+
+def published_closures(exclude=None):
+    return [closure(V) for k, (_, V) in corpus_units().items() if k != exclude]

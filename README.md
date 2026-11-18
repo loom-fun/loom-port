@@ -24,26 +24,26 @@ exactly what an LLM or a human needs to check.
 
 ## How it works
 
-The Loom porting kit (`loom-port-llm`) already generates a whole package, with thousands of kernels, from two inputs:
-the model file's header and a short config. Most of that config comes straight from the header. The AI reviewer only
+The package generator (`loom_next/generator/`) builds a whole package, with thousands of kernels, from two inputs: the
+model file's header and a short config. Most of that config comes straight from the header. The AI reviewer only
 corrected a few settings, and the same corrections come up again and again.
 
 So loom-next learns those corrections:
 
 1. **Read the header.** It downloads only the first few MB of the GGUF, not the weights, and drafts a config with the
-   kit.
+   generator's `inspect_gguf.py`.
 2. **Apply past corrections.** If reviewers always made the same fix for this kind of model, it applies that fix.
 3. **Stop when unsure.** If the model has anything the past ports never covered, it stops and prints a to-do list.
-4. **Build and compare.** It builds the package with the kit and checks every kernel against the published packages.
-   Kernels identical to published ones were already validated on hardware.
+4. **Build and compare.** It builds the package and checks every kernel against the published packages. Kernels
+   identical to published ones were already validated on hardware.
 
 Example triage output:
 
 ```
 == unsloth/Qwen3-32B-GGUF  (arch qwen3)
-kernels : 79% already published, 21% re-specialized by the kit, 0% new
-config  : kit starter inspect_gguf.py + 0 learned review rule(s) []
-verdict : NO LLM - build with the kit, then the golden/e2e check (all kernels have published twins)
+kernels : 79% already published, 21% re-specialized by the generator, 0% new
+config  : inspect_gguf.py (overlay none) + 0 learned review rule(s) []
+verdict : NO LLM - build, then the golden/e2e check (all kernels have published twins)
 ```
 
 ## How to run
@@ -52,16 +52,15 @@ verdict : NO LLM - build with the kit, then the golden/e2e check (all kernels ha
 
 ```bash
 git clone https://github.com/loom-fun/loom-next && cd loom-next
-git clone https://github.com/loom-fun/loom-skills
-git -C loom-skills checkout 33c407daf730b10664e4c8bfac4db79e014c773a   # tag sdk0.2.0-u5
 pip install gguf numpy tokenizers jinja2 huggingface_hub requests
-cd loom_next
 ```
+
+All commands run from the repo root.
 
 ### Check a model (no build)
 
 ```bash
-python loom_next.py triage unsloth/Qwen3-32B-GGUF
+python -m loom_next triage unsloth/Qwen3-32B-GGUF
 ```
 
 This shows how much is already done and whether an LLM is needed.
@@ -69,7 +68,7 @@ This shows how much is already done and whether an LLM is needed.
 ### Port a model
 
 ```bash
-python loom_next.py port bartowski/Qwen2.5-3B-Instruct-GGUF --quant Q4_K_M
+python -m loom_next port bartowski/Qwen2.5-3B-Instruct-GGUF --quant Q4_K_M
 ```
 
 The package is written to `out/<repo>-loom`. Options:
@@ -104,7 +103,7 @@ the model needs a review, the run fails and the report explains why.
 ### Reproduce the 52-model test
 
 ```bash
-python loom_next.py evaluate
+python -m loom_next evaluate
 ```
 
 This takes about 4 minutes on a 32-thread CPU. See [docs/evaluation.md](docs/evaluation.md).
@@ -113,9 +112,18 @@ This takes about 4 minutes on a 32-thread CPU. See [docs/evaluation.md](docs/eva
 
 | path | what it is |
 |---|---|
-| `loom_next/loom_next.py` | the commands: `triage`, `port`, `evaluate`, `corpus` |
-| `loom_next/review_rules.py` | learning the corrections, and the safety checks |
+| `loom_next/cli.py` | the commands: `triage`, `port`, `evaluate`, `corpus` |
+| `loom_next/triage.py`, `port.py`, `evaluate.py` | one module per command |
+| `loom_next/review.py` | learning the corrections from past reviews, and the safety checks |
 | `loom_next/coverage.py` | the "N% already published" estimate |
-| `loom_next/kit.py` | helpers for running the kit and comparing kernels |
-| `loom_next/corpus.json` | past review data from every published model |
+| `loom_next/workspace.py` | sets up a build workspace (generator + overlay + patch) and runs it |
+| `loom_next/corpus.py`, `gguf_header.py`, `hf.py`, `loom_ir.py` | reading the corpus, GGUF headers, Hugging Face repos and `.loom` kernels |
+| `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`) |
+| `loom_next/overlays/` | per-architecture additions to the generator (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `lfm2moe`, `qwen4exp`) |
+| `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves |
+| `corpus/` | every published model: header dumps, reviewed config and tokenizer (`headers/`), build settings (`models.json`), learned review data (`reviews.json`) |
 | `hub/` | the published loom-fun packages (Loom 0.2.0), without weights |
+
+The generator, overlays and choices started as a copy of [loom-skills](https://github.com/loom-fun/loom-skills) at tag
+`sdk0.2.0-u5` (commit `33c407da`, MIT, see `LICENSE-loom-skills` and `THIRD_PARTY_NOTICES.md`). loom-next doesn't depend
+on loom-skills; all changes are made here.

@@ -21,22 +21,12 @@ on:
 permissions:
   contents: read
 
-env:
-  LOOM_SKILLS_REF: 33c407daf730b10664e4c8bfac4db79e014c773a   # tag sdk0.2.0-u5 (Loom 0.2.0)
-
 jobs:
   port:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: Check out the kit (loom-skills, pinned)
-        uses: actions/checkout@v4
-        with:
-          repository: loom-fun/loom-skills
-          ref: ${{ env.LOOM_SKILLS_REF }}
-          path: loom-skills
 
       - uses: actions/setup-python@v5
         with:
@@ -56,15 +46,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/report"
 
       - name: Triage
-        working-directory: loom_next
         env:
           CHECKPOINT: ${{ inputs.checkpoint }}
         run: |
-          python loom_next.py triage "$CHECKPOINT" 2>&1 | tee "$RUNNER_TEMP/report/triage.txt"
+          python -m loom_next triage "$CHECKPOINT" 2>&1 | tee "$RUNNER_TEMP/report/triage.txt"
 
       - name: Port (no LLM)
         id: port
-        working-directory: loom_next
         env:
           CHECKPOINT: ${{ inputs.checkpoint }}
           QUANT: ${{ inputs.quant }}
@@ -76,7 +64,7 @@ jobs:
             args+=(--tokenizer "$tok")
           fi
           set -o pipefail
-          python loom_next.py port "$CHECKPOINT" --quant "$QUANT" --out "$RUNNER_TEMP/work" "${args[@]}" 2>&1 \
+          python -m loom_next port "$CHECKPOINT" --quant "$QUANT" --out "$RUNNER_TEMP/work" "${args[@]}" 2>&1 \
             | tee "$RUNNER_TEMP/report/port.txt"
 
       - name: Collect the package

@@ -18,7 +18,7 @@ rather than a GGUF, so it isn't part of the corpus.
 
 So **46/52 came out right** (31 + 15), and every model that came out wrong was flagged in advance.
 
-As a sanity check, each model was also rebuilt from its own published config, which tests whether the kit is
+As a sanity check, each model was also rebuilt from its own published config, which tests whether the generator is
 deterministic. That matched in 52/52 cases.
 
 ### Why the 15 stopped
@@ -26,7 +26,7 @@ deterministic. That matched in 52/52 cases.
 The safety checks are deliberately cautious. A false alarm costs one review, while a silent miss would ship a broken
 package.
 
-* 10 tripped a kit warning that the architecture's own example kit already handles (for example "rope_type is a
+* 10 tripped a generator warning that the architecture's overlay already handles (for example "rope_type is a
   guess" or "head_dim 512").
 * 6 are the only published model of their architecture, so with that model hidden, the architecture itself looks new.
 
@@ -36,7 +36,7 @@ package.
 
 * 3 Qwen vision models needed the `mrope` setting.
 * Flint is a new architecture.
-* Muse-Glimmer has a chat template the kit could not turn into a chat block.
+* Muse-Glimmer has a chat template the generator could not turn into a chat block.
 * gemma-4-E2B needed a speed setting (`rdna4_f16_ffn`). It was flagged, but by a generic "head_dim 512" warning
   that fires on every Gemma 4 model, not by anything specific to that setting.
 
@@ -49,7 +49,7 @@ hashes.
 This comparison skips some parts of a package: `global.rodata` blocks (constant data, such as chat-template strings),
 `config.def` blocks, and non-`.loom` files such as JSON metadata. Four models count as matching even though a few of
 their config keys differ: Nemotron-3.5-Bolt (`context_length`), Qwen3.8-Flash-Next (`catalog`, `mtp`, `serve`), and
-both Ornith-1.5 MoE models (`mtp`: the kit now detects their MTP layers, but the published packages draft with
+both Ornith-1.5 MoE models (`mtp`: the generator now detects their MTP layers, but the published packages draft with
 DFlash instead, so the kernels are the same).
 
 ## Limits
@@ -58,16 +58,17 @@ DFlash instead, so the kernels are the same).
   packages already validated on hardware.
 * **The experiment gives each model its original deployment settings.** During evaluation, each hidden model keeps its
   published build settings (context, memory pool, prefill size), its drafter for speculative decoding, its vision
-  block, and its example kit. The `port` command doesn't have these: it copies settings from the most similar
+  block, and its overlay. The `port` command doesn't have these: it copies settings from the most similar
   published model and builds **without a drafter**. A `port` output can therefore have different kernels, and slower
   decoding, than the published package. In a spot check of 5 models rebuilt the way `port` would, 1 still matched
   exactly and 4 differed, mostly because of the missing drafter kernels.
-* **The kit isn't hidden.** The kit's code includes example kits written while porting specific models. About 6 of
+* **The generator isn't hidden.** The generator's overlays were written while porting specific models. About 6 of
   the 46 are the only published model of their architecture. Counting only architectures with at least two published
   models gives roughly 40.
 * **52 models is a small corpus.** Rule support is thin, and the accuracy should be measured again as the hub grows.
-* **Version.** Results are for the kit at `loom-skills` tag `sdk0.2.0-u5` (commit `33c407da`) and `hrx-loom` 0.2.0,
-  the version loom-fun's models target. With the previous kit (`8467b588`, `hrx-loom` 0.1.0) and the 51 packages
+* **Version.** Results are for the generator copied from `loom-skills` tag `sdk0.2.0-u5` (commit `33c407da`, now
+  `loom_next/generator/`) and `hrx-loom` 0.2.0,
+  the version loom-fun's models target. With the previous generator (`8467b588`, `hrx-loom` 0.1.0) and the 51 packages
   published then, the result was 45/51 with the same 6 flagged.
 
 ## Why this approach
@@ -80,7 +81,7 @@ Other ways of reusing the hub were measured before settling on this one, on the 
 | Splice published kernel text into new models | 83% of kernels already exist as-is, but sizes are baked into them, so splicing doesn't produce a new package |
 | Learn each kernel's numbers as formulas of the config | +1%: the numbers come from generator logic, not simple formulas |
 | Copy the closest sibling's config | 25/51 correct: too coarse |
-| Run the kit on the raw header, with no corrections | 20/51 correct: the reviewer's corrections matter |
+| Run the generator on the raw header, with no corrections | 20/51 correct: the reviewer's corrections matter |
 | **Header + learned corrections + safety checks (this repo)** | **45/51 correct (46/52 on 0.2.0), the other 6 flagged in advance** |
 
 ## Timing
@@ -88,7 +89,7 @@ Other ways of reusing the hub were measured before settling on this one, on the 
 Measured on one desktop (32-thread CPU, Windows), with no GPU involved.
 
 * **One `port`: about 45 s.** That covers reading the header over HTTP, applying the learned corrections, building with
-  the kit (about 15 s) and comparing every kernel with the published packages.
+  the generator (about 15 s) and comparing every kernel with the published packages.
 * **`triage` alone: about 17 s** for a Hugging Face repo, or about 12 s for a published model.
 * **The full experiment: about 4 minutes (248 s).** It runs 104 builds (each model twice: control and learned), 30 at a
   time. Sharing the CPU slows each build to a median of 44 s (25 s to 139 s), but the batch averages under 5 s per
@@ -99,7 +100,7 @@ Measured on one desktop (32-thread CPU, Windows), with no GPU involved.
 From `loom_next/` (see the [setup](../README.md#setup)):
 
 ```bash
-python loom_next.py evaluate
+python -m loom_next evaluate
 ```
 
 It ends with:

@@ -1,5 +1,5 @@
-# cloned during setup
-loom-skills/
+# header values that `port`/`triage` cache for unseen models (a new published model's blobs need `git add -f`)
+corpus/blobs/
 
 # Hugging Face download metadata in the hub mirror
 hub/**/.cache/
@@ -7,9 +7,10 @@ hub/**/.gitattributes
 hub/**/*.lock
 
 # generated
-loom_next/out/
-loom_next/evaluate_out/
+out/
+evaluate_out/
 evaluate_run.log
 explore/
+loom-skills/
 __pycache__/
 *.gguf
