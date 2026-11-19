@@ -82,8 +82,26 @@ The package is written to `out/<repo>-loom`. Options:
 * `--out DIR` sets the output folder.
 * `--weights FILE.gguf` adds the real weights. Without it, the package contains a header-only placeholder.
 * `--tokenizer FILE` uses a specific `tokenizer.json`. By default it is found automatically.
+* `--unvalidated` builds even when `port` would stop. Use it only to validate a new architecture on hardware (below).
 
 Packages are built without a drafter, so there is no speculative decoding.
+
+### Add an architecture
+
+`port` stops for a kernel that no published package has, because only published kernels were validated on hardware.
+Once the generator supports a new architecture, validate one or more of its models with the real weights and record
+them:
+
+```bash
+python -m loom_next port unsloth/LFM2-1.2B-GGUF --weights LFM2-1.2B-Q4_K_M.gguf --unvalidated --out work
+# on the GPU: the kernel unit tests (make_kernel_tests.py + run_kernel_tests.sh) and the loom-benchmark gates vs llama.cpp
+python -m loom_next record work --kernel-tests ktest.log --gates gates.log
+```
+
+`record` refuses unless every kernel test passed and the gates report `GATES PASS`. It adds the model's header, config
+and evidence to `corpus/validated.json`. From then on, coverage counts that model's kernels like published ones, so
+`port` builds other models of the architecture without stopping. `evaluate` still judges the 52 published models
+against published packages only.
 
 ### Serve a package
 
@@ -118,7 +136,7 @@ This takes about 3 minutes on a 32-thread CPU. See [docs/evaluation.md](docs/eva
 
 | path | what it is |
 |---|---|
-| `loom_next/cli.py` | the commands: `triage`, `port`, `evaluate` |
+| `loom_next/cli.py` | the commands: `triage`, `port`, `evaluate`, `record` |
 | `loom_next/triage.py`, `port.py`, `evaluate.py` | one module per command; `triage.stops` decides when `port` stops |
 | `loom_next/coverage.py` | the "N% already published" estimate, and the kernels no published package has |
 | `loom_next/workspace.py` | sets up a build workspace (generator + overlay + patch) and runs it |
@@ -126,7 +144,7 @@ This takes about 3 minutes on a 32-thread CPU. See [docs/evaluation.md](docs/eva
 | `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets (`presets.py`) |
 | `loom_next/overlays/` | per-architecture additions to the generator (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `lfm2moe`, `qwen4exp`) |
 | `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves, and the devices (memory, preset source, measured results) |
-| `corpus/` | every published model: header dumps, published config and tokenizer (`headers/`), build settings (`models.json`) |
+| `corpus/` | every published model: header dumps, published config and tokenizer (`headers/`), build settings (`models.json`); models validated on hardware by loom-next (`validated.json`) |
 | `hub/` | the published loom-fun packages (Loom 0.2.0), without weights |
 
 The generator, overlays and choices started as a copy of [loom-skills](https://github.com/loom-fun/loom-skills) at tag

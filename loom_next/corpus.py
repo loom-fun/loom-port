@@ -5,6 +5,9 @@
   corpus/headers/<slug>/    the GGUF header dumps (gguf_header.py), the published llm_config.json and tokenizer_min.json
   corpus/blobs/             large header values (vocabularies, chat templates), shared between dumps
   hub/<slug>/               the published package (programs, model.json), without weights
+  corpus/validated.json     slug -> the same fields + "validation": models loom-next ported (`port --unvalidated`) and
+                            validated on hardware with real weights (`record`): kernel tests and the loom-benchmark gates
+                            vs llama.cpp passed. Not published, so not in `evaluate`; coverage counts their kernels.
 """
 import json
 import os
@@ -23,6 +26,8 @@ BUILD_INPUTS = ("vision", "draft", "drafter", "assistant", "model_id")
 PROVENANCE = ("generator", "sdk", "reference", "resolved", "tensors", "gguf", "name")
 
 _MODELS = None
+_VALIDATED = None
+VALIDATED = os.path.join(CORPUS, "validated.json")
 
 
 def models():
@@ -31,6 +36,14 @@ def models():
         with open(os.path.join(CORPUS, "models.json"), encoding="utf-8") as f:
             _MODELS = json.load(f)
     return _MODELS
+
+
+def validated():
+    """slug -> entry of every model validated on hardware by loom-next (corpus/validated.json), not published."""
+    global _VALIDATED
+    if _VALIDATED is None:
+        _VALIDATED = json.load(open(VALIDATED, encoding="utf-8")) if os.path.exists(VALIDATED) else {}
+    return _VALIDATED
 
 
 def header(f):

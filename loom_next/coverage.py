@@ -113,10 +113,12 @@ def score(U, corpus):
     return {"have": len(have) / t, "regen": len(regen) / t, "new": len(new) / t, "new_units": new, "regen_units": regen}
 
 
-def corpus_units():
-    """slug -> (arch, units) of every published model's main GGUF."""
-    return {slug: units(corpus.header(f)) for slug, m in corpus.models().items() if (f := corpus.main_file(m))}
+def corpus_units(validated=True):
+    """slug -> (arch, units) of every published model's main GGUF, and of every model validated on hardware by
+    loom-next (corpus/validated.json) unless validated=False."""
+    entries = dict(corpus.models(), **(corpus.validated() if validated else {}))
+    return {slug: units(corpus.header(f)) for slug, m in entries.items() if (f := corpus.main_file(m))}
 
 
-def published_closures(exclude=None):
-    return [closure(V) for k, (_, V) in corpus_units().items() if k != exclude]
+def published_closures(exclude=None, validated=True):
+    return [closure(V) for k, (_, V) in corpus_units(validated).items() if k != exclude]

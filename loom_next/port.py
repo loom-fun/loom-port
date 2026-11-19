@@ -56,8 +56,10 @@ def port(a):
     kit = os.path.join(work, "kit")
     todo = stops(cfg, warns, s["new_units"])
     print(f"[2] config from inspect_gguf.py (overlay {overlay or 'none'})" + "".join(f"\n    stop: {t[:150]}" for t in todo))
-    if todo:
+    if todo and not a.unvalidated:
         sys.exit("    -> needs an LLM, stopping")
+    if todo:
+        print("    --unvalidated: building anyway; validate the package on hardware, then `record` it")
 
     added = added_tokens(os.path.join(work, main_name))
     if not a.tokenizer:
@@ -74,10 +76,19 @@ def port(a):
         json.dump({"added_tokens": added}, open(os.path.join(work, "tokenizer_min.json"), "w"), separators=(",", ":"))
         print(f"[3] tokenizer_min.json: {len(added)} added tokens from the GGUF vocabulary (serving needs a full tokenizer.json)")
 
-    same = {k: corpus.published_config(k) for k, m in models.items() if m["arch"] == arch}
+    # packaging (build settings, vision) from the most similar model: published of this arch, else validated of this arch,
+    # else published of the same overlay family, else any published model
+    val = corpus.validated()
+    entries = dict(models, **val)
+    for pool in ([k for k, m in models.items() if m["arch"] == arch], [k for k, m in val.items() if m["arch"] == arch],
+                 [k for k, m in models.items() if overlay and m.get("overlay") == overlay], list(models)):
+        if pool:
+            break
+    same = {k: corpus.published_config(k) for k in pool}
     sib = max(same, key=lambda k: sum(same[k].get(g) == cfg.get(g) for g in ("hidden", "layers", "heads", "kv_heads", "ffn", "vocab")))
     pcfg = same[sib]
-    if mmproj_f and pcfg.get("vision"):
+    models = entries
+    if mmproj_f and pcfg.get("vision") and any("mmproj" in n.lower() for n in models[sib]["files"]):
         sib_mm = next(n for n in models[sib]["files"] if "mmproj" in n.lower())
         if projector(corpus.header(models[sib]["files"][sib_mm])) == projector(dumps[os.path.basename(mmproj_f)]):
             cfg["vision"] = dict(pcfg["vision"], mmproj=os.path.basename(mmproj_f))
@@ -89,7 +100,11 @@ def port(a):
     if rc:
         errs = [ln for ln in o.splitlines() if re.match(r"\w+(Error|Exception|Interrupt)\b", ln)]
         sys.exit("[5] build.py failed: " + (f"{errs[0]}\n" if errs else "") + o.strip()[-600:])
-    got, base = loom_ir.l0set(os.path.join(work, "pkg", "program")), loom_ir.l0set(corpus.programs(sib))
+    json.dump({"repo": a.repo, "files": {os.path.basename(p): p for p in split + ([mmproj_f] if mmproj_f else [])},
+               "main": main_name, "arch": arch, "overlay": overlay, "model_id": model_id, "build": b, "packaging_from": sib,
+               "stops": todo}, open(os.path.join(work, "port.json"), "w", encoding="utf-8"), indent=1)
+    got = loom_ir.l0set(os.path.join(work, "pkg", "program"))
+    base = loom_ir.l0set(corpus.programs(sib)) if os.path.isdir(corpus.programs(sib)) else {}
     pub = loom_ir.published_l0()
     in_pub = [h for h in got if h in pub]
     novel = sorted(got[h][0] for h in got if h not in pub)
