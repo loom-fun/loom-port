@@ -48,6 +48,10 @@ def port(a):
     overlay = workspace.OVERLAY_OF.get(arch)
     cfg, warns = inspect_dumps(dumps, main_name, overlay, work)
     if cfg is None:
+        if s["new_units"]:   # never published: the generator can't read it, and port would stop for these anyway
+            print(f"[2] inspect_gguf.py can't read this model ({warns[-1][-150:] if warns else 'no output'})"
+                  + "".join(f"\n    stop: port op {u}" for u in s["new_units"]))
+            sys.exit("    -> needs an LLM, stopping")
         sys.exit(f"[2] inspect_gguf.py failed: {warns}")
     kit = os.path.join(work, "kit")
     todo = stops(cfg, warns, s["new_units"])
