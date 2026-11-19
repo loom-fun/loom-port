@@ -1,11 +1,15 @@
-"""`port ORG/REPO`: build the Loom package of a Hugging Face GGUF with the generator alone, no LLM. Stops when unsure."""
+"""`port ORG/REPO`: build the Loom package of a Hugging Face GGUF with the generator alone, no LLM. Stops when unsure.
+
+Every input is the model's own (its GGUF and mmproj headers, its tokenizer) or the generator's (loom_next/generator,
+overlays/, choices/, support.json): no published package is read. The build settings are build.py's defaults for the
+model at the default device's memory budget (choices/device/.../device.json build_memory_gib)."""
 import json
 import os
 import re
 import shutil
 import sys
 
-from . import corpus, coverage, gguf_header, hf, loom_ir, workspace
+from . import coverage, gguf_header, hf, loom_ir, support, workspace
 from .triage import inspect_dumps, stops
 
 
@@ -18,15 +22,32 @@ def added_tokens(stub_path):
             for i, (ti, yi) in enumerate(zip(toks.data, types.data)) if int(types.parts[yi][0]) in (3, 4)]
 
 
-def projector(d):
-    for e in d["kv"]:
-        if e["key"] in ("clip.projector_type", "clip.vision.projector_type"):
-            return coverage.kv_value(e)
-    return None
+def build_args(model_id, slug=None):
+    """build.py's command line: tokenizer_min.json in the work dir; context, pool and prefill are build.py's defaults."""
+    return (["--slug", slug] if slug else []) + ["--tokenizer", "tokenizer_min.json", "--model-id", model_id,
+                                                 "--memory-gib", "auto"]
+
+
+def sizing(out):
+    """build.py's "context N tokens (native M), KV pool P positions" line -> {"context", "pool"}."""
+    m = re.search(r"context (\d+) tokens \(native \d+\), KV pool (\d+)", out)
+    return {"context": int(m.group(1)), "pool": int(m.group(2))} if m else {}
+
+
+def compare_published(got):
+    """'N identical to some published package' when hub/ (the loom-fun packages) is there: a report, never an input."""
+    from .corpus import HUB
+    if not os.path.isdir(HUB):
+        return ""
+    pub = loom_ir.published_l0()
+    in_pub = [h for h in got if h in pub]
+    novel = sorted(got[h][0] for h in got if h not in pub)
+    lines = sum(v[1] for v in got.values())
+    return (f"; {len(in_pub)} identical to some published package ({100 * sum(got[h][1] for h in in_pub) / max(1, lines):.0f}% "
+            f"of lines), {len(novel)} never published: {novel[:12]}")
 
 
 def port(a):
-    models = corpus.models()
     main_f, mmproj_f = hf.pick_gguf(a.repo, a.quant)
     slug = a.repo.replace("/", "-") + "-loom"
     work = os.path.abspath(a.out or os.path.join(os.getcwd(), "out", slug))
@@ -37,18 +58,18 @@ def port(a):
     print(f"[1] header of {main_f}" + (f" (+ {len(split) - 1} more parts)" if len(split) > 1 else "")
           + (f" + {mmproj_f}" if mmproj_f else ""))
     main_name = os.path.basename(main_f)
-    dumps = {os.path.basename(p): gguf_header.dump(hf.url(a.repo, p)) for p in split}
+    dumps = {os.path.basename(p): gguf_header.dump(hf.url(a.repo, p), gguf_header.CACHE) for p in split}
     if mmproj_f:
-        dumps[os.path.basename(mmproj_f)] = gguf_header.dump(hf.url(a.repo, mmproj_f))
+        dumps[os.path.basename(mmproj_f)] = gguf_header.dump(hf.url(a.repo, mmproj_f), gguf_header.CACHE)
     arch, U = coverage.units(dumps[main_name])
-    s = coverage.score(U, coverage.published_closures())
-    print(f"    {arch}: {100 * s['have']:.0f}% of kernels already published, {100 * s['regen']:.0f}% re-specialized, "
+    s = coverage.score(U, support.pool())
+    print(f"    {arch}: {100 * s['have']:.0f}% of kernels already validated, {100 * s['regen']:.0f}% re-specialized, "
           f"{100 * s['new']:.0f}% new {s['new_units']}")
 
     overlay = workspace.OVERLAY_OF.get(arch)
     cfg, warns = inspect_dumps(dumps, main_name, overlay, work)
     if cfg is None:
-        if s["new_units"]:   # never published: the generator can't read it, and port would stop for these anyway
+        if s["new_units"]:   # never validated: the generator can't read it, and port would stop for these anyway
             print(f"[2] inspect_gguf.py can't read this model ({warns[-1][-150:] if warns else 'no output'})"
                   + "".join(f"\n    stop: port op {u}" for u in s["new_units"]))
             sys.exit("    -> needs an LLM, stopping")
@@ -76,47 +97,23 @@ def port(a):
         json.dump({"added_tokens": added}, open(os.path.join(work, "tokenizer_min.json"), "w"), separators=(",", ":"))
         print(f"[3] tokenizer_min.json: {len(added)} added tokens from the GGUF vocabulary (serving needs a full tokenizer.json)")
 
-    # packaging (build settings, vision) from the most similar model: published of this arch, else validated of this arch,
-    # else published of the same overlay family, else any published model
-    val = corpus.validated()
-    entries = dict(models, **val)
-    for pool in ([k for k, m in models.items() if m["arch"] == arch], [k for k, m in val.items() if m["arch"] == arch],
-                 [k for k, m in models.items() if overlay and m.get("overlay") == overlay], list(models)):
-        if pool:
-            break
-    same = {k: corpus.published_config(k) for k in pool}
-    sib = max(same, key=lambda k: sum(same[k].get(g) == cfg.get(g) for g in ("hidden", "layers", "heads", "kv_heads", "ffn", "vocab")))
-    pcfg = same[sib]
-    models = entries
-    if mmproj_f and pcfg.get("vision") and any("mmproj" in n.lower() for n in models[sib]["files"]):
-        sib_mm = next(n for n in models[sib]["files"] if "mmproj" in n.lower())
-        if projector(corpus.header(models[sib]["files"][sib_mm])) == projector(dumps[os.path.basename(mmproj_f)]):
-            cfg["vision"] = dict(pcfg["vision"], mmproj=os.path.basename(mmproj_f))
-    b = {k: v for k, v in models[sib]["build"].items() if k != "draft_depth"}
-    native = cfg.get("context_length")
-    if native and b.get("context") and b["context"] > native:   # no longer than this model's own context (llama.cpp's default)
-        b["context"] = native
-        b["max_tokens"] = min(b.get("max_tokens") or native, native)
-        b.pop("pool", None)   # build.py sizes the KV pool for this context
+    if mmproj_f:
+        cfg, note = workspace.vision(kit, work, cfg, a.repo, os.path.basename(mmproj_f))
+        print(f"[4] vision: {'yes, ' if 'vision' in cfg else 'no, '}{note}")
     cfg["model_id"] = model_id = a.repo.split("/")[-1].lower().removesuffix("-gguf")
-    print(f"[4] packaging from {sib}: vision={'yes' if 'vision' in cfg else 'no'}, presets {b}, no drafter")
+    print(f"[4] build settings: build.py's defaults at the {workspace.build_memory_gib()} GiB budget, no drafter")
 
-    rc, o = workspace.build(kit, work, cfg, corpus.build_args({"build": b, "model_id": model_id}, slug=slug))
+    rc, o = workspace.build(kit, work, cfg, build_args(model_id, slug=slug))
     if rc:
         errs = [ln for ln in o.splitlines() if re.match(r"\w+(Error|Exception|Interrupt)\b", ln)]
         sys.exit("[5] build.py failed: " + (f"{errs[0]}\n" if errs else "") + o.strip()[-600:])
+    b = sizing(o)
     json.dump({"repo": a.repo, "files": {os.path.basename(p): p for p in split + ([mmproj_f] if mmproj_f else [])},
-               "main": main_name, "arch": arch, "overlay": overlay, "model_id": model_id, "build": b, "packaging_from": sib,
-               "stops": todo}, open(os.path.join(work, "port.json"), "w", encoding="utf-8"), indent=1)
+               "main": main_name, "arch": arch, "overlay": overlay, "model_id": model_id,
+               "build": dict(b, memory_gib=workspace.build_memory_gib()), "stops": todo},
+              open(os.path.join(work, "port.json"), "w", encoding="utf-8"), indent=1)
     got = loom_ir.l0set(os.path.join(work, "pkg", "program"))
-    base = loom_ir.l0set(corpus.programs(sib)) if os.path.isdir(corpus.programs(sib)) else {}
-    pub = loom_ir.published_l0()
-    in_pub = [h for h in got if h in pub]
-    novel = sorted(got[h][0] for h in got if h not in pub)
-    lines = sum(v[1] for v in got.values())
-    print(f"[5] built {len(got)} kernels/programs: {sum(h in base for h in got)} identical to {sib}, {len(in_pub)} identical "
-          f"to some published package ({100 * sum(got[h][1] for h in in_pub) / max(1, lines):.0f}% of lines); "
-          f"{len(novel)} never published: {novel[:12]}")
+    print(f"[5] built {len(got)} kernels/programs, context {b.get('context')}, KV pool {b.get('pool')}{compare_published(got)}")
     if a.weights:
         dst = os.path.join(work, "pkg", "parameter", main_name)
         if os.path.getsize(a.weights) != dumps[main_name]["size"]:

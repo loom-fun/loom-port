@@ -1,12 +1,15 @@
-"""loom-next: port GGUF models to Loom with the package generator, checked against what the loom-fun hub already published.
+"""loom-next: port GGUF models to Loom with the package generator alone, and stop where it can't be trusted.
 
   python -m loom_next triage SPEC...           what is already done, and whether an LLM is needed (header only, seconds)
   python -m loom_next port ORG/REPO [options]  build the package (no LLM); stops when the generator can't be trusted
-  python -m loom_next evaluate [--slugs A,B]   rebuild the published models from their headers and compare
+  python -m loom_next evaluate [--slugs A,B] [--use INPUTS]
+                                               rebuild the published models as port would, and compare
   python -m loom_next record WORK --kernel-tests LOG --gates LOG
-                                               add a port validated on hardware (real weights) to corpus/validated.json
+                                               add a port validated on hardware (real weights) to loom_next/support.json
+  python -m loom_next support [--import-corpus]
+                                               what the generator is trusted to build (the validated models)
 
-SPEC is a published package slug (judged as if it were new) or ORG/REPO[:FILE.gguf] on Hugging Face.
+SPEC is ORG/REPO[:FILE.gguf] on Hugging Face, or a published package slug of corpus/ (judged as if it were new).
 """
 import argparse
 import os
@@ -32,8 +35,13 @@ def main():
     r.add_argument("--device", default="gfx1151", help="the GPU the evidence comes from")
     e = sub.add_parser("evaluate")
     e.add_argument("--slugs", default="")
+    e.add_argument("--use", default="", help="published inputs to give back, comma-separated: build, drafter, vision, "
+                                             "tuning, model_id, tokenizer, or all (default: none, exactly what port builds)")
     e.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 2))
     e.add_argument("--out", default="evaluate_out")
+    s = sub.add_parser("support")
+    s.add_argument("--import-corpus", action="store_true",
+                   help="re-read the loom-fun models of corpus/ into loom_next/support.json (the loom-next ones are kept)")
     a = ap.parse_args()
     if a.cmd == "triage":
         from .triage import triage
@@ -46,6 +54,9 @@ def main():
     elif a.cmd == "record":
         from .record import record
         record(a)
+    elif a.cmd == "support":
+        from .support import main as support_main
+        support_main(a)
     else:
         from .evaluate import evaluate
         evaluate(a)

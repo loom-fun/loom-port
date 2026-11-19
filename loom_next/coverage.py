@@ -1,4 +1,4 @@
-""""N % of kernels already published", from a GGUF header alone (no generation, no LLM, seconds).
+""""N % of kernels already validated", from a GGUF header alone (no generation, no LLM, seconds).
 
 A model is decomposed into requirement units read straight from the GGUF header:
   mv:FMT:K:N        a 2-D weight (matvec/GEMM)
@@ -6,8 +6,8 @@ A model is decomposed into requirement units read straight from the GGUF header:
   role:NAME         a tensor role (blk.N. stripped): every role is an op the program must implement
   meta:KEY[=VAL]    a structural metadata key of the architecture (sliding window, softcap, ssm.*, gating func ...)
   arch:ARCH         the architecture string itself
-Each unit is scored against the units of every published model:
-  have   : the exact unit exists in a published model                  -> the kit emits an already published kernel
+Each unit is scored against the units of every model validated on hardware (support.py):
+  have   : the exact unit exists in a validated model                  -> the kit emits an already validated kernel
   regen  : the op exists with other numbers (same FMT, or FMT and K)   -> the kit re-specializes it, no LLM
   new    : never seen                                                   -> real porting work (LLM)
 """
@@ -15,8 +15,6 @@ import base64
 import collections
 import re
 import struct
-
-from . import corpus
 
 GGML = {0: "f32", 1: "f16", 2: "q4_0", 3: "q4_1", 6: "q5_0", 7: "q5_1", 8: "q8_0", 9: "q8_1", 10: "q2_k", 11: "q3_k",
         12: "q4_k", 13: "q5_k", 14: "q6_k", 15: "q8_k", 16: "iq2_xxs", 17: "iq2_xs", 18: "iq3_xxs", 19: "iq1_s",
@@ -100,10 +98,9 @@ def closure(U):
     return s
 
 
-def score(U, corpus):
-    """corpus: list of unit sets (closures) of published models. Every distinct unit counts once (not once per layer)."""
+def score(U, pool):
+    """pool: the units (closures) of the validated models (support.pool()). Every distinct unit counts once (not once per layer)."""
     have, regen, new = [], [], []
-    pool = set().union(*corpus) if corpus else set()
     for u in U:
         if u in pool:
             have.append(u)
@@ -113,14 +110,3 @@ def score(U, corpus):
             new.append(u)
     t = len(U)
     return {"have": len(have) / t, "regen": len(regen) / t, "new": len(new) / t, "new_units": new, "regen_units": regen}
-
-
-def corpus_units(validated=True):
-    """slug -> (arch, units) of every published model's main GGUF, and of every model validated on hardware by
-    loom-next (corpus/validated.json) unless validated=False."""
-    entries = dict(corpus.models(), **(corpus.validated() if validated else {}))
-    return {slug: units(corpus.header(f)) for slug, m in entries.items() if (f := corpus.main_file(m))}
-
-
-def published_closures(exclude=None, validated=True):
-    return [closure(V) for k, (_, V) in corpus_units(validated).items() if k != exclude]

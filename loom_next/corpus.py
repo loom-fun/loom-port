@@ -1,13 +1,13 @@
-"""Every GGUF model published on loom-fun: what the generator must reproduce, and what counts as already published.
+"""Every GGUF model published on loom-fun: the test set `evaluate` rebuilds and compares with. Not an input of `port`.
 
   corpus/models.json        slug -> {"model_id", "arch", "overlay", "build": {context, pool, ...},
                                      "files": {name: {"origin", "repo", "revision", "path", "size", "header"}}}
   corpus/headers/<slug>/    the GGUF header dumps (gguf_header.py), the published llm_config.json and tokenizer_min.json
   corpus/blobs/             large header values (vocabularies, chat templates), shared between dumps
   hub/<slug>/               the published package (programs, model.json), without weights
-  corpus/validated.json     slug -> the same fields + "validation": models loom-next ported (`port --unvalidated`) and
-                            validated on hardware with real weights (`record`): kernel tests and the loom-benchmark gates
-                            vs llama.cpp passed. Not published, so not in `evaluate`; coverage counts their kernels.
+
+Read by `evaluate`, by `triage SLUG` (a published model judged as if new) and by `support --import-corpus`, which
+records the published models' units in loom_next/support.json.
 """
 import json
 import os
@@ -18,6 +18,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 CORPUS = os.path.join(ROOT, "corpus")
 HEADERS = os.path.join(CORPUS, "headers")
 HUB = os.path.join(ROOT, "hub")
+BLOBS = gguf_header.BLOBS
 
 MEMORY_GIB = "4096"   # never the build machine's RAM: with context and pool given, the budget only has to not clamp them
 # llm_config.json keys that are a package's deployment inputs (its drafter, vision projector, id), not read from the header
@@ -26,8 +27,6 @@ BUILD_INPUTS = ("vision", "draft", "drafter", "assistant", "model_id")
 PROVENANCE = ("generator", "sdk", "reference", "resolved", "tensors", "gguf", "name")
 
 _MODELS = None
-_VALIDATED = None
-VALIDATED = os.path.join(CORPUS, "validated.json")
 
 
 def models():
@@ -36,14 +35,6 @@ def models():
         with open(os.path.join(CORPUS, "models.json"), encoding="utf-8") as f:
             _MODELS = json.load(f)
     return _MODELS
-
-
-def validated():
-    """slug -> entry of every model validated on hardware by loom-next (corpus/validated.json), not published."""
-    global _VALIDATED
-    if _VALIDATED is None:
-        _VALIDATED = json.load(open(VALIDATED, encoding="utf-8")) if os.path.exists(VALIDATED) else {}
-    return _VALIDATED
 
 
 def header(f):

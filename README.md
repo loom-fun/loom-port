@@ -1,9 +1,14 @@
 # loom-next
 
-**The generator alone reproduces all 52 published models.** Each of the 52 GGUF models published on
-[huggingface.co/loom-fun](https://huggingface.co/loom-fun) was rebuilt from its GGUF header with no LLM and no
-per-model config, and every package came out with exactly the published kernels and the published per-GPU presets
-(R9700, 16 GB gfx1201, Radeon 890M).
+**`port` reads no published package.** Its inputs are the model's own files (GGUF and mmproj headers, tokenizer)
+and the generator's (`loom_next/generator/`, `overlays/`, `choices/`, `support.json`). It runs with `corpus/` and
+`hub/` deleted.
+
+**Built exactly as `port` builds them, 28 of the 52 GGUF models published on
+[huggingface.co/loom-fun](https://huggingface.co/loom-fun) come out with the published kernels.** Every other one
+differs only by an input the published package had and `port` doesn't: its drafter for speculative decoding (15
+models), its tuning measured on hardware (5) or its build settings (4). Given those back, all 52 come out with exactly
+the published kernels and per-GPU presets (R9700, 16 GB gfx1201, Radeon 890M).
 
 **Targets Loom 0.2.0** (`hrx-loom` 0.2.0), the version every loom-fun package is published for.
 
@@ -14,11 +19,13 @@ aren't downloaded.
 **Port models to Loom without an LLM, and stop when the generator can't be trusted.**
 
 Normally, an AI agent ports each model to Loom from scratch. loom-next generates the package directly from the GGUF
-header. If a new model only uses what already-published models use, it builds the package in under a minute. If not,
-it stops and lists exactly what an LLM or a human needs to do.
+header. If a new model only uses what models already validated on hardware use, it builds the package in under a
+minute. If not, it stops and lists exactly what an LLM or a human needs to do.
 
-> **Tested on all 52 published GGUF models:** 52/52 rebuilt identically, kernels and `model.json` presets. Judged as if each were new, `port` would
-> stop for a review on 9 of them, mostly the only published model of their architecture. None was silently wrong.
+> **Tested on all 52 published GGUF models:** rebuilt as `port` would, 28/52 have the published kernels, and each of the
+> other 24 differs only by a published input `port` doesn't have (drafter, measured tuning, build settings). With those
+> inputs, 52/52 are identical, kernels and `model.json` presets. Judged as if each were new, `port` would stop for a
+> review on 9 of them, mostly the only published model of their architecture.
 > [Details and limits →](docs/evaluation.md)
 
 ## How it works
@@ -28,29 +35,32 @@ header:
 
 1. **Read the header.** loom-next downloads only the first few MB of the GGUF, not the weights. The generator's
    `inspect_gguf.py` turns it into a config: sizes, RoPE, quant formats, chat block and so on.
-2. **Stop when unsure.** If the model needs a kernel no published package has, or the generator warns that it is
-   guessing (an unknown architecture, an unsupported layout, a chat template it can't reproduce), loom-next stops and
-   prints a to-do list. A template whose chat it reproduces exactly but whose tool-call format it doesn't model is
-   ported chat-only: tool calling is disabled (the model card says "no") and the triage names the reason.
-3. **Build and compare.** The generator's `build.py` writes the package, and loom-next checks every kernel against the
-   published packages. Kernels identical to published ones were already validated on hardware.
+2. **Stop when unsure.** If the model needs something no model validated on hardware has (an architecture, a tensor
+   role, a weight format, a metadata key: `loom_next/support.json`), or the generator warns that it is guessing (an
+   unsupported layout, a chat template it can't reproduce), loom-next stops and prints a to-do list. A template whose
+   chat it reproduces exactly but whose tool-call format it doesn't model is ported chat-only: tool calling is
+   disabled (the model card says "no") and the triage names the reason.
+3. **Build.** The generator's `build.py` writes the package with its own default settings (native context, KV pool,
+   prefill chunk), sized for the default device's memory budget (`build_memory_gib` in the Strix Halo's
+   `device.json`, not the build machine's RAM). The image input comes from the model's mmproj header
+   (`vision/add_vision.py`). When `hub/` is there, `port` also reports how many kernels match a published package.
 4. **Add the per-GPU presets.** `presets.py` adds a `model.json` preset for each GPU that needs settings beyond the
    default ones (`chat-r9700`, `chat-16gb`, `chat-gfx1150`). The R9700's is computed from the package's own memory
    sizing; the 16 GB class and the Radeon 890M take the context measured on those GPUs
-   (`loom_next/choices/device/<family>/<device>/results.json`).
+   (`loom_next/choices/device/<family>/<device>/results.json`), so a model never measured there gets none.
 
 When a new model needs something the generator doesn't do yet, the fix goes into the generator (or an architecture's
-overlay, or a model's tuning choices in `loom_next/choices/`), and `evaluate` checks that the 52 published models
-still come out identical.
+overlay, or the choices in `loom_next/choices/`), and `evaluate --use all` checks that the 52 published models still
+come out identical.
 
 Example triage output:
 
 ```
 == unsloth/Qwen3-32B-GGUF  (arch qwen3)
-kernels : 79% already published, 21% re-specialized by the generator, 0% new
+kernels : 79% already validated, 21% re-specialized by the generator, 0% new
 config  : inspect_gguf.py (overlay none)
 chat    : derived from the template, every probe OK or unsupported by it
-verdict : NO LLM - build, then the golden/e2e check (all kernels have published twins)
+verdict : NO LLM - build, then the golden/e2e check (every kernel has a validated twin)
 ```
 
 ## How to run
@@ -89,9 +99,9 @@ Packages are built without a drafter, so there is no speculative decoding.
 
 ### Add an architecture
 
-`port` stops for a kernel that no published package has, because only published kernels were validated on hardware.
-Once the generator supports a new architecture, validate one or more of its models with the real weights and record
-them:
+`port` stops for a kernel that no model in `loom_next/support.json` has, because only those were validated on
+hardware: the loom-fun packages, and the models loom-next validated itself. Once the generator supports a new
+architecture, validate one or more of its models with the real weights and record them:
 
 ```bash
 python -m loom_next port unsloth/LFM2-1.2B-GGUF --weights LFM2-1.2B-Q4_K_M.gguf --unvalidated --out work
@@ -99,10 +109,11 @@ python -m loom_next port unsloth/LFM2-1.2B-GGUF --weights LFM2-1.2B-Q4_K_M.gguf 
 python -m loom_next record work --kernel-tests ktest.log --gates gates.log
 ```
 
-`record` refuses unless every kernel test passed and the gates report `GATES PASS`. It adds the model's header, config
-and evidence to `corpus/validated.json`. From then on, coverage counts that model's kernels like published ones, so
-`port` builds other models of the architecture without stopping. `evaluate` still judges the 52 published models
-against published packages only.
+`record` refuses unless every kernel test passed and the gates report `GATES PASS`. It adds the model's requirement
+units and the evidence to `loom_next/support.json`. From then on, `port` builds other models of the architecture
+without stopping. `evaluate` still judges the 52 published models against the published ones only.
+`python -m loom_next support` lists what the record holds; `support --import-corpus` re-reads the loom-fun models from
+`corpus/` (after the corpus gains a model).
 
 ### Serve a package
 
@@ -128,25 +139,27 @@ the model needs a review, the run fails and the report explains why.
 ### Reproduce the 52-model test
 
 ```bash
-python -m loom_next evaluate
+python -m loom_next evaluate              # each model built exactly as port would build it
+python -m loom_next evaluate --use all    # with every published input: the regression check, 52/52
 ```
 
-This takes about 3 minutes on a 32-thread CPU. See [docs/evaluation.md](docs/evaluation.md).
+Each takes about 3 minutes on a 32-thread CPU. `--use drafter,tuning,...` gives back only some of the published
+inputs. See [docs/evaluation.md](docs/evaluation.md).
 
 ## What's in the repo
 
 | path | what it is |
 |---|---|
-| `loom_next/cli.py` | the commands: `triage`, `port`, `evaluate`, `record` |
-| `loom_next/triage.py`, `port.py`, `evaluate.py` | one module per command; `triage.stops` decides when `port` stops |
-| `loom_next/coverage.py` | the "N% already published" estimate, and the kernels no published package has |
+| `loom_next/cli.py` | the commands: `triage`, `port`, `evaluate`, `record`, `support` |
+| `loom_next/triage.py`, `port.py`, `evaluate.py`, `record.py` | one module per command; `triage.stops` decides when `port` stops |
+| `loom_next/coverage.py`, `support.py`, `support.json` | the "N% already validated" estimate, the kernels no validated model has, and the record of the validated models (loom-fun's and loom-next's, with their evidence) |
 | `loom_next/workspace.py` | sets up a build workspace (generator + overlay + patch) and runs it |
-| `loom_next/corpus.py`, `gguf_header.py`, `hf.py`, `loom_ir.py` | reading the corpus, GGUF headers, Hugging Face repos and `.loom` kernels |
+| `loom_next/corpus.py`, `gguf_header.py`, `hf.py`, `loom_ir.py` | reading the corpus (for `evaluate`), GGUF headers, Hugging Face repos and `.loom` kernels |
 | `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets (`presets.py`) |
 | `loom_next/overlays/` | per-architecture additions to the generator (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `lfm2moe`, `qwen4exp`) |
-| `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves, and the devices (memory, preset source, measured results) |
-| `corpus/` | every published model: header dumps, published config and tokenizer (`headers/`), build settings (`models.json`); models validated on hardware by loom-next (`validated.json`) |
-| `hub/` | the published loom-fun packages (Loom 0.2.0), without weights |
+| `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves, and the devices (memory, build budget, preset source, measured results) |
+| `corpus/` | the test set of `evaluate`, not an input of `port`: every published model's header dumps, published config and tokenizer (`headers/`), build settings (`models.json`) |
+| `hub/` | the published loom-fun packages (Loom 0.2.0), without weights: what `evaluate` compares with |
 
 The generator, overlays and choices started as a copy of [loom-skills](https://github.com/loom-fun/loom-skills) at tag
 `sdk0.2.0-u5` (commit `33c407da`, MIT, see `LICENSE-loom-skills` and `THIRD_PARTY_NOTICES.md`). loom-next doesn't depend

@@ -27,9 +27,17 @@ def sh(cmd, cwd, env=None):
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
+def build_memory_gib():
+    """The default preset device's build budget (device.json build_memory_gib): not the build machine's RAM."""
+    sys.path.insert(0, CHOICES)
+    import registry
+    return next(d["build_memory_gib"] for d in registry.devices().values() if d.get("build_memory_gib"))
+
+
 def env():
-    """The build environment: programs for both GPU targets (gfx11 and the gfx12 twins), the choices of loom_next/choices."""
-    return dict(os.environ, LOOM_RDNA4="1", LOOM_CHOICES=CHOICES)
+    """The build environment: programs for both GPU targets (gfx11 and the gfx12 twins), the choices of loom_next/choices,
+    and the default device's memory budget for `--memory-gib auto`."""
+    return dict(os.environ, LOOM_RDNA4="1", LOOM_CHOICES=CHOICES, LOOM_MEMORY_CAP_GIB=str(build_memory_gib()))
 
 
 def _provenance():
@@ -71,6 +79,20 @@ def inspect(kit, work, gguf_name):
         return None, o.strip().splitlines()[-1:]
     with open(os.path.join(work, "fresh.json"), encoding="utf-8") as f:
         return json.load(f), [ln for ln in o.splitlines() if ln.startswith(("WARNING", "chat FAIL"))]
+
+
+def vision(kit, work, cfg, repo, mmproj_name):
+    """vision/add_vision.py on the projector stub WORK/MMPROJ_NAME: CFG with its "vision" block from the projector's header
+    (family, image markers, M-RoPE, DeepStack), or unchanged and the reason it stays text-only. -> (cfg, note)."""
+    path = os.path.join(work, "vision_cfg.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=1)
+    rc, o = sh([sys.executable, os.path.join(kit, "vision", "add_vision.py"), path, repo, mmproj_name], work)
+    res = next((json.loads(ln[len("VISION_RESULT "):]) for ln in o.splitlines() if ln.startswith("VISION_RESULT ")), None)
+    if rc or not res or not res.get("vision"):
+        return cfg, (res or {}).get("reason") or o.strip()[-200:]
+    with open(path, encoding="utf-8") as f:
+        return json.load(f), f"{res['family']}, encoder {res['encoder']}"
 
 
 def build(kit, work, cfg, args):

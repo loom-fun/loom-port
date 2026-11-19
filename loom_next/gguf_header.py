@@ -7,8 +7,9 @@ The programs a build generates depend on a GGUF's metadata, tensor infos and fil
     {"version", "alignment", "size", "header_sha256", "kv": [{"key", "type", "raw" | "blob"}],
      "tensors": [[name, dims, type, offset]], "data": {name: {"offset", "b64"}}}
 
-`raw` is the KV value's bytes (base64); values over BLOB_MIN bytes (vocab arrays, merges, chat templates) go to the shared
-content-addressed store corpus/blobs/<sha>.xz so the models of one vocabulary share one copy.  write_stub() rebuilds a sparse
+`raw` is the KV value's bytes (base64); values over BLOB_MIN bytes (vocab arrays, merges, chat templates) go to a shared
+content-addressed store <blobs>/<sha>.xz so the models of one vocabulary share one copy: corpus/blobs/ for the corpus's
+dumps, CACHE (~/.cache/loom-next/blobs, or $LOOM_NEXT_CACHE/blobs) for the headers port and triage read.  write_stub() rebuilds a sparse
 file whose first data_start bytes are the original header byte for byte (checked against header_sha256), zeros elsewhere,
 the original size, and the saved tensor data.
 
@@ -29,6 +30,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BLOBS = os.path.abspath(os.path.join(HERE, "..", "corpus", "blobs"))
+CACHE = os.path.join(os.environ.get("LOOM_NEXT_CACHE") or os.path.join(os.path.expanduser("~"), ".cache", "loom-next"), "blobs")
 BLOB_MIN = 4096
 SCALAR = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
 STRING, ARRAY = 8, 9

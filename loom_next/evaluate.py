@@ -1,13 +1,30 @@
 """`evaluate`: rebuild every published model from its GGUF header with the generator alone and compare its kernels with
-the published package. The stops `port` would make are judged as if each model were new (against the other models)."""
+the published package. The stops `port` would make are judged as if each model were new (against the other models).
+
+By default each model is built exactly as `port` builds it: its GGUF and mmproj headers, the added tokens of its GGUF
+vocabulary, build.py's default settings at the default device's budget, no drafter and no per-model tuning. --use
+gives back some of the published package's own inputs, to measure what each is worth:
+  build      its build settings (corpus/models.json: context, pool, prefill, rows, max tokens)
+  drafter    its drafter for speculative decoding (llm_config draft/drafter/assistant, and its tuned depth)
+  vision     its llm_config vision block, instead of the one add_vision.py derives from the mmproj header
+  tuning     its slug, so the measured per-model data applies: choices/model/<slug>/ and its entries in the devices'
+             results.json (the 16 GB and 890M presets)
+  model_id   its published model id
+  tokenizer  its published tokenizer_min.json
+  all        every one of them: the regression check of the published packages
+"""
 import concurrent.futures as cf
 import json
 import os
 import shutil
 import time
 
-from . import corpus, coverage, loom_ir, workspace
+from . import corpus, coverage, loom_ir, support, workspace
+from .port import added_tokens, build_args, sizing
 from .triage import stops
+
+INPUTS = ("build", "drafter", "vision", "tuning", "model_id", "tokenizer")
+DRAFT_INPUTS = ("draft", "drafter", "assistant")
 
 
 def presets_diff(got, want):
@@ -25,31 +42,84 @@ def presets_diff(got, want):
     return out
 
 
-def rebuild(slug, out):
-    """inspect_gguf.py + build.py on the model's header stubs, with its deployment inputs -> (slug, result, seconds)."""
+def drafted(pcfg):
+    """The published package's drafter kind, or None."""
+    kind = (pcfg.get("drafter") or {}).get("kind") or (pcfg.get("draft") or {}).get("kind")
+    return kind if kind and kind != "none" else None
+
+
+def tuned(slug):
+    """Whether choices/ holds measured data of this model: a choices/model/<slug>/ node or a device results.json entry."""
+    if os.path.isdir(os.path.join(workspace.CHOICES, "model", slug)):
+        return True
+    for root, _, files in os.walk(os.path.join(workspace.CHOICES, "device")):
+        if "results.json" in files and slug in json.load(open(os.path.join(root, "results.json"), encoding="utf-8"))["models"]:
+            return True
+    return False
+
+
+def rebuild(slug, out, use):
+    """inspect_gguf.py + build.py on the model's header stubs, with the published inputs USE -> (slug, result, seconds)."""
     t0 = time.time()
     m, pcfg = corpus.models()[slug], corpus.published_config(slug)
+    main = os.path.basename(pcfg["gguf"])
     work = os.path.join(out, "_work", slug)
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
     try:
         corpus.write_stubs(m, work)
-        shutil.copy(corpus.tokenizer(slug), work)
+        if "tokenizer" in use:
+            shutil.copy(corpus.tokenizer(slug), work)
+        else:
+            json.dump({"added_tokens": added_tokens(os.path.join(work, main))},
+                      open(os.path.join(work, "tokenizer_min.json"), "w"), separators=(",", ":"))
         overlay = workspace.OVERLAY_OF.get(m["arch"])
         kit = workspace.make(work, overlay)
-        cfg, warns = workspace.inspect(kit, work, os.path.basename(pcfg["gguf"]))
+        cfg, warns = workspace.inspect(kit, work, main)
         if cfg is None:
             return slug, {"error": "inspect: " + warns[-1][-200:]}, time.time() - t0
         res = {"overlay": overlay, "warnings": warns, "chat": bool(cfg.get("chat")), "config_diff": corpus.config_diff(cfg, pcfg)}
-        cfg.update({k: pcfg[k] for k in corpus.BUILD_INPUTS if k in pcfg})
-        rc, o = workspace.build(kit, work, cfg, corpus.build_args(m, slug=slug))
+        if "vision" in use:
+            cfg.update({k: pcfg[k] for k in ("vision",) if k in pcfg})
+        elif (mm := next((n for n in m["files"] if "mmproj" in n.lower()), None)):
+            cfg, res["vision_note"] = workspace.vision(kit, work, cfg, m["files"][mm].get("repo", ""), mm)
+        if "drafter" in use:
+            cfg.update({k: pcfg[k] for k in DRAFT_INPUTS if k in pcfg})
+        repo = (corpus.main_file(m) or next(iter(m["files"].values())))["repo"]
+        model_id = m["model_id"] if "model_id" in use else repo.split("/")[-1].lower().removesuffix("-gguf")
+        cfg["model_id"] = pcfg["model_id"] if "model_id" in use and "model_id" in pcfg else model_id
+        if "build" in use:
+            args = [a for a in corpus.build_args(dict(m, model_id=model_id)) if a != "--slug"]
+            if "--draft-depth" in args and "drafter" not in use:
+                i = args.index("--draft-depth")
+                del args[i:i + 2]
+        else:
+            args = build_args(model_id)
+            if "drafter" in use and m["build"].get("draft_depth"):
+                args += ["--draft-depth", str(m["build"]["draft_depth"])]
+        if "tuning" in use:
+            args = ["--slug", slug] + args
+        rc, o = workspace.build(kit, work, cfg, args)
         if rc:
             return slug, dict(res, error="build: " + o.strip().splitlines()[-1][-200:]), time.time() - t0
         got, want = loom_ir.l0set(os.path.join(work, "pkg", "program")), loom_ir.l0set(corpus.programs(slug))
-        res.update(identical=set(got) == set(want), want=len(want), hit=len(set(got) & set(want)),
-                   missing=sorted({want[h][0] for h in set(want) - set(got)})[:12],
-                   presets=presets_diff(json.load(open(os.path.join(work, "pkg", "model.json"), encoding="utf-8"))["presets"],
-                                        json.load(open(os.path.join(corpus.HUB, slug, "model.json"), encoding="utf-8"))["presets"]))
+        presets = json.load(open(os.path.join(work, "pkg", "model.json"), encoding="utf-8"))["presets"]
+        b = sizing(o)
+        b["prefill"] = (next(iter(presets.values())).get("execution") or {}).get("prefill_capacity")
+        inputs = []   # the published inputs this build did not get, and that differ from what it used
+        if "build" not in use and any(m["build"].get(k) is not None and m["build"][k] != v for k, v in b.items()):
+            inputs.append("build " + ", ".join(f"{k} {v} (published {m['build'][k]})" for k, v in b.items()
+                                               if m["build"].get(k) is not None and m["build"][k] != v))
+        if "drafter" not in use and drafted(pcfg):
+            inputs.append(f"drafter {drafted(pcfg)}")
+        if "vision" not in use and ("vision" in pcfg) != ("vision" in cfg):
+            inputs.append(f"vision {'not derived' if 'vision' in pcfg else 'not published'}")
+        if "tuning" not in use and tuned(slug):
+            inputs.append("tuning")
+        res.update(identical=set(got) == set(want), want=len(want), hit=len(set(got) & set(want)), inputs=inputs,
+                   build=b, missing=sorted({want[h][0] for h in set(want) - set(got)})[:12],
+                   presets=presets_diff(presets, json.load(open(os.path.join(corpus.HUB, slug, "model.json"),
+                                                                encoding="utf-8"))["presets"]))
         return slug, res, time.time() - t0
     except Exception as e:  # noqa: BLE001
         return slug, {"error": repr(e)[:300]}, time.time() - t0
@@ -58,31 +128,38 @@ def rebuild(slug, out):
 
 
 def evaluate(a):
+    use = set(INPUTS) if a.use == "all" else {u for u in a.use.split(",") if u}
+    if use - set(INPUTS):
+        raise SystemExit(f"--use: unknown {sorted(use - set(INPUTS))}; one of {', '.join(INPUTS)} or all")
     slugs = [s for s in a.slugs.split(",") if s] or sorted(corpus.models())
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
+    print(f"published inputs given back: {', '.join(sorted(use)) or 'none (exactly what port builds)'}")
     results, t0 = {}, time.time()
     with cf.ProcessPoolExecutor(a.jobs) as ex:
-        for f in cf.as_completed([ex.submit(rebuild, s, out) for s in slugs]):
+        for f in cf.as_completed([ex.submit(rebuild, s, out, use) for s in slugs]):
             s, r, dt = f.result()
             r["seconds"] = round(dt, 1)
             results[s] = r
             state = r.get("error", "")[:120] or ("IDENTICAL" if r["identical"] else f"differs, {r['hit']}/{r['want']} kernels")
             print(f"{s:50} {state}  {dt:.0f}s", flush=True)
     shutil.rmtree(os.path.join(out, "_work"), ignore_errors=True)
-    units = coverage.corpus_units(validated=False)
     for s, r in results.items():
-        new = coverage.score(units[s][1], coverage.published_closures(s, validated=False))["new_units"] if s in units else []
+        m = corpus.models()[s]
+        new = (coverage.score(coverage.units(corpus.header(f))[1], support.pool(s, sources=("loom-fun",)))["new_units"]
+               if (f := corpus.main_file(m)) else [])
         r["stops"] = stops({"chat": r.get("chat")}, r.get("warnings", []), new)
     n = len(results)
     same = sorted(s for s, r in results.items() if r.get("identical"))
     stopped = sorted(s for s, r in results.items() if r["stops"])
     silent = sorted(s for s in results if s not in same and s not in stopped)
+    explained = sorted(s for s in silent if results[s].get("inputs"))
     print()
     for s in sorted(results):
         r = results[s]
         if s not in same:
-            print(f"  {s[:50]:50} {r.get('error') or 'differs: ' + ', '.join(r['missing'][:6])}"[:220])
+            why = f"; published inputs it lacks: {'; '.join(r['inputs'])}" if r.get("inputs") else ""
+            print(f"  {s[:50]:50} {r.get('error') or 'differs: ' + ', '.join(r['missing'][:6])}"[:220] + why[:200])
     for s in sorted(results):
         if results[s].get("identical") and results[s]["config_diff"]:
             print(f"  {s[:50]:50} identical; its published llm_config.json also differs in {results[s]['config_diff']}")
@@ -92,10 +169,16 @@ def evaluate(a):
         if results[s].get("presets"):
             print(f"  {s[:50]:50} model.json presets differ: {'; '.join(results[s]['presets'][:4])}"[:220])
     presets_same = sorted(s for s, r in results.items() if "presets" in r and not r["presets"])
-    print(f"\ngenerator alone, identical to the published package: {len(same)}/{n}")
-    print(f"model.json presets (default + per device) identical to the published ones: {len(presets_same)}/{n}")
+    presets_off = sorted(s for s, r in results.items() if r.get("presets"))
+    presets_explained = [s for s in presets_off if results[s].get("inputs")]
+    print(f"\npublished inputs given back: {', '.join(sorted(use)) or 'none (exactly what port builds)'}")
+    print(f"generator alone, identical to the published package: {len(same)}/{n}")
+    print(f"model.json presets (default + per device) identical to the published ones: {len(presets_same)}/{n}; of the "
+          f"{len(presets_off)} that differ, {len(presets_explained)} were built from other inputs than the published package; "
+          f"unexplained: {sorted(set(presets_off) - set(presets_explained))}")
     print(f"port would stop for a review, judged as if new: {len(stopped)}/{n} ({len(set(stopped) - set(same))} of them not identical)")
-    print(f"not identical and not stopped (silently wrong): {len(silent)}" + (f" {silent}" if silent else ""))
+    print(f"not identical and not stopped: {len(silent)}, {len(explained)} of them built from other inputs than the "
+          f"published package (drafter, build settings, tuning, vision); unexplained: {sorted(set(silent) - set(explained))}")
     secs = sorted(r["seconds"] for r in results.values())
     print(f"time: {n} builds in {time.time() - t0:.0f} s wall clock ({a.jobs} jobs); per model median {secs[n // 2]:.0f} s, "
           f"min {secs[0]:.0f} s, max {secs[-1]:.0f} s")

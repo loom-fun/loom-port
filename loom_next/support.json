@@ -1,0 +1,4253 @@
+{
+ "schema": "loom-next/support/1",
+ "models": {
+  "InternScience-Sage-A1.5-loom": {
+   "arch": "qwen35moe",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/InternScience-Sage-A1.5-loom"
+   }
+  },
+  "XHToken-Spark-X2.5-4B-loom": {
+   "arch": "spark2_5",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/XHToken-Spark-X2.5-4B-loom"
+   }
+  },
+  "bartowski-LFM3-1.7B-loom": {
+   "arch": "lfm3",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-LFM3-1.7B-loom"
+   }
+  },
+  "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom": {
+   "arch": "mellum",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+   }
+  },
+  "bartowski-MiniCPM-V-4.7-35B-A3B-loom": {
+   "arch": "qwen35moe",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-MiniCPM-V-4.7-35B-A3B-loom"
+   }
+  },
+  "bartowski-Nanbeige4.3-33B-loom": {
+   "arch": "llama",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-Nanbeige4.3-33B-loom"
+   }
+  },
+  "bartowski-Ornith-1.5-122B-loom": {
+   "arch": "qwen35moe",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-Ornith-1.5-122B-loom"
+   }
+  },
+  "bartowski-Ornith-1.5-35B-A3B-loom": {
+   "arch": "qwen35moe",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-Ornith-1.5-35B-A3B-loom"
+   }
+  },
+  "bartowski-Ornith-1.5-9B-loom": {
+   "arch": "qwen35",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-Ornith-1.5-9B-loom"
+   }
+  },
+  "bartowski-Qwen2.5-0.5B-Instruct-loom": {
+   "arch": "qwen2",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-Qwen2.5-0.5B-Instruct-loom"
+   }
+  },
+  "bartowski-Qwen2.5-1.5B-Instruct-loom": {
+   "arch": "qwen2",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-Qwen2.5-1.5B-Instruct-loom"
+   }
+  },
+  "bartowski-Qwen2.5-32B-Instruct-loom": {
+   "arch": "qwen2",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-Qwen2.5-32B-Instruct-loom"
+   }
+  },
+  "bartowski-Qwen2.5-7B-Instruct-loom": {
+   "arch": "qwen2",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-Qwen2.5-7B-Instruct-loom"
+   }
+  },
+  "bartowski-Qwen3.8-27B-loom": {
+   "arch": "qwen35",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-Qwen3.8-27B-loom"
+   }
+  },
+  "bartowski-Spark-X2.6-4B-loom": {
+   "arch": "spark2_5",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/bartowski-Spark-X2.6-4B-loom"
+   }
+  },
+  "ggml-org-Flint-loom": {
+   "arch": "flint",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-Flint-loom"
+   }
+  },
+  "ggml-org-LFM2.5-24B-A2B-loom": {
+   "arch": "lfm2moe",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-LFM2.5-24B-A2B-loom"
+   }
+  },
+  "ggml-org-LFM3-Omni-2B-loom": {
+   "arch": "lfm3",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-LFM3-Omni-2B-loom"
+   }
+  },
+  "ggml-org-Laguna-XS-2.1-loom": {
+   "arch": "laguna",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-Laguna-XS-2.1-loom"
+   }
+  },
+  "ggml-org-Muse-Glimmer-30B-loom": {
+   "arch": "muse-glimmer",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-Muse-Glimmer-30B-loom"
+   }
+  },
+  "ggml-org-Qwen2.5-VL-7B-Instruct-loom": {
+   "arch": "qwen2vl",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-Qwen2.5-VL-7B-Instruct-loom"
+   }
+  },
+  "ggml-org-Qwen3-1.7B-loom": {
+   "arch": "qwen3",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-Qwen3-1.7B-loom"
+   }
+  },
+  "ggml-org-Qwen3-14B-loom": {
+   "arch": "qwen3",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-Qwen3-14B-loom"
+   }
+  },
+  "ggml-org-Qwen3-4B-loom": {
+   "arch": "qwen3",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-Qwen3-4B-loom"
+   }
+  },
+  "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom": {
+   "arch": "qwen3moe",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom"
+   }
+  },
+  "ggml-org-Qwen3.6-27B-loom": {
+   "arch": "qwen35",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-Qwen3.6-27B-loom"
+   }
+  },
+  "ggml-org-Qwen3.6-35B-A3B-loom": {
+   "arch": "qwen35moe",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-Qwen3.6-35B-A3B-loom"
+   }
+  },
+  "ggml-org-gemma-3-1b-it-loom": {
+   "arch": "gemma3",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/ggml-org-gemma-3-1b-it-loom"
+   }
+  },
+  "lmstudio-community-Ornith-1.0-35B-loom": {
+   "arch": "qwen35moe",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/lmstudio-community-Ornith-1.0-35B-loom"
+   }
+  },
+  "lmstudio-community-gemma-4-26B-A4B-it-loom": {
+   "arch": "gemma4",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/lmstudio-community-gemma-4-26B-A4B-it-loom"
+   }
+  },
+  "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom": {
+   "arch": "gemma4",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom"
+   }
+  },
+  "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom": {
+   "arch": "llama",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom"
+   }
+  },
+  "unsloth-LFM2-1.2B-GGUF-loom": {
+   "arch": "lfm2",
+   "source": "loom-next",
+   "evidence": {
+    "kernel_tests": "59/59 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "e63be70+lfm2",
+    "device": "gfx1151",
+    "date": "2026-11-18",
+    "repo": "unsloth/LFM2-1.2B-GGUF"
+   }
+  },
+  "unsloth-LFM2-350M-GGUF-loom": {
+   "arch": "lfm2",
+   "source": "loom-next",
+   "evidence": {
+    "kernel_tests": "56/56 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "e63be70+lfm2",
+    "device": "gfx1151",
+    "date": "2026-11-18",
+    "repo": "unsloth/LFM2-350M-GGUF"
+   }
+  },
+  "unsloth-Llama-3.2-3B-Instruct-loom": {
+   "arch": "llama",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Llama-3.2-3B-Instruct-loom"
+   }
+  },
+  "unsloth-Ornith-1.0-9B-loom": {
+   "arch": "qwen35",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Ornith-1.0-9B-loom"
+   }
+  },
+  "unsloth-Qwen3-0.6B-loom": {
+   "arch": "qwen3",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Qwen3-0.6B-loom"
+   }
+  },
+  "unsloth-Qwen3-30B-A3B-Instruct-2507-loom": {
+   "arch": "qwen3moe",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+   }
+  },
+  "unsloth-Qwen3-4B-Instruct-2507-loom": {
+   "arch": "qwen3",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Qwen3-4B-Instruct-2507-loom"
+   }
+  },
+  "unsloth-Qwen3-8B-loom": {
+   "arch": "qwen3",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Qwen3-8B-loom"
+   }
+  },
+  "unsloth-Qwen3-VL-4B-Instruct-loom": {
+   "arch": "qwen3vl",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Qwen3-VL-4B-Instruct-loom"
+   }
+  },
+  "unsloth-Qwen3-VL-8B-Instruct-loom": {
+   "arch": "qwen3vl",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Qwen3-VL-8B-Instruct-loom"
+   }
+  },
+  "unsloth-Qwen3.5-0.8B-loom": {
+   "arch": "qwen35",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Qwen3.5-0.8B-loom"
+   }
+  },
+  "unsloth-Qwen3.5-2B-loom": {
+   "arch": "qwen35",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Qwen3.5-2B-loom"
+   }
+  },
+  "unsloth-Qwen3.5-35B-A3B-loom": {
+   "arch": "qwen35moe",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Qwen3.5-35B-A3B-loom"
+   }
+  },
+  "unsloth-Qwen3.5-4B-loom": {
+   "arch": "qwen35",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Qwen3.5-4B-loom"
+   }
+  },
+  "unsloth-Qwen3.5-9B-loom": {
+   "arch": "qwen35",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-Qwen3.5-9B-loom"
+   }
+  },
+  "unsloth-gemma-4-12B-it-loom": {
+   "arch": "gemma4",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-gemma-4-12B-it-loom"
+   }
+  },
+  "unsloth-gemma-4-26B-A4B-it-qat-loom": {
+   "arch": "gemma4",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-gemma-4-26B-A4B-it-qat-loom"
+   }
+  },
+  "unsloth-gemma-4-31B-it-loom": {
+   "arch": "gemma4",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-gemma-4-31B-it-loom"
+   }
+  },
+  "unsloth-gemma-4-E2B-it-loom": {
+   "arch": "gemma4",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-gemma-4-E2B-it-loom"
+   }
+  },
+  "unsloth-gemma-4-E4B-it-loom": {
+   "arch": "gemma4",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-gemma-4-E4B-it-loom"
+   }
+  },
+  "unsloth-gpt-oss-20b-loom": {
+   "arch": "gpt-oss",
+   "source": "loom-fun",
+   "evidence": {
+    "package": "https://huggingface.co/loom-fun/unsloth-gpt-oss-20b-loom"
+   }
+  },
+  "unsloth-granite-4.1-3b-GGUF-loom": {
+   "arch": "granite",
+   "source": "loom-next",
+   "evidence": {
+    "kernel_tests": "58/58 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'agent': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "0c9cf73",
+    "device": "gfx1151",
+    "date": "2026-11-18",
+    "repo": "unsloth/granite-4.1-3b-GGUF"
+   }
+  }
+ },
+ "units": {
+  "arch:flint": [
+   "ggml-org-Flint-loom"
+  ],
+  "arch:gemma3": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "arch:gemma4": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "arch:gpt-oss": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "arch:granite": [
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "arch:laguna": [
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "arch:lfm2": [
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "arch:lfm2moe": [
+   "ggml-org-LFM2.5-24B-A2B-loom"
+  ],
+  "arch:lfm3": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM3-Omni-2B-loom"
+  ],
+  "arch:llama": [
+   "bartowski-Nanbeige4.3-33B-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom"
+  ],
+  "arch:mellum": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "arch:muse-glimmer": [
+   "ggml-org-Muse-Glimmer-30B-loom"
+  ],
+  "arch:qwen2": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom"
+  ],
+  "arch:qwen2vl": [
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom"
+  ],
+  "arch:qwen3": [
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom"
+  ],
+  "arch:qwen35": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "arch:qwen35moe": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "arch:qwen3moe": [
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+  ],
+  "arch:qwen3vl": [
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom"
+  ],
+  "arch:spark2_5": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Spark-X2.6-4B-loom"
+  ],
+  "fmt:bf16": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "fmt:f32": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "fmt:q4_0": [
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "fmt:q4_k": [
+   "InternScience-Sage-A1.5-loom",
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-gpt-oss-20b-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "fmt:q5_0": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "fmt:q5_k": [
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "fmt:q6_k": [
+   "InternScience-Sage-A1.5-loom",
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "fmt:q8_0": [
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "meta:attention.key_length_swa": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "meta:attention.recurrent_layers[]": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom"
+  ],
+  "meta:attention.rope_pattern[]": [
+   "ggml-org-Flint-loom"
+  ],
+  "meta:attention.scale": [
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "meta:attention.shared_kv_layers": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "meta:attention.sliding_window": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "meta:attention.sliding_window_pattern[]": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "meta:attention.value_length_swa": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "meta:embedding_length_per_layer_input": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "meta:embedding_scale": [
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "meta:expert_count": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "meta:expert_gating_func": [
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "meta:expert_shared_count": [
+   "ggml-org-Flint-loom"
+  ],
+  "meta:expert_used_count": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "meta:expert_weights_norm=True": [
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "meta:expert_weights_scale": [
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "meta:final_logit_softcapping": [
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "meta:full_attention_interval": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "meta:logit_scale": [
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "meta:n_deepstack_layers": [
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom"
+  ],
+  "meta:residual_scale": [
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "meta:rope.dimension_count_swa": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "meta:rope.dimension_sections[]": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "meta:rope.scaling.factor": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "meta:rope.scaling.type=yarn": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "meta:rope.scaling.yarn_attn_factor": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "meta:rope.scaling.yarn_beta_fast": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "meta:rope.scaling.yarn_beta_slow": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "meta:rope.section_order=zyxt": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
+  ],
+  "meta:shortconv.l_cache": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "meta:ssm.conv_kernel": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "meta:ssm.group_count": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "meta:ssm.inner_size": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "meta:ssm.state_size": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "meta:ssm.time_step_rank": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "metakey:expert_weights_norm": [
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "metakey:rope.scaling.type": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "metakey:rope.section_order": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
+  ],
+  "moe:mxfp4:2880:2880:32": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "moe:q4_0:2048:512:256": [
+   "bartowski-Ornith-1.5-35B-A3B-loom"
+  ],
+  "moe:q4_0:2816:1408:128": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "moe:q4_0:512:2048:256": [
+   "bartowski-Ornith-1.5-35B-A3B-loom"
+  ],
+  "moe:q4_0:704:2816:128": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "moe:q4_k:1024:3072:256": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "moe:q4_k:1536:2048:64": [
+   "ggml-org-LFM2.5-24B-A2B-loom"
+  ],
+  "moe:q4_k:2048:1536:64": [
+   "ggml-org-LFM2.5-24B-A2B-loom"
+  ],
+  "moe:q4_k:2048:512:256": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "moe:q4_k:2048:768:128": [
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+  ],
+  "moe:q4_k:2304:896:64": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moe:q4_k:2816:1408:128": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "moe:q4_k:3072:1024:256": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "moe:q4_k:512:2048:256": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom"
+  ],
+  "moe:q4_k:768:2048:128": [
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+  ],
+  "moe:q5_0:704:2816:128": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "moe:q5_0:896:2304:64": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moe:q5_k:1024:3072:256": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "moe:q5_k:2304:896:64": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moe:q5_k:512:2048:256": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "moe:q6_k:1024:3072:256": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "moe:q6_k:1536:2048:64": [
+   "ggml-org-LFM2.5-24B-A2B-loom"
+  ],
+  "moe:q6_k:2048:512:256": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
+  ],
+  "moe:q6_k:2304:896:64": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moe:q6_k:3072:1024:256": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "moe:q6_k:512:2048:256": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom"
+  ],
+  "moe:q6_k:768:2048:128": [
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+  ],
+  "moe:q8_0:2048:512:256": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
+  ],
+  "moe:q8_0:2304:896:64": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moe:q8_0:512:2048:256": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
+  ],
+  "moe:q8_0:704:2816:128": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "moe:q8_0:896:2304:64": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moeK:mxfp4:2880": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "moeK:q4_0:2048": [
+   "bartowski-Ornith-1.5-35B-A3B-loom"
+  ],
+  "moeK:q4_0:2816": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "moeK:q4_0:512": [
+   "bartowski-Ornith-1.5-35B-A3B-loom"
+  ],
+  "moeK:q4_0:704": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "moeK:q4_k:1024": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "moeK:q4_k:1536": [
+   "ggml-org-LFM2.5-24B-A2B-loom"
+  ],
+  "moeK:q4_k:2048": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "moeK:q4_k:2304": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moeK:q4_k:2816": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "moeK:q4_k:3072": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "moeK:q4_k:512": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom"
+  ],
+  "moeK:q4_k:768": [
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+  ],
+  "moeK:q5_0:704": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "moeK:q5_0:896": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moeK:q5_k:1024": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "moeK:q5_k:2304": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moeK:q5_k:512": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "moeK:q6_k:1024": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "moeK:q6_k:1536": [
+   "ggml-org-LFM2.5-24B-A2B-loom"
+  ],
+  "moeK:q6_k:2048": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
+  ],
+  "moeK:q6_k:2304": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moeK:q6_k:3072": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "moeK:q6_k:512": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom"
+  ],
+  "moeK:q6_k:768": [
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+  ],
+  "moeK:q8_0:2048": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
+  ],
+  "moeK:q8_0:2304": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moeK:q8_0:512": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
+  ],
+  "moeK:q8_0:704": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "moeK:q8_0:896": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moefmt:mxfp4": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "moefmt:q4_0": [
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "moefmt:q4_k": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "moefmt:q5_0": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "moefmt:q5_k": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "moefmt:q6_k": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+  ],
+  "moefmt:q8_0": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mv:bf16:1536:8960": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:bf16:2560:10752": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:f32:1536:256": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:f32:2048:128": [
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+  ],
+  "mv:f32:2048:16": [
+   "bartowski-LFM3-1.7B-loom"
+  ],
+  "mv:f32:2048:256": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mv:f32:2048:32": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom"
+  ],
+  "mv:f32:2048:64": [
+   "ggml-org-LFM2.5-24B-A2B-loom"
+  ],
+  "mv:f32:2304:64": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "mv:f32:2560:16": [
+   "bartowski-Spark-X2.6-4B-loom"
+  ],
+  "mv:f32:2560:256": [
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:f32:256:1536": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:f32:256:2560": [
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:f32:2816:128": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mv:f32:2880:32": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "mv:f32:3072:256": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:f32:3072:64": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:f32:3:1024": [
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "mv:f32:3:2048": [
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom"
+  ],
+  "mv:f32:4096:32": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom"
+  ],
+  "mv:f32:4:10240": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mv:f32:4:12288": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:f32:4:6144": [
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom"
+  ],
+  "mv:f32:4:8192": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:f32:5120:48": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:f32:7:2048": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM3-Omni-2B-loom"
+  ],
+  "mv:q4_0:10240:5120": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q4_0:17408:5120": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q4_0:2048:512": [
+   "bartowski-Ornith-1.5-35B-A3B-loom"
+  ],
+  "mv:q4_0:2048:8192": [
+   "bartowski-Ornith-1.5-35B-A3B-loom"
+  ],
+  "mv:q4_0:2112:2816": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mv:q4_0:2816:1024": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mv:q4_0:2816:2048": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mv:q4_0:2816:2112": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mv:q4_0:2816:262144": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mv:q4_0:2816:4096": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mv:q4_0:2816:8192": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mv:q4_0:4096:2048": [
+   "bartowski-Ornith-1.5-35B-A3B-loom"
+  ],
+  "mv:q4_0:4096:2816": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mv:q4_0:5120:1024": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q4_0:5120:12288": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q4_0:5120:17408": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q4_0:512:2048": [
+   "bartowski-Ornith-1.5-35B-A3B-loom"
+  ],
+  "mv:q4_0:6144:5120": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q4_0:8192:2816": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mv:q4_k:10240:2560": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:q4_k:1024:1024": [
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Qwen3-0.6B-loom"
+  ],
+  "mv:q4_k:1024:1152": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "mv:q4_k:1024:2048": [
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mv:q4_k:1024:3072": [
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Qwen3-0.6B-loom"
+  ],
+  "mv:q4_k:1024:3584": [
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mv:q4_k:1024:4096": [
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mv:q4_k:1024:4608": [
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "mv:q4_k:1024:512": [
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mv:q4_k:12288:1536": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q4_k:12288:4096": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:q4_k:15360:3840": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mv:q4_k:1536:12288": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q4_k:1536:1536": [
+   "bartowski-Qwen2.5-1.5B-Instruct-loom"
+  ],
+  "mv:q4_k:1536:2048": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q4_k:1536:256": [
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q4_k:1536:262144": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q4_k:1536:4096": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q4_k:1536:512": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q4_k:1536:6144": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q4_k:1536:8960": [
+   "bartowski-Qwen2.5-1.5B-Instruct-loom"
+  ],
+  "mv:q4_k:16384:5376": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mv:q4_k:17408:5120": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mv:q4_k:18944:3584": [
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom"
+  ],
+  "mv:q4_k:19968:6656": [
+   "ggml-org-Muse-Glimmer-30B-loom"
+  ],
+  "mv:q4_k:2048:100352": [
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "mv:q4_k:2048:1024": [
+   "ggml-org-Qwen3-1.7B-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mv:q4_k:2048:110592": [
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom"
+  ],
+  "mv:q4_k:2048:11776": [
+   "ggml-org-LFM2.5-24B-A2B-loom"
+  ],
+  "mv:q4_k:2048:151936": [
+   "ggml-org-Qwen3-1.7B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+  ],
+  "mv:q4_k:2048:1536": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q4_k:2048:16": [
+   "ggml-org-LFM3-Omni-2B-loom"
+  ],
+  "mv:q4_k:2048:2048": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-Qwen3.5-2B-loom"
+  ],
+  "mv:q4_k:2048:248320": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom"
+  ],
+  "mv:q4_k:2048:2560": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:q4_k:2048:32": [
+   "InternScience-Sage-A1.5-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom"
+  ],
+  "mv:q4_k:2048:4096": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-2B-loom"
+  ],
+  "mv:q4_k:2048:512": [
+   "InternScience-Sage-A1.5-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-2B-loom"
+  ],
+  "mv:q4_k:2048:6144": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-Qwen3.5-2B-loom"
+  ],
+  "mv:q4_k:2048:7168": [
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom"
+  ],
+  "mv:q4_k:2048:7680": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM3-Omni-2B-loom"
+  ],
+  "mv:q4_k:2048:8192": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom"
+  ],
+  "mv:q4_k:21504:5376": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mv:q4_k:22016:7168": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q4_k:2560:1024": [
+   "ggml-org-Qwen3-4B-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:q4_k:2560:10240": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:q4_k:2560:16": [
+   "XHToken-Spark-X2.5-4B-loom"
+  ],
+  "mv:q4_k:2560:2048": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:q4_k:2560:256": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom"
+  ],
+  "mv:q4_k:2560:2560": [
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "mv:q4_k:2560:262144": [
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:q4_k:2560:4096": [
+   "ggml-org-Qwen3-4B-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:q4_k:2560:512": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "mv:q4_k:2560:6144": [
+   "XHToken-Spark-X2.5-4B-loom"
+  ],
+  "mv:q4_k:2560:8192": [
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "mv:q4_k:2560:9216": [
+   "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mv:q4_k:2560:9728": [
+   "ggml-org-Qwen3-4B-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom"
+  ],
+  "mv:q4_k:256:2560": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom"
+  ],
+  "mv:q4_k:27648:5120": [
+   "bartowski-Qwen2.5-32B-Instruct-loom"
+  ],
+  "mv:q4_k:2816:1024": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mv:q4_k:2816:2048": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mv:q4_k:2816:2112": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mv:q4_k:2816:4096": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mv:q4_k:2816:8192": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mv:q4_k:3072:1024": [
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Qwen3-0.6B-loom"
+  ],
+  "mv:q4_k:3072:3072": [
+   "unsloth-Llama-3.2-3B-Instruct-loom"
+  ],
+  "mv:q4_k:3072:8192": [
+   "unsloth-Llama-3.2-3B-Instruct-loom"
+  ],
+  "mv:q4_k:3584:1024": [
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mv:q4_k:3584:152064": [
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom"
+  ],
+  "mv:q4_k:3584:18944": [
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom"
+  ],
+  "mv:q4_k:3584:3584": [
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom"
+  ],
+  "mv:q4_k:3584:512": [
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom"
+  ],
+  "mv:q4_k:3840:15360": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mv:q4_k:3840:2048": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mv:q4_k:3840:262144": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mv:q4_k:3840:4096": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mv:q4_k:3840:512": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mv:q4_k:3840:8192": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mv:q4_k:4096:1024": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:q4_k:4096:12288": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:q4_k:4096:151936": [
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom"
+  ],
+  "mv:q4_k:4096:1536": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q4_k:4096:2048": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+  ],
+  "mv:q4_k:4096:248320": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:q4_k:4096:2560": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:q4_k:4096:2816": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mv:q4_k:4096:2880": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "mv:q4_k:4096:3840": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mv:q4_k:4096:4096": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:q4_k:4096:8192": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:q4_k:4608:1024": [
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "mv:q4_k:4864:896": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom"
+  ],
+  "mv:q4_k:5120:1024": [
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "ggml-org-Qwen3-14B-loom"
+  ],
+  "mv:q4_k:5120:10240": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q4_k:5120:12288": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q4_k:5120:151936": [
+   "ggml-org-Qwen3-14B-loom"
+  ],
+  "mv:q4_k:5120:152064": [
+   "bartowski-Qwen2.5-32B-Instruct-loom"
+  ],
+  "mv:q4_k:5120:17408": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mv:q4_k:5120:248320": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mv:q4_k:5120:27648": [
+   "bartowski-Qwen2.5-32B-Instruct-loom"
+  ],
+  "mv:q4_k:5120:5120": [
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "ggml-org-Qwen3-14B-loom"
+  ],
+  "mv:q4_k:5120:6144": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q4_k:512:2048": [
+   "InternScience-Sage-A1.5-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom"
+  ],
+  "mv:q4_k:5376:16384": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mv:q4_k:5376:2048": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mv:q4_k:5376:21504": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mv:q4_k:5376:262144": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mv:q4_k:5376:4096": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mv:q4_k:5376:8192": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mv:q4_k:6144:1536": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q4_k:6144:2048": [
+   "ggml-org-Flint-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "unsloth-Qwen3.5-2B-loom"
+  ],
+  "mv:q4_k:6656:19968": [
+   "ggml-org-Muse-Glimmer-30B-loom"
+  ],
+  "mv:q4_k:6912:1152": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "mv:q4_k:7168:166912": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q4_k:7168:2048": [
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom"
+  ],
+  "mv:q4_k:7168:22016": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q4_k:7168:7168": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q4_k:7680:2048": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM3-Omni-2B-loom"
+  ],
+  "mv:q4_k:8192:2048": [
+   "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom"
+  ],
+  "mv:q4_k:8192:2560": [
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "mv:q4_k:8192:2816": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mv:q4_k:8192:3072": [
+   "unsloth-Llama-3.2-3B-Instruct-loom"
+  ],
+  "mv:q4_k:8192:3840": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mv:q4_k:8192:5376": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mv:q4_k:8960:1536": [
+   "bartowski-Qwen2.5-1.5B-Instruct-loom"
+  ],
+  "mv:q4_k:9216:2560": [
+   "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mv:q4_k:9728:2560": [
+   "ggml-org-Qwen3-4B-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom"
+  ],
+  "mv:q5_0:1152:1024": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "mv:q5_0:1152:256": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "mv:q5_0:1152:6912": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "mv:q5_0:2112:2816": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mv:q5_0:2880:201088": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "mv:q5_0:2880:4096": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "mv:q5_0:2880:512": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "mv:q5_0:896:128": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom"
+  ],
+  "mv:q5_0:896:4864": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom"
+  ],
+  "mv:q5_0:896:896": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom"
+  ],
+  "mv:q5_k:1024:6144": [
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mv:q5_k:10752:262144": [
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:q5_k:17408:5120": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q5_k:2048:1024": [
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mv:q5_k:2048:128000": [
+   "bartowski-LFM3-1.7B-loom"
+  ],
+  "mv:q5_k:2048:2048": [
+   "unsloth-Qwen3.5-2B-loom"
+  ],
+  "mv:q5_k:2048:6144": [
+   "unsloth-Qwen3.5-2B-loom"
+  ],
+  "mv:q5_k:22016:7168": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q5_k:2560:10240": [
+   "bartowski-Spark-X2.6-4B-loom"
+  ],
+  "mv:q5_k:2560:8192": [
+   "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mv:q5_k:4096:1024": [
+   "bartowski-Ornith-1.5-9B-loom"
+  ],
+  "mv:q5_k:4096:2048": [
+   "bartowski-Ornith-1.5-35B-A3B-loom"
+  ],
+  "mv:q5_k:4096:2560": [
+   "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mv:q5_k:4096:4096": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:q5_k:4096:8192": [
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:q5_k:7168:7168": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q5_k:7680:2048": [
+   "bartowski-LFM3-1.7B-loom"
+  ],
+  "mv:q5_k:8960:262144": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q6_k:10240:2560": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:q6_k:1024:1024": [
+   "unsloth-Qwen3-0.6B-loom"
+  ],
+  "mv:q6_k:1024:151936": [
+   "unsloth-Qwen3-0.6B-loom"
+  ],
+  "mv:q6_k:1024:248320": [
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mv:q6_k:1024:512": [
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mv:q6_k:1024:65536": [
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "mv:q6_k:11776:2048": [
+   "ggml-org-LFM2.5-24B-A2B-loom"
+  ],
+  "mv:q6_k:12288:1536": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q6_k:12288:4096": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:q6_k:15360:3840": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mv:q6_k:1536:151936": [
+   "bartowski-Qwen2.5-1.5B-Instruct-loom"
+  ],
+  "mv:q6_k:1536:256": [
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q6_k:1536:512": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q6_k:17408:5120": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3-14B-loom"
+  ],
+  "mv:q6_k:18944:3584": [
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom"
+  ],
+  "mv:q6_k:2048:100352": [
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "mv:q6_k:2048:1024": [
+   "ggml-org-Qwen3-1.7B-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom"
+  ],
+  "mv:q6_k:2048:110592": [
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom"
+  ],
+  "mv:q6_k:2048:128000": [
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom"
+  ],
+  "mv:q6_k:2048:151936": [
+   "ggml-org-Qwen3-1.7B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+  ],
+  "mv:q6_k:2048:2048": [
+   "bartowski-LFM3-1.7B-loom"
+  ],
+  "mv:q6_k:2048:248320": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mv:q6_k:2048:512": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-2B-loom"
+  ],
+  "mv:q6_k:2048:65536": [
+   "unsloth-LFM2-1.2B-GGUF-loom"
+  ],
+  "mv:q6_k:2048:7680": [
+   "bartowski-LFM3-1.7B-loom"
+  ],
+  "mv:q6_k:2048:8192": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom"
+  ],
+  "mv:q6_k:21504:5376": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mv:q6_k:22016:7168": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q6_k:2560:100352": [
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "mv:q6_k:2560:1024": [
+   "ggml-org-Qwen3-4B-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mv:q6_k:2560:10240": [
+   "bartowski-Spark-X2.6-4B-loom"
+  ],
+  "mv:q6_k:2560:131072": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Spark-X2.6-4B-loom"
+  ],
+  "mv:q6_k:2560:151936": [
+   "ggml-org-Qwen3-4B-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom"
+  ],
+  "mv:q6_k:2560:248320": [
+   "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mv:q6_k:2560:512": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "mv:q6_k:2560:6144": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Spark-X2.6-4B-loom"
+  ],
+  "mv:q6_k:27648:5120": [
+   "bartowski-Qwen2.5-32B-Instruct-loom"
+  ],
+  "mv:q6_k:2816:2048": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mv:q6_k:2816:262144": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mv:q6_k:3072:1024": [
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Qwen3-0.6B-loom"
+  ],
+  "mv:q6_k:3072:128256": [
+   "unsloth-Llama-3.2-3B-Instruct-loom"
+  ],
+  "mv:q6_k:3584:1024": [
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mv:q6_k:3584:152064": [
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom"
+  ],
+  "mv:q6_k:3584:512": [
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom"
+  ],
+  "mv:q6_k:3840:2048": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mv:q6_k:4096:1024": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:q6_k:4096:151936": [
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom"
+  ],
+  "mv:q6_k:4096:248320": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:q6_k:4096:2560": [
+   "bartowski-Spark-X2.6-4B-loom"
+  ],
+  "mv:q6_k:4096:8192": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom"
+  ],
+  "mv:q6_k:4608:1024": [
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "mv:q6_k:4864:896": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom"
+  ],
+  "mv:q6_k:5120:1024": [
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "ggml-org-Qwen3-14B-loom"
+  ],
+  "mv:q6_k:5120:10240": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q6_k:5120:12288": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q6_k:5120:151936": [
+   "ggml-org-Qwen3-14B-loom"
+  ],
+  "mv:q6_k:5120:152064": [
+   "bartowski-Qwen2.5-32B-Instruct-loom"
+  ],
+  "mv:q6_k:5120:17408": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q6_k:5120:248320": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mv:q6_k:5120:6144": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q6_k:512:2048": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom"
+  ],
+  "mv:q6_k:5376:4096": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mv:q6_k:6144:1536": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:q6_k:6144:2048": [
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "unsloth-Qwen3.5-2B-loom"
+  ],
+  "mv:q6_k:6144:5120": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q6_k:6912:1152": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "mv:q6_k:7168:1024": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q6_k:7168:166912": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q6_k:7168:2048": [
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom"
+  ],
+  "mv:q6_k:7168:22016": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q6_k:7168:7168": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q6_k:7680:2048": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM3-Omni-2B-loom"
+  ],
+  "mv:q6_k:8192:2048": [
+   "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom"
+  ],
+  "mv:q6_k:8192:2560": [
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "mv:q6_k:8192:3072": [
+   "unsloth-Llama-3.2-3B-Instruct-loom"
+  ],
+  "mv:q6_k:8960:1536": [
+   "bartowski-Qwen2.5-1.5B-Instruct-loom"
+  ],
+  "mv:q6_k:9216:2560": [
+   "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mv:q6_k:9728:2560": [
+   "ggml-org-Qwen3-4B-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom"
+  ],
+  "mv:q8_0:1024:16": [
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mv:q8_0:1024:2048": [
+   "ggml-org-Flint-loom"
+  ],
+  "mv:q8_0:1024:3072": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:q8_0:10752:262144": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom"
+  ],
+  "mv:q8_0:1152:256": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "mv:q8_0:1152:262144": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "mv:q8_0:17408:5120": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q8_0:2048:1024": [
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "mv:q8_0:2048:150144": [
+   "ggml-org-Flint-loom"
+  ],
+  "mv:q8_0:2048:151936": [
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom"
+  ],
+  "mv:q8_0:2048:16": [
+   "unsloth-Qwen3.5-2B-loom"
+  ],
+  "mv:q8_0:2048:2048": [
+   "bartowski-LFM3-1.7B-loom"
+  ],
+  "mv:q8_0:2048:248144": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
+  ],
+  "mv:q8_0:2048:248320": [
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mv:q8_0:2048:32": [
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mv:q8_0:2048:4096": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mv:q8_0:2048:48": [
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "mv:q8_0:2048:512": [
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mv:q8_0:2048:6144": [
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "mv:q8_0:2048:64": [
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "mv:q8_0:2048:8192": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mv:q8_0:2112:2816": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mv:q8_0:2304:4096": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "mv:q8_0:2304:512": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "mv:q8_0:2304:98304": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "mv:q8_0:2560:262144": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom"
+  ],
+  "mv:q8_0:2560:32": [
+   "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mv:q8_0:2880:201088": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "mv:q8_0:2880:512": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "mv:q8_0:3072:1024": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:q8_0:3072:12288": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:q8_0:3072:16384": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:q8_0:3072:248320": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:q8_0:3072:512": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:q8_0:3072:8192": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:q8_0:4096:2048": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mv:q8_0:4096:2304": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "mv:q8_0:4096:32": [
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mv:q8_0:4096:4096": [
+   "bartowski-Ornith-1.5-9B-loom"
+  ],
+  "mv:q8_0:4096:6656": [
+   "ggml-org-Muse-Glimmer-30B-loom"
+  ],
+  "mv:q8_0:5120:1024": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mv:q8_0:5120:10240": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mv:q8_0:5120:12288": [
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mv:q8_0:5120:17408": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:q8_0:5120:48": [
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mv:q8_0:5120:6144": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mv:q8_0:512:2048": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mv:q8_0:6144:5120": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mv:q8_0:6656:202048": [
+   "ggml-org-Muse-Glimmer-30B-loom"
+  ],
+  "mv:q8_0:6656:256": [
+   "ggml-org-Muse-Glimmer-30B-loom"
+  ],
+  "mv:q8_0:6656:4096": [
+   "ggml-org-Muse-Glimmer-30B-loom"
+  ],
+  "mv:q8_0:7168:1024": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q8_0:7168:7168": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mv:q8_0:8192:3072": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:q8_0:896:128": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom"
+  ],
+  "mv:q8_0:896:151936": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom"
+  ],
+  "mvK:bf16:1536": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mvK:bf16:2560": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mvK:f32:1536": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mvK:f32:2048": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mvK:f32:2304": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "mvK:f32:256": [
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mvK:f32:2560": [
+   "bartowski-Spark-X2.6-4B-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mvK:f32:2816": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mvK:f32:2880": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "mvK:f32:3": [
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "mvK:f32:3072": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mvK:f32:4": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mvK:f32:4096": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom"
+  ],
+  "mvK:f32:5120": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mvK:f32:7": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM3-Omni-2B-loom"
+  ],
+  "mvK:q4_0:10240": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mvK:q4_0:17408": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mvK:q4_0:2048": [
+   "bartowski-Ornith-1.5-35B-A3B-loom"
+  ],
+  "mvK:q4_0:2112": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mvK:q4_0:2816": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mvK:q4_0:4096": [
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mvK:q4_0:512": [
+   "bartowski-Ornith-1.5-35B-A3B-loom"
+  ],
+  "mvK:q4_0:5120": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mvK:q4_0:6144": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mvK:q4_0:8192": [
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "mvK:q4_k:1024": [
+   "ggml-org-gemma-3-1b-it-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mvK:q4_k:10240": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mvK:q4_k:12288": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mvK:q4_k:1536": [
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mvK:q4_k:15360": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mvK:q4_k:16384": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mvK:q4_k:17408": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mvK:q4_k:18944": [
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom"
+  ],
+  "mvK:q4_k:19968": [
+   "ggml-org-Muse-Glimmer-30B-loom"
+  ],
+  "mvK:q4_k:2048": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mvK:q4_k:21504": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mvK:q4_k:22016": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mvK:q4_k:256": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom"
+  ],
+  "mvK:q4_k:2560": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "mvK:q4_k:27648": [
+   "bartowski-Qwen2.5-32B-Instruct-loom"
+  ],
+  "mvK:q4_k:2816": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mvK:q4_k:3072": [
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Qwen3-0.6B-loom"
+  ],
+  "mvK:q4_k:3584": [
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mvK:q4_k:3840": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mvK:q4_k:4096": [
+   "InternScience-Sage-A1.5-loom",
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "mvK:q4_k:4608": [
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "mvK:q4_k:4864": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom"
+  ],
+  "mvK:q4_k:512": [
+   "InternScience-Sage-A1.5-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom"
+  ],
+  "mvK:q4_k:5120": [
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mvK:q4_k:5376": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mvK:q4_k:6144": [
+   "ggml-org-Flint-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mvK:q4_k:6656": [
+   "ggml-org-Muse-Glimmer-30B-loom"
+  ],
+  "mvK:q4_k:6912": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "mvK:q4_k:7168": [
+   "bartowski-Nanbeige4.3-33B-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom"
+  ],
+  "mvK:q4_k:7680": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM3-Omni-2B-loom"
+  ],
+  "mvK:q4_k:8192": [
+   "ggml-org-Laguna-XS-2.1-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "mvK:q4_k:8960": [
+   "bartowski-Qwen2.5-1.5B-Instruct-loom"
+  ],
+  "mvK:q4_k:9216": [
+   "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mvK:q4_k:9728": [
+   "ggml-org-Qwen3-4B-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom"
+  ],
+  "mvK:q5_0:1152": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "mvK:q5_0:2112": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mvK:q5_0:2880": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "mvK:q5_0:896": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom"
+  ],
+  "mvK:q5_k:1024": [
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mvK:q5_k:10752": [
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mvK:q5_k:17408": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mvK:q5_k:2048": [
+   "bartowski-LFM3-1.7B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom"
+  ],
+  "mvK:q5_k:22016": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mvK:q5_k:2560": [
+   "bartowski-Spark-X2.6-4B-loom",
+   "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mvK:q5_k:4096": [
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mvK:q5_k:7168": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mvK:q5_k:7680": [
+   "bartowski-LFM3-1.7B-loom"
+  ],
+  "mvK:q5_k:8960": [
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mvK:q6_k:1024": [
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mvK:q6_k:10240": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "mvK:q6_k:11776": [
+   "ggml-org-LFM2.5-24B-A2B-loom"
+  ],
+  "mvK:q6_k:12288": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mvK:q6_k:1536": [
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mvK:q6_k:15360": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mvK:q6_k:17408": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3-14B-loom"
+  ],
+  "mvK:q6_k:18944": [
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom"
+  ],
+  "mvK:q6_k:2048": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mvK:q6_k:21504": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mvK:q6_k:22016": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mvK:q6_k:2560": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "mvK:q6_k:27648": [
+   "bartowski-Qwen2.5-32B-Instruct-loom"
+  ],
+  "mvK:q6_k:2816": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mvK:q6_k:3072": [
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Qwen3-0.6B-loom"
+  ],
+  "mvK:q6_k:3584": [
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mvK:q6_k:3840": [
+   "unsloth-gemma-4-12B-it-loom"
+  ],
+  "mvK:q6_k:4096": [
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mvK:q6_k:4608": [
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "mvK:q6_k:4864": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom"
+  ],
+  "mvK:q6_k:512": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom"
+  ],
+  "mvK:q6_k:5120": [
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mvK:q6_k:5376": [
+   "unsloth-gemma-4-31B-it-loom"
+  ],
+  "mvK:q6_k:6144": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mvK:q6_k:6912": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "mvK:q6_k:7168": [
+   "bartowski-Nanbeige4.3-33B-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom"
+  ],
+  "mvK:q6_k:7680": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM3-Omni-2B-loom"
+  ],
+  "mvK:q6_k:8192": [
+   "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "mvK:q6_k:8960": [
+   "bartowski-Qwen2.5-1.5B-Instruct-loom"
+  ],
+  "mvK:q6_k:9216": [
+   "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mvK:q6_k:9728": [
+   "ggml-org-Qwen3-4B-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom"
+  ],
+  "mvK:q8_0:1024": [
+   "bartowski-Ornith-1.5-122B-loom",
+   "ggml-org-Flint-loom",
+   "unsloth-Qwen3.5-0.8B-loom"
+  ],
+  "mvK:q8_0:10752": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom"
+  ],
+  "mvK:q8_0:1152": [
+   "ggml-org-gemma-3-1b-it-loom"
+  ],
+  "mvK:q8_0:17408": [
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mvK:q8_0:2048": [
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mvK:q8_0:2112": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+  ],
+  "mvK:q8_0:2304": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "mvK:q8_0:2560": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mvK:q8_0:2880": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "mvK:q8_0:3072": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mvK:q8_0:4096": [
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "mvK:q8_0:512": [
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "mvK:q8_0:5120": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mvK:q8_0:6144": [
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom"
+  ],
+  "mvK:q8_0:6656": [
+   "ggml-org-Muse-Glimmer-30B-loom"
+  ],
+  "mvK:q8_0:7168": [
+   "bartowski-Nanbeige4.3-33B-loom"
+  ],
+  "mvK:q8_0:8192": [
+   "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mvK:q8_0:896": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom"
+  ],
+  "role:blk.attn_gate.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "role:blk.attn_k.bias": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.attn_k.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-gpt-oss-20b-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.attn_k_norm.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "role:blk.attn_norm.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-gpt-oss-20b-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.attn_output.bias": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.attn_output.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-gpt-oss-20b-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.attn_q.bias": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.attn_q.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-gpt-oss-20b-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.attn_q_norm.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "role:blk.attn_qkv.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "role:blk.attn_sinks.weight": [
+   "ggml-org-Flint-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.attn_v.bias": [
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.attn_v.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-gpt-oss-20b-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.exp_probs_b.bias": [
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom"
+  ],
+  "role:blk.ffn_down.weight": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.ffn_down_exps.bias": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.ffn_down_exps.scale": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "role:blk.ffn_down_exps.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.ffn_down_shexp.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "role:blk.ffn_gate.weight": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.ffn_gate_exps.bias": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.ffn_gate_exps.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.ffn_gate_inp.bias": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.ffn_gate_inp.scale": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "role:blk.ffn_gate_inp.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.ffn_gate_inp_shexp.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "role:blk.ffn_gate_shexp.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "role:blk.ffn_gate_up_exps.weight": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "role:blk.ffn_norm.weight": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.ffn_up.weight": [
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.ffn_up_exps.bias": [
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.ffn_up_exps.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.ffn_up_shexp.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom"
+  ],
+  "role:blk.inp_gate.weight": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "role:blk.layer_output_scale.weight": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "role:blk.nextn.eh_proj.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "role:blk.nextn.enorm.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "role:blk.nextn.hnorm.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "role:blk.nextn.shared_head_norm.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Qwen3.8-27B-loom"
+  ],
+  "role:blk.post_attention_norm.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:blk.post_ffw_norm.weight": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "role:blk.post_ffw_norm_1.weight": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "role:blk.post_ffw_norm_2.weight": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "role:blk.post_norm.weight": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "role:blk.pre_ffw_norm_2.weight": [
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom"
+  ],
+  "role:blk.proj.weight": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "role:blk.shortconv.conv.weight": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "role:blk.shortconv.in_proj.weight": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "role:blk.shortconv.out_proj.weight": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom"
+  ],
+  "role:blk.ssm_a": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "role:blk.ssm_alpha.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "role:blk.ssm_beta.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "role:blk.ssm_conv1d.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "role:blk.ssm_dt.bias": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "role:blk.ssm_norm.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "role:blk.ssm_out.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom"
+  ],
+  "role:output.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gpt-oss-20b-loom"
+  ],
+  "role:output_norm.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-gpt-oss-20b-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:per_layer_model_proj.weight": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "role:per_layer_proj_norm.weight": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "role:per_layer_token_embd.weight": [
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "role:rope_freqs.weight": [
+   "bartowski-LFM3-1.7B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "role:token_embd.weight": [
+   "InternScience-Sage-A1.5-loom",
+   "XHToken-Spark-X2.5-4B-loom",
+   "bartowski-LFM3-1.7B-loom",
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "bartowski-Nanbeige4.3-33B-loom",
+   "bartowski-Ornith-1.5-122B-loom",
+   "bartowski-Ornith-1.5-35B-A3B-loom",
+   "bartowski-Ornith-1.5-9B-loom",
+   "bartowski-Qwen2.5-0.5B-Instruct-loom",
+   "bartowski-Qwen2.5-1.5B-Instruct-loom",
+   "bartowski-Qwen2.5-32B-Instruct-loom",
+   "bartowski-Qwen2.5-7B-Instruct-loom",
+   "bartowski-Qwen3.8-27B-loom",
+   "bartowski-Spark-X2.6-4B-loom",
+   "ggml-org-Flint-loom",
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "ggml-org-LFM3-Omni-2B-loom",
+   "ggml-org-Laguna-XS-2.1-loom",
+   "ggml-org-Muse-Glimmer-30B-loom",
+   "ggml-org-Qwen2.5-VL-7B-Instruct-loom",
+   "ggml-org-Qwen3-1.7B-loom",
+   "ggml-org-Qwen3-14B-loom",
+   "ggml-org-Qwen3-4B-loom",
+   "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "ggml-org-Qwen3.6-27B-loom",
+   "ggml-org-Qwen3.6-35B-A3B-loom",
+   "ggml-org-gemma-3-1b-it-loom",
+   "lmstudio-community-Ornith-1.0-35B-loom",
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom",
+   "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-0.6B-loom",
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "unsloth-Qwen3-VL-8B-Instruct-loom",
+   "unsloth-Qwen3.5-0.8B-loom",
+   "unsloth-Qwen3.5-2B-loom",
+   "unsloth-Qwen3.5-35B-A3B-loom",
+   "unsloth-Qwen3.5-4B-loom",
+   "unsloth-Qwen3.5-9B-loom",
+   "unsloth-gemma-4-12B-it-loom",
+   "unsloth-gemma-4-26B-A4B-it-qat-loom",
+   "unsloth-gemma-4-31B-it-loom",
+   "unsloth-gemma-4-E2B-it-loom",
+   "unsloth-gemma-4-E4B-it-loom",
+   "unsloth-gpt-oss-20b-loom",
+   "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:token_embd_norm.weight": [
+   "ggml-org-LFM2.5-24B-A2B-loom",
+   "unsloth-LFM2-1.2B-GGUF-loom",
+   "unsloth-LFM2-350M-GGUF-loom"
+  ]
+ }
+}

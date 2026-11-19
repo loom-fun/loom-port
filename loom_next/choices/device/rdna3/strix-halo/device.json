@@ -12,6 +12,8 @@
   "short": "Strix Halo",
   "memory": null,
   "memory_bytes": null,
+  "build_memory_gib": 75,
+  "build_memory_note": "the memory budget build.py sizes the default preset's context and KV pool to (LOOM_MEMORY_CAP_GIB): its own rule, 60 % of RAM, on a 128 GB Strix Halo, whatever machine builds the package. With it, build.py's defaults give the published context, pool and prefill of 48 of the 52 loom-fun GGUF packages",
   "card": {
     "runner": "Strix Halo",
     "tag": "strix-halo",

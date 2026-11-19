@@ -28,6 +28,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Remove the published packages
+        # port must not read them: corpus/ and hub/ are evaluate's test set
+        run: rm -rf corpus hub
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
