@@ -479,7 +479,8 @@ def patch_system_lead(text):
     """control.loom for a template whose first system block always opens with its default system prompt
     (chat_probe.system_lead, Spark-X2.5): chat_begin renders system_prefix + lead [+ reasoning instructions] + [tools
     block + tools_system_separator + system message | system_lead_separator + system message] + suffix for every
-    request, and the first system message always merges into it. Other packages' control.loom is unchanged."""
+    request, and the first system message always merges into it. With system_lead_after (Qwythos) the lead closes
+    the block instead, after system_lead_separator. Other packages' control.loom is unchanged."""
     assert not chat["tools_after_system"] and not chat.get("default_system"), "system_lead: tools before the system message only"
     text = sub(text, 'global.rodata.def @default_system = bytes("@@HEX_DEFAULT_SYSTEM@@")\n',
                'global.rodata.def @default_system = bytes("@@HEX_DEFAULT_SYSTEM@@")\n\n'
@@ -489,19 +490,32 @@ def patch_system_lead(text):
             ("  %lead = func.call @join(%lead_base, %instructions) : (buffer, buffer) -> (buffer)\n" if instructions else
              "  %lead = func.call @join(%lead_base, %empty) : (buffer, buffer) -> (buffer)\n"))
     text = sub(text, "  %rendered = scf.if %has_tools -> (buffer) {\n", lead + "  %rendered = scf.if %has_tools -> (buffer) {\n")
-    text = sub(text, "    %block = func.call @join4(%system_prefix, %merged, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)\n",
-               "    %block = func.call @join4(%system_prefix, %lead, %merged, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)\n")
-    text = sub(text, """    %block = scf.if %use_default -> (buffer) {
+    old_default = """    %block = scf.if %use_default -> (buffer) {
       %value = func.call @join4(%system_prefix, %default_system, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
       scf.yield %value : buffer
     } else {
       scf.yield %empty : buffer
     }
-""", """    %lead_body_length = buffer.length %system_body
+"""
+    lead_separator = """    %lead_body_length = buffer.length %system_body
     %lead_has_body = index.cmp ne, %lead_body_length, %origin : offset
     %lead_separator_value = global.load @system_lead_separator : buffer
     %lead_separator = scf.select %lead_has_body, %lead_separator_value, %empty : buffer
-    %lead_text = func.call @join(%lead, %lead_separator) : (buffer, buffer) -> (buffer)
+"""
+    if chat.get("system_lead_after"):   # Qwythos: [tools block + separator] [system message + separator] lead
+        assert not instructions, "system_lead_after with reasoning instructions"
+        text = sub(text, "    %block = func.call @join4(%system_prefix, %merged, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)\n",
+                   """    %tail_separator = global.load @system_lead_separator : buffer
+    %tail = func.call @join(%tail_separator, %lead) : (buffer, buffer) -> (buffer)
+    %block = func.call @join4(%system_prefix, %merged, %tail, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
+""")
+        text = sub(text, old_default, lead_separator + """    %body_text = func.call @join(%system_body, %lead_separator) : (buffer, buffer) -> (buffer)
+    %block = func.call @join4(%system_prefix, %body_text, %lead, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
+""")
+    else:
+        text = sub(text, "    %block = func.call @join4(%system_prefix, %merged, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)\n",
+                   "    %block = func.call @join4(%system_prefix, %lead, %merged, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)\n")
+        text = sub(text, old_default, lead_separator + """    %lead_text = func.call @join(%lead, %lead_separator) : (buffer, buffer) -> (buffer)
     %block = func.call @join4(%system_prefix, %lead_text, %system_body, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
 """)
     return sub(text, "  %consumed = scalar.andi %has_tools, %first_system : i1\n", "  %consumed = scalar.ori %first_system, %false : i1\n")

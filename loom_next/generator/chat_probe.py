@@ -408,7 +408,19 @@ def derive(template_text, bos="", eos=""):
         notes.append(f"the template prints {eos!r} in place of the generation prompt: not part of the user suffix")
     chat["suffix"] = single[single.index("USERPROBE1") + len("USERPROBE1"):]
     gap = between(r, "SYSPROBE", "USERPROBE1")
-    if not gap.startswith(chat["suffix"]):
+    head = single[:single.index("USERPROBE1")]
+    head = head[len(bos):] if bos and head.startswith(bos) else head
+    rest = head[len(chat["system_prefix"]):] if head.startswith(chat["system_prefix"]) else ""
+    if not gap.startswith(chat["suffix"]) and chat["suffix"] in rest and len(gap) > len(rest) and gap.endswith(rest):
+        # A default system prompt that always closes the first system block, after the system message (Qwythos:
+        # SYS + '\n\n' + 'You are Qwythos, ...'): system_lead with system_lead_after.
+        lead = rest[:rest.index(chat["suffix"])]
+        chat["system_lead"], chat["system_lead_after"] = lead, True
+        chat["system_lead_separator"] = gap[:len(gap) - len(rest)]
+        chat["user_prefix"] = rest[len(lead) + len(chat["suffix"]):]
+        notes.append(f"every first system block closes with the default system prompt {lead[:60]!r}; a system message "
+                     f"precedes it before {chat['system_lead_separator']!r} (system_lead_after)")
+    elif not gap.startswith(chat["suffix"]):
         # Per-role closing tags (Laguna: '<system>..</system>\n', '<user>..</user>\n', '<assistant>..</assistant>\n'):
         # the user suffix with the role's name (system_suffix / assistant_suffix, present only when they differ).
         cand = chat["suffix"].replace("user", "system")
@@ -449,7 +461,11 @@ def derive(template_text, bos="", eos=""):
     elif default and default == chat["system_prefix"] + sys_suffix(chat):
         chat["system_preamble"] = ""
         notes.append("the system block is always printed, empty without a system message (system_preamble '')")
-    if default and "system_preamble" not in chat and not (default.startswith(chat["system_prefix"]) and default.endswith(sys_suffix(chat))):
+    if chat.get("system_lead_after"):
+        chat["default_system"] = ""
+        if efforts:
+            raise ProbeError("reasoning instructions with a default system prompt after the system message (not modeled)")
+    elif default and "system_preamble" not in chat and not (default.startswith(chat["system_prefix"]) and default.endswith(sys_suffix(chat))):
         system_lead(T, chat, default, bos, kw0, notes)   # raises when it is not that shape either
         bos = chat["bos"]
     elif default:
@@ -673,6 +689,11 @@ def tools_block(T, chat, notes, bos, kw0):
             raise ProbeError(f"tools are not rendered as a system block: {block[:200]!r}")
         body = block[len(chat["system_prefix"]):len(block) - len(sys_suffix(chat))]
         lead = chat.get("system_lead", "")
+        tail = chat["system_lead_separator"] + lead if chat.get("system_lead_after") else ""
+        if tail:
+            if not body.endswith(tail):
+                raise ProbeError(f"tools block is not followed by the default system prompt: {body[-200:]!r}")
+            body, lead = body[:len(body) - len(tail)], ""
         if lead:
             if not body.startswith(lead):
                 raise ProbeError(f"tools block does not follow the default system prompt: {body[:200]!r}")
@@ -691,6 +712,10 @@ def tools_block(T, chat, notes, bos, kw0):
         s_body = t_sys[:t_sys.index("USERPROBE1")]
         s_body = s_body[len(bos) if bos and s_body.startswith(bos) else 0:]
         s_body = s_body[len(chat["system_prefix"]):len(s_body) - len(chat["user_prefix"]) - len(sys_suffix(chat))]
+        if tail:
+            if not s_body.endswith(tail):
+                raise ProbeError(f"tools and system message are not followed by the default system prompt: {s_body[-200:]!r}")
+            s_body = s_body[:len(s_body) - len(tail)]
         if lead:
             s_body = s_body[len(lead):] if s_body.startswith(lead) else s_body
             if s_body.startswith("SYSPROBE"):
@@ -860,6 +885,9 @@ def simulate(chat, messages, tools=None, gen=False, enable_thinking=None, reason
     if preamble:
         lead = chat["system_preamble_tools"] if tools else chat["system_preamble"]
         out += chat["system_prefix"] + lead + body + chat["suffix"]
+    elif system_lead and chat.get("system_lead_after"):   # the tools block, the first system message, then the default prompt
+        rest = tb + (chat["tools_system_separator"] + body if body else "") if tools else body
+        out += chat["system_prefix"] + rest + (chat["system_lead_separator"] if rest else "") + system_lead + sys_suffix(chat)
     elif system_lead:   # the default prompt (+ effort instructions), the tools block, then the first system message
         rest = (tb if tools else "") + ((chat["tools_system_separator"] if tools else chat["system_lead_separator"]) + body if body else "")
         out += chat["system_prefix"] + system_lead + instr + rest + sys_suffix(chat)
