@@ -1,5 +1,5 @@
 diff --git a/chat_probe.py b/chat_probe.py
-index bb6a532..eada6e2 100644
+index d18f1bf..1f932fc 100644
 --- a/chat_probe.py
 +++ b/chat_probe.py
 @@ -18,6 +18,7 @@ usage: python chat_probe.py TEMPLATE_SOURCE [OUT.json]
@@ -10,7 +10,7 @@ index bb6a532..eada6e2 100644
  import sys
  
  import jinja2
-@@ -360,6 +361,8 @@ def role_suffixes(T, chat, r, gap, up, single, kw0, notes):
+@@ -376,6 +377,8 @@ def role_suffixes(T, chat, r, gap, up, single, kw0, notes):
  
  def derive(template_text, bos="", eos=""):
      T = Template(template_text, bos, eos)
@@ -19,7 +19,7 @@ index bb6a532..eada6e2 100644
      notes = []
      chat = {}
      # BOS: emitted by the control program at the very start when the template prints it.
-@@ -667,10 +670,6 @@ def tools_block(T, chat, notes, bos, kw0):
+@@ -695,10 +698,6 @@ def tools_block(T, chat, notes, bos, kw0):
              rest = s_body[len("SYSPROBE"):]
              lead = rest[:rest.index(printed[0]) - len(line)]
              body_start = len(lead) - len(lead.lstrip())
@@ -30,7 +30,7 @@ index bb6a532..eada6e2 100644
              chat["tools_system_separator"], chat["tools_prefix"] = lead[:body_start], lead[body_start:]
          elif s_body.endswith("SYSPROBE"):
              chat["tools_after_system"] = False
-@@ -795,6 +794,8 @@ def tools_block(T, chat, notes, bos, kw0):
+@@ -823,6 +822,8 @@ def tools_block(T, chat, notes, bos, kw0):
  
  def simulate(chat, messages, tools=None, gen=False, enable_thinking=None, reasoning_effort=None):
      """Python model of control.loom's rendering (chat_begin + chat_message + chat_end)."""
@@ -39,7 +39,7 @@ index bb6a532..eada6e2 100644
      tools = None if chat.get("call_format") == "none" else tools   # a chat-only block ignores tools, as its template does
      trim = (lambda s: s.strip()) if chat["trim_content"] else (lambda s: s)
      out = chat.get("bos", "")
-@@ -892,6 +893,8 @@ def render_calls(chat, tool_calls):
+@@ -922,6 +923,8 @@ def render_calls(chat, tool_calls):
  
  
  def render_call(chat, call):
@@ -48,8 +48,8 @@ index bb6a532..eada6e2 100644
      args = call["arguments"]
      if chat["call_format"] == "hermes":
          a = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
-@@ -981,6 +984,315 @@ CONVERSATIONS = [
- ]
+@@ -1015,6 +1018,315 @@ REASONING_HISTORY = ("reasoning in history", [{"role": "user", "content": "One"}
+                                               {"role": "user", "content": "Three"}], None)
  
  
 +# Gemma 4 look-ahead cases: a multi-step tool loop inside one model turn, a tool result followed by a
@@ -364,10 +364,10 @@ index bb6a532..eada6e2 100644
  def verify(template_text, chat, bos="", eos=""):
      """Returns [(name, ok, detail)]: template render vs simulate() for each conversation."""
      T = Template(template_text, bos, eos)
-@@ -993,11 +1305,15 @@ def verify(template_text, chat, bos="", eos=""):
-         if chat["call_format"] == "json" else []
-     if chat.get("tools_format") == "xml":
+@@ -1029,11 +1341,15 @@ def verify(template_text, chat, bos="", eos=""):
          extra.append(("typed tool declarations", [{"role": "user", "content": "Edit it"}], TYPED_TOOLS))
+     if chat["think_open"]:
+         extra.append(REASONING_HISTORY)
 -    for name, msgs, tools in CONVERSATIONS + extra:
 +    for name, msgs, tools in CONVERSATIONS + extra + (GEMMA4_CONVERSATIONS if chat.get("format") == "gemma4" else []):
          for kw in ({},) if chat["thinking"] != "toggle" else ({"enable_thinking": True}, {"enable_thinking": False}):
@@ -382,7 +382,7 @@ index bb6a532..eada6e2 100644
              except ProbeError as e:
                  results.append((label, None, f"template refuses: {e}"))
          # Every other reasoning effort the template's instructions support (the default is covered above).
-@@ -1096,3 +1412,21 @@ def main():
+@@ -1132,3 +1448,21 @@ def main():
  
  if __name__ == "__main__":
      main()

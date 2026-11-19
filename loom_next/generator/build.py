@@ -558,6 +558,28 @@ def patch_history_think_before(text):
     return sub(text, "func.call @join4(%open, %thought, %close, %empty)", "func.call @join4(%open, %kept_thought, %close, %empty)")
 
 
+def patch_think_empty(text):
+    """control.loom for a template that spells an empty think block differently from THINK_OPEN + THINK_CLOSE
+    (chat.think_empty, Granite 4.2: '<think></think>' vs '<think>\\n' R '\\n</think>\\n'); a turn before the last user
+    query that had reasoning follows it with chat.think_empty_tail (what the template kept after the close tag).
+    Without the field control.loom is unchanged."""
+    text = sub(text, 'global.rodata.def @think_close = bytes("@@HEX_THINK_CLOSE@@")\n',
+               'global.rodata.def @think_close = bytes("@@HEX_THINK_CLOSE@@")\n\n'
+               f'global.rodata.def @think_empty = bytes("{hx(chat["think_empty"])}")\n\n'
+               f'global.rodata.def @think_empty_tail = bytes("{hx(chat.get("think_empty_tail", ""))}")\n')
+    shown = "%kept_thought" if chat.get("history_think_before") == "empty" else "%thought"
+    return sub(text, f"          %block = func.call @join4(%open, {shown}, %close, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)\n",
+               f"""          %full_block = func.call @join4(%open, {shown}, %close, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+          %shown_length = buffer.length {shown}
+          %shown_empty = index.cmp eq, %shown_length, %c0 : offset
+          %empty_spelling = global.load @think_empty : buffer
+          %tail_value = global.load @think_empty_tail : buffer
+          %tail = scf.select %has_thought, %tail_value, %empty : buffer
+          %empty_block = func.call @join(%empty_spelling, %tail) : (buffer, buffer) -> (buffer)
+          %block = scf.select %shown_empty, %empty_block, %full_block : buffer
+""")
+
+
 def patch_history_suffix(text, stop):
     """control.loom for a suffix that opens with the turn's stop token (ChatML: "<|im_end|>\n"): a closed turn's
     canonical history (complete_text) ends after the stop. loom-serve feeds the predicted stop in place of the
@@ -807,6 +829,8 @@ for name in ("prepare", "control", "storage", "service"):
         text = patch_tools_compact(text)
     if name == "control" and chat.get("history_think_before") == "empty":
         text = patch_history_think_before(text)
+    if name == "control" and "think_empty" in chat:
+        text = patch_think_empty(text)
     if name == "control" and "default_system_tools" in chat:
         text = patch_default_system_tools(text)
     if name == "control" and chat.get("tools_format") == "xml":
