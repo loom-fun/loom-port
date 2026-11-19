@@ -57,6 +57,42 @@
    "date": "2026-11-18"
   }
  },
+ "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom": {
+  "model_id": "ministral-3-3b-instruct-2512",
+  "arch": "mistral3",
+  "overlay": null,
+  "build": {
+   "preset": "chat",
+   "context": 108544,
+   "pool": 108544,
+   "prefill": 4096,
+   "rows": 4,
+   "max_tokens": 4096
+  },
+  "files": {
+   "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf": {
+    "origin": "checkpoint",
+    "repo": "unsloth/Ministral-3-3B-Instruct-2512-GGUF",
+    "path": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+    "size": 2146497824,
+    "header": "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom/gguf/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf.json.gz"
+   },
+   "mmproj-BF16.gguf": {
+    "origin": "checkpoint",
+    "repo": "unsloth/Ministral-3-3B-Instruct-2512-GGUF",
+    "path": "mmproj-BF16.gguf",
+    "size": 841500832,
+    "header": "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom/gguf/mmproj-BF16.gguf.json.gz"
+   }
+  },
+  "validation": {
+   "kernel_tests": "64/64 passed",
+   "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+   "loom_next": "51b2a0d",
+   "device": "gfx1151",
+   "date": "2026-11-19"
+  }
+ },
  "unsloth-granite-4.1-3b-GGUF-loom": {
   "model_id": "granite-4.1-3b",
   "arch": "granite",
