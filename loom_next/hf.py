@@ -32,9 +32,9 @@ def parts(fn):
     return [fn[:m.start()] + f"-{i:05d}-of-{m.group(1)}.gguf" for i in range(1, int(m.group(1)) + 1)]
 
 
-def find_tokenizer(repo, d, added):
-    """The first HF tokenizer.json whose added tokens equal the GGUF vocabulary's: the GGUF's general.base_model.* repos,
-    then the repo without -GGUF (gated or missing repos skipped). -> (repo, path) or (None, None)."""
+def find_tokenizer(repo, d, accepted):
+    """The first HF tokenizer.json whose added tokens are one of the GGUF vocabulary's accepted lists: the GGUF's
+    general.base_model.* repos, then the repo without -GGUF (gated or missing repos skipped). -> (repo, path) or (None, None)."""
     from huggingface_hub import hf_hub_download
     kv = {e["key"]: kv_value(e) for e in d["kv"] if e["key"].startswith("general.base_model.")}
     cands = [kv.get(f"general.base_model.{i}.repo_url", "").split("huggingface.co/", 1)[-1].strip("/")
@@ -46,7 +46,7 @@ def find_tokenizer(repo, d, added):
         except Exception as ex:  # noqa: BLE001
             print(f"    {cand}: no tokenizer.json ({type(ex).__name__})")
             continue
-        if [{"content": t["content"], "id": t["id"]} for t in json.load(open(p, encoding="utf-8"))["added_tokens"]] == added:
+        if [{"content": t["content"], "id": t["id"]} for t in json.load(open(p, encoding="utf-8"))["added_tokens"]] in accepted:
             return cand, p
         print(f"    {cand}: added tokens differ from the GGUF vocabulary")
     return None, None

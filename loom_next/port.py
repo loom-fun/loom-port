@@ -9,13 +9,14 @@ from . import corpus, coverage, gguf_header, hf, loom_ir, workspace
 from .triage import inspect_dumps, stops
 
 
-def added_tokens(stub_path):
-    """tokenizer.json's added_tokens as the programs use them: control + user-defined tokens of the GGUF vocabulary."""
+def added_tokens(stub_path, kinds=(3, 4)):
+    """tokenizer.json's added_tokens as the programs use them: control + user-defined tokens of the GGUF vocabulary
+    (kinds: GGUF token types; 2 adds the unknown token, which SentencePiece tokenizer.json files list too)."""
     import gguf
     f = gguf.GGUFReader(stub_path).fields
     toks, types = f["tokenizer.ggml.tokens"], f["tokenizer.ggml.token_type"]
     return [{"content": bytes(toks.parts[ti]).decode("utf-8", "replace"), "id": i}
-            for i, (ti, yi) in enumerate(zip(toks.data, types.data)) if int(types.parts[yi][0]) in (3, 4)]
+            for i, (ti, yi) in enumerate(zip(toks.data, types.data)) if int(types.parts[yi][0]) in kinds]
 
 
 def projector(d):
@@ -62,13 +63,14 @@ def port(a):
         print("    --unvalidated: building anyway; validate the package on hardware, then `record` it")
 
     added = added_tokens(os.path.join(work, main_name))
+    accepted = [added, added_tokens(os.path.join(work, main_name), (2, 3, 4))]
     if not a.tokenizer:
-        src, a.tokenizer = hf.find_tokenizer(a.repo, dumps[main_name], added)
+        src, a.tokenizer = hf.find_tokenizer(a.repo, dumps[main_name], accepted)
         if src:
             print(f"[3] tokenizer.json from {src}")
     if a.tokenizer:
         hf_added = [{"content": t["content"], "id": t["id"]} for t in json.load(open(a.tokenizer, encoding="utf-8"))["added_tokens"]]
-        if hf_added != added:
+        if hf_added not in accepted:
             sys.exit(f"[3] {a.tokenizer}: added tokens differ from the GGUF vocabulary ({len(hf_added)} vs {len(added)})")
         shutil.copy(a.tokenizer, os.path.join(work, "tokenizer_min.json"))
         print(f"[3] tokenizer.json: its {len(added)} added tokens match the GGUF vocabulary")
