@@ -11,6 +11,7 @@ import os
 import sys
 
 import gguf
+import jinja2
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import catalog  # noqa: E402
@@ -55,12 +56,21 @@ heads = A("attention.head_count")
 layer_heads = heads if isinstance(heads, list) and len(set(heads)) > 1 else None
 heads = max(heads) if isinstance(heads, list) else heads
 kv = A("attention.head_count_kv")
+if kv is None:   # optional in GGUF: llama.cpp then uses one KV head per query head
+    kv = heads
 head_dim = A("attention.key_length") or H // heads
 BLOCKS = A("block_count")
 # Multi-token-prediction (NextN/MTP) blocks follow the trunk: blk.L.. carry nextn.* tensors.
 # They are not trunk layers; cfg["mtp"] lists them for the speculative-decoding drafter.
 _nextn = sorted({int(t.name.split(".")[1]) for t in ALL_TENSORS if ".nextn." in t.name})
 L = BLOCKS - len(_nextn) if _nextn and _nextn[0] == BLOCKS - len(_nextn) else BLOCKS
+# A quantizer can drop the NextN blocks and keep nextn_predict_layers in the metadata: block_count still counts them,
+# but the last blocks have no tensors at all, so they aren't trunk layers either (and there is no MTP drafter).
+_np = A("nextn_predict_layers") or 0
+_blocks = {int(t.name.split(".")[1]) for t in ALL_TENSORS if t.name.startswith("blk.")}
+if not _nextn and _np and not _blocks & set(range(BLOCKS - _np, BLOCKS)):
+    L = BLOCKS - _np
+    print(f"NextN: {_np} block(s) counted in block_count but absent from the file: a {L}-layer trunk, no MTP")
 vocab = tensors["token_embd.weight"]["shape"][1]
 template = field("tokenizer.chat_template", "") or ""
 eos = field("tokenizer.ggml.eos_token_id")
@@ -378,7 +388,7 @@ if template:
                   "select the system block's reasoning instructions; none = thinking off")
         if any(ok is False for _, ok, _ in results):
             print("WARNING: the derived chat block does not reproduce the template (FAIL above); fix it by hand")
-    except (chat_probe.ProbeError, ValueError, KeyError) as e:
+    except (chat_probe.ProbeError, ValueError, KeyError, TypeError, jinja2.TemplateError) as e:
         print("WARNING: chat template not derivable automatically:", e)
 fmts = sorted({v["type"] for k, v in tensors.items() if k.endswith(".weight") and len(v["shape"]) == 2})
 print(f"{cfg['name']}: arch={arch} L={L} H={H} heads={heads}/{cfg['kv_heads']} d={head_dim} ffn={cfg['ffn']} vocab={vocab} formats={fmts}")

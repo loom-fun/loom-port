@@ -23,7 +23,7 @@ index 7d229da..afbf9f0 100644
  # MoE FFN (gen_moe.py) after the leading dense layers: router (f32/bf16), top-k, optional selection bias, shared
 @@ -380,6 +385,20 @@ if template:
              print("WARNING: the derived chat block does not reproduce the template (FAIL above); fix it by hand")
-     except (chat_probe.ProbeError, ValueError, KeyError) as e:
+     except (chat_probe.ProbeError, ValueError, KeyError, TypeError, jinja2.TemplateError) as e:
          print("WARNING: chat template not derivable automatically:", e)
 +# End-of-generation ids from the GGUF (flint: <|end_of_text|>, <|user|>, <|observation|>, <|developer|>).
 +eog = field("tokenizer.ggml.eog_token_ids")
