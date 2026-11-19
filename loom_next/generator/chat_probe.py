@@ -487,7 +487,12 @@ def derive(template_text, bos="", eos=""):
         with_r = agent(calls_msg("ASSTPROBE1", [CALL1], reasoning="REASONPROBE"))
     except ProbeError:   # a template that refuses tool turns (Gemma 3: roles must alternate): the assistant turn alone
         agent = lambda m, **kw: T.render([{"role": "user", "content": "USERPROBE1"}, m], tools=TOOLS, **kw)
-        with_r = agent(calls_msg("ASSTPROBE1", [CALL1], reasoning="REASONPROBE"))
+        try:
+            with_r = agent(calls_msg("ASSTPROBE1", [CALL1], reasoning="REASONPROBE"))
+        except ProbeError:   # ... or the probe's calls (Mistral 3.2: call ids of 9+ alphanumerics): without them
+            agent = lambda m, **kw: T.render([{"role": "user", "content": "USERPROBE1"},
+                                              {k: v for k, v in m.items() if k != "tool_calls"}], tools=TOOLS, **kw)
+            with_r = agent(calls_msg("ASSTPROBE1", [CALL1], reasoning="REASONPROBE"))
     # Templates that show reasoning in history only with thinking on (Laguna: '<think>R</think>' in every assistant
     # turn with enable_thinking, a bare '</think>' without it, and thinking off by default): read the reasoning
     # framing from the thinking-on render; history_think_off below says what a turn renders with thinking off.
