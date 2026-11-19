@@ -387,6 +387,11 @@ if template:
         for n in notes:
             print("chat note:", n)
         results = chat_probe.verify(template, chat, bos_text, eos_text)
+        if chat["call_format"] != "none" and chat_probe.tools_only_failures(results):
+            chat = chat_probe.without_tools(chat, notes, "tool conversations do not verify: " + ", ".join(
+                name for name, ok, _ in results if ok is False))
+            print("chat note:", notes[-1])
+            results = chat_probe.verify(template, chat, bos_text, eos_text)
         for name, ok, detail in results:
             print("chat", "OK  " if ok else "SKIP" if ok is None else "FAIL", name, "-", detail)
         cfg["chat"] = chat

@@ -518,7 +518,35 @@ def derive(template_text, bos="", eos=""):
     chat["thinking_default"] = bool(thinks and (not toggle or g_default == g_on))
     chat["starts_in_reasoning"] = bool(thinks)
     chat["think_end"] = chat["think_close"].strip() or "</think>"
-    # Tools block.
+    base, said = dict(chat), len(notes)
+    try:
+        return tools_block(T, chat, notes, bos, kw0)
+    except (ProbeError, ValueError, KeyError, IndexError) as e:
+        del notes[said:]
+        return without_tools(base, notes, f"{type(e).__name__}: {e}"), notes
+
+
+def without_tools(chat, notes, reason):
+    """A chat-only copy of CHAT for a template whose tool format is not modeled (REASON): requests' tools are ignored and
+    no call is parsed (call_format none, the card says tool calling "no"); verify() renders the template without tools.
+    The chat part must still verify on its own."""
+    chat = {k: v for k, v in chat.items() if not k.startswith("tools_") and k not in ("call_arguments_key", "calls_drop_content",
+                                                                                         "tool_content_json", "default_system_tools")}
+    chat.update(CHAT_ONLY)
+    chat["tools_unsupported"] = reason[:300]
+    chat["terminal"] = asst_suffix(chat).strip() or asst_suffix(chat)
+    notes.append(f"tool format not modeled ({reason[:160]}): chat-only block, tool calling disabled (call_format none)")
+    return chat
+
+
+def tools_only_failures(results):
+    """Whether verify()'s RESULTS fail only in conversations with tools (the chat part reproduces the template)."""
+    failed = [name.split(" (")[0] for name, ok, _ in results if ok is False]
+    return bool(failed) and not set(failed) & {"chat", "system + multi-turn"}
+
+
+def tools_block(T, chat, notes, bos, kw0):
+    """The tools, tool-call and tool-result fields of CHAT (derive's chat part done) -> (chat, notes)."""
     t_plain = T.render([{"role": "user", "content": "USERPROBE1"}], tools=TOOLS, **kw0)
     if t_plain == T.render([{"role": "user", "content": "USERPROBE1"}], **kw0) and T.render([{"role": "system", "content": "SYSPROBE"}, {"role": "user", "content": "USERPROBE1"}], tools=TOOLS, **kw0) \
             == T.render([{"role": "system", "content": "SYSPROBE"}, {"role": "user", "content": "USERPROBE1"}], **kw0):
@@ -956,7 +984,7 @@ def compare(T, chat, label, msgs, tools, kw):
     """(label, ok, detail): the template's render with kw vs simulate()."""
     if chat.get("call_format") == "none" and any(m["role"] == "tool" or m.get("tool_calls") for m in msgs):
         return label, None, "tool calling unsupported (the template ignores tools): not modeled"
-    ref = T.render(msgs, tools=tools, gen=True, **kw)
+    ref = T.render(msgs, tools=None if chat.get("tools_unsupported") else tools, gen=True, **kw)
     effort = {"reasoning_effort": kw["reasoning_effort"]} if "reasoning_effort" in kw else {}   # kits may wrap simulate()
     got = simulate(chat, msgs, tools, gen=True, enable_thinking=kw.get("enable_thinking"), **effort)
     # The thinking prompt may deliberately append think_open.
