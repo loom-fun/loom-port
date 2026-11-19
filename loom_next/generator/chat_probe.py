@@ -425,7 +425,7 @@ def derive(template_text, bos="", eos=""):
     gap = between(r, "USERPROBE1", "ASSTPROBE1")
     chat["assistant_prefix"] = gap[len(chat["suffix"]):]
     gap = between(r, "ASSTPROBE1", "USERPROBE2")
-    if not gap.startswith(chat["suffix"]) and "assistant_suffix" not in chat:
+    if gap != chat["suffix"] + chat["user_prefix"] and "assistant_suffix" not in chat:
         cand = chat["suffix"].replace("user", "assistant")
         if not ("user" in chat["suffix"] and gap == cand + chat["user_prefix"]):
             # an assistant turn closed by other text (DeepSeek V2, OLMoE: EOS)
