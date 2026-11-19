@@ -118,8 +118,10 @@ def route_decode(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
     parallel top-k: one thread per expert, KU rounds of workgroup max/min-index reductions (flint_router_topk pattern).
     Each lane reads 32-value chunks: few, wide loads in flight, which suits one latency-bound workgroup."""
     HG = H // 32
-    assert E % 8 == 0 and E <= 256 and KU <= 8
-    EPW = E // 8
+    assert E <= 256 and KU <= 8
+    U = int(os.environ.get("MOE_ROUTE_U", "4"))   # experts per wave scored together: U independent weight loads in flight
+    EPW = -(-E // (8 * U)) * U   # 8 waves; past E, a slot loads expert 0 and stores nothing
+    pad = 8 * EPW > E
     load = (f"""      %wraw = vector.load %w_view[%e, %bg, %c0] : view<{E}x{HG}x32xbf16> -> vector<32xbf16>
       %wv = vector.extf %wraw : vector<32xbf16> to vector<32xf32>""" if wty == "bf16" else
             f"""      %wv = vector.load %w_view[%e, %bg, %c0] : view<{E}x{HG}x32xf32> -> vector<32xf32>""")
@@ -143,14 +145,15 @@ def route_decode(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
   %prob = scalar.divf %lex_in, %lden : f32
   %score0 = scf.select %in_range, %prob, %removed : f32
 """
-    U = int(os.environ.get("MOE_ROUTE_U", "4"))   # experts per wave scored together: U independent weight loads in flight
-    assert EPW % U == 0
     loads = "\n".join(load.replace("%wv", f"%wv{u}").replace("%e,", f"%ex{u},") for u in range(U))
     rloop = f"""  %cU = index.constant {U} : index
   scf.for %j = [%c0 to %cEPW step %cU] {{
     %e_raw = index.add %e0, %j : index
-""" + "".join(f"""    %ex{u}_raw = index.add %e_raw, %c{u} : index
-    %ex{u} = index.assume %ex{u}_raw [range(%ex{u}_raw, 0, {E - 1})] : index
+""" + "".join((f"""    %ex{u}_v = index.add %e_raw, %c{u} : index
+    %ex{u}_in = index.cmp ult, %ex{u}_v, %cE : index
+    %ex{u}_raw = scf.select %ex{u}_in, %ex{u}_v, %c0 : index
+""" if pad else f"""    %ex{u}_raw = index.add %e_raw, %c{u} : index
+""") + f"""    %ex{u} = index.assume %ex{u}_raw [range(%ex{u}_raw, 0, {E - 1})] : index
 """ for u in range(U)) + f"""    {", ".join(f"%part{u}" for u in range(U))} = scf.for %g = [%lane to %cHG step %c32]({", ".join(f"%acc{u} = %zero_f : f32" for u in range(U))}) -> ({", ".join("f32" for _ in range(U))}) {{
       %bg = index.assume %g [range(%g, 0, {HG - 1})] : index
       %xv = vector.load %x_view[%token, %bg, %c0] : view<[%tokens]x{HG}x32xf32> -> vector<32xf32>
@@ -159,10 +162,14 @@ def route_decode(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
 """ for u in range(U)) + f"""      scf.yield {", ".join(f"%nx{u}" for u in range(U))} : {", ".join("f32" for _ in range(U))}
     }}
 """ + "".join(f"""    %logit{u} = kernel.subgroup.reduce<addf> %part{u} : f32
-""" for u in range(U)) + """    scf.if %first {
+""" for u in range(U)) + ("".join(f"""    %st{u} = scalar.andi %first, %ex{u}_in : i1
+    scf.if %st{u} {{
+      view.store %logit{u}, %lg_view[%ex{u}] : f32, view<{E}xf32>
+    }}
+""" for u in range(U)) if pad else """    scf.if %first {
 """ + "".join(f"""      view.store %logit{u}, %lg_view[%ex{u}] : f32, view<{E}xf32>
 """ for u in range(U)) + """    }
-  }
+""") + """  }
 """
     return f"""
 // Router: wave w scores experts w*{EPW}..; then thread e holds expert e and {KU} rounds of
@@ -262,11 +269,12 @@ def route_prefill(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
     (ties: lowest index), no workgroup barriers. The winners' weights stay in registers (see README: a global
     write/read-back of them raced)."""
     HG = H // 32
-    assert E % 8 == 0 and E <= 256 and KU <= 8 and H % 32 == 0
+    assert E <= 256 and KU <= 8 and H % 32 == 0
     assert gating in (1, 2, 3) and not (gating == 1 and bias), f"expert gating {gating} (bias {bias}): 1 softmax, 2 sigmoid, 3 softmax of the picked"
     if gating == 3:
         return _softmax_weight_prefill(route_prefill(H, E, KU, 2, False, bias, wty), KU)
-    EPW = E // 8
+    EPW = -(-E // 8)   # past E, a slot loads expert 0 and stores nothing
+    pad = 8 * EPW > E
     TR = ROUTE_TR or max(t for t in (1, 2, 4, 8) if t * (H + E) * 4 <= 48 * 1024)
     prob = "scalar.logisticf<afn> %lgt : f32" if gating == 2 else "scalar.addf %lgt, %zero_f : f32"
     score = "scalar.addf %prob_v, %bias_v : f32" if bias else "scalar.addf %prob_v, %zero_f : f32"
@@ -308,7 +316,7 @@ def route_prefill(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
 """ for r in range(TR))
     nxt = ", ".join(f"%n{r}" for r in range(TR))
     stores = "".join(f"""    %logit{r} = kernel.subgroup.reduce<addf> %p{r} : f32
-    scf.if %first {{
+    scf.if {"%e_first" if pad else "%first"} {{
       view.store %logit{r}, %lg_view[{r}, %e] : f32, view<{TR}x{E}xf32>
     }}
 """ for r in range(TR))
@@ -456,7 +464,10 @@ kernel.def export("g_moe_route_tr") @g_moe_route_tr(%tokens: index) {{
   %cEPW = index.constant {EPW} : index
   %e0 = index.mul %wave, %cEPW : index
   scf.for %j = [%c0 to %cEPW step %c1] {{
-    %e_raw = index.add %e0, %j : index
+{f'''    %e_v = index.add %e0, %j : index
+    %e_in = index.cmp ult, %e_v, %cE : index
+    %e_first = scalar.andi %first, %e_in : i1
+    %e_raw = scf.select %e_in, %e_v, %c0 : index''' if pad else "    %e_raw = index.add %e0, %j : index"}
     %e = index.assume %e_raw [range(%e_raw, 0, {E - 1})] : index
     {acc_out} = scf.for %bq = [%c0 to %cHB step %c1]({acc_in}) -> ({acc_ty}) {{
       %bb = index.assume %bq [range(%bq, 0, {HB - 1})] : index
