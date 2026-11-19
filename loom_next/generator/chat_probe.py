@@ -446,6 +446,9 @@ def derive(template_text, bos="", eos=""):
         chat["system_preamble"] = chat["system_prefix"][len(role_prefix):]
         chat["system_prefix"] = role_prefix
         notes.append(f"the system block is always printed and opens with {chat['system_preamble'][:60]!r}...")
+    elif default and default == chat["system_prefix"] + sys_suffix(chat):
+        chat["system_preamble"] = ""
+        notes.append("the system block is always printed, empty without a system message (system_preamble '')")
     if default and "system_preamble" not in chat and not (default.startswith(chat["system_prefix"]) and default.endswith(sys_suffix(chat))):
         system_lead(T, chat, default, bos, kw0, notes)   # raises when it is not that shape either
         bos = chat["bos"]
@@ -506,6 +509,9 @@ def derive(template_text, bos="", eos=""):
             if opened + closed == rest:
                 chat["assistant_prefix"] = guess
                 notes.append(f"every assistant turn renders its (possibly empty) think block: assistant prefix {guess!r}")
+            elif "".join(rest.split()) == "".join((opened + closed).split()):
+                chat["assistant_prefix"], chat["think_empty"] = guess, rest
+                notes.append(f"every assistant turn renders its think block, an empty one as {rest!r} (think_empty)")
     mid_r = between(with_r, "USERPROBE1", "ASSTPROBE1") if shown else ""
     if "REASONPROBE" in mid_r and chat["assistant_prefix"] not in mid_r[:mid_r.index("REASONPROBE")]:
         # A turn without reasoning renders a bare think close (Spark-X2.5: "<|Bot|></think>"), so the plain turn above put
@@ -524,7 +530,7 @@ def derive(template_text, bos="", eos=""):
         chat["think_close"] = mid_r[mid_r.index("REASONPROBE") + len("REASONPROBE"):]
         mid_n = between(without_r, "USERPROBE1", "ASSTPROBE1")
         empty_block = mid_n[mid_n.index(chat["assistant_prefix"]) + len(chat["assistant_prefix"]):]
-        chat["history_think"] = ("always" if empty_block == chat["think_open"] + chat["think_close"] else
+        chat["history_think"] = ("always" if empty_block in (chat["think_open"] + chat["think_close"], chat.get("think_empty")) else
                                  "close" if empty_block and empty_block == chat["think_close"] else "nonempty")
         if empty_block not in ("", chat["think_open"] + chat["think_close"], chat["think_close"]):
             notes.append(f"empty reasoning renders as {empty_block!r} (not modeled)")
@@ -545,10 +551,16 @@ def derive(template_text, bos="", eos=""):
                      f"{chat['think_close']!r} alone (history_think_off)")
     # ... but some keep an empty think block there (MiniCPM-V 4.6/4.7: <think>\n\n</think>\n\n). Present only then.
     if chat["history_think_scope"] == "after_last_query" and chat["think_open"]:
-        empty = chat["assistant_prefix"] + chat["think_open"] + chat["think_close"]
-        if between(early, "USERPROBE1", "ASSTPROBE1").endswith(empty):
+        empty = chat["assistant_prefix"] + chat.get("think_empty", chat["think_open"] + chat["think_close"])
+        tail = chat["think_close"][len(chat["think_close"].rstrip()):]
+        mid_e = between(early, "USERPROBE1", "ASSTPROBE1")
+        if mid_e.endswith(empty):
             chat["history_think_before"] = "empty"
             notes.append("turns before the last user query keep an empty think block")
+        elif "think_empty" in chat and tail and mid_e.endswith(empty + tail):
+            chat["history_think_before"] = "empty"
+            chat["think_empty_tail"] = tail
+            notes.append(f"turns before the last user query keep an empty think block, then {tail!r} when they had reasoning")
     think_marker = chat["think_open"].strip() or "<think>"
     thinks = any(think_marker in g for g in (g_default, g_on)) or bool(chat["think_open"])
     plain = g_off if g_off != g_on else g_default
@@ -878,9 +890,11 @@ def simulate(chat, messages, tools=None, gen=False, enable_thinking=None, reason
             shown = chat["history_think_scope"] == "all" or i > last_query
             think = chat["think_open"] + thought + chat["think_close"] if shown and (thought or chat["history_think"] == "always") and chat["think_open"] else ""
             think = chat["think_close"] if shown and not thought and chat["history_think"] == "close" else think
+            think = chat["think_empty"] if think and not thought and "think_empty" in chat else think
             think = chat["think_close"] if not on and chat.get("history_think_off") == "close" else think
             if not shown and chat.get("history_think_before") == "empty":
-                think = chat["think_open"] + chat["think_close"]
+                think = chat.get("think_empty", chat["think_open"] + chat["think_close"])
+                think += chat.get("think_empty_tail", "") if thought else ""
             calls = render_calls(chat, m.get("tool_calls") or [])
             text = "" if calls and chat.get("calls_drop_content") else text
             sep = chat["content_call_separator"] if text and calls else ""
@@ -995,6 +1009,10 @@ CONVERSATIONS = [
                         {"role": "tool", "tool_call_id": "call_0", "content": "sunny"},
                         {"role": "tool", "tool_call_id": "call_1", "content": "9-18"}], TOOLS),
 ]
+# verify() adds it for templates with a think block: how an earlier turn's reasoning renders.
+REASONING_HISTORY = ("reasoning in history", [{"role": "user", "content": "One"},
+                                              {"role": "assistant", "content": "Two", "reasoning_content": "Count."},
+                                              {"role": "user", "content": "Three"}], None)
 
 
 def verify(template_text, chat, bos="", eos=""):
@@ -1009,6 +1027,8 @@ def verify(template_text, chat, bos="", eos=""):
         if chat["call_format"] == "json" else []
     if chat.get("tools_format") == "xml":
         extra.append(("typed tool declarations", [{"role": "user", "content": "Edit it"}], TYPED_TOOLS))
+    if chat["think_open"]:
+        extra.append(REASONING_HISTORY)
     for name, msgs, tools in CONVERSATIONS + extra:
         for kw in ({},) if chat["thinking"] != "toggle" else ({"enable_thinking": True}, {"enable_thinking": False}):
             label = name + (f" (enable_thinking={kw['enable_thinking']})" if kw else "")
