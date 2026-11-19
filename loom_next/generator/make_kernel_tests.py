@@ -3396,6 +3396,21 @@ for _pk in sorted(set(re.findall(r'^kernel\.def export\("(g_pmv_mxfp4s_[^"]+)"\)
 {"".join(chk)}  check.return
 }}
 """)
+# 3''. attention temperature (cfg attn_temp, gen_llm ATTN_TEMP): @qk_rope's inputs without RoPE at positions across the
+# floors, expected rmsnorm(q) * q_scale * (log(floor(pos / floor) + 1) * scale + 1) (llama.cpp llm_graph_input_attn_temp)
+_qk = next((c for c in cases if "check.case public @qk_rope {" in c), None)
+if cfg.get("attn_temp") and _qk:
+    F_, s_ = int(cfg["attn_temp"]["floor"]), float(cfg["attn_temp"]["scale"])
+    tpos = np.minimum(np.array([0, F_ - 1, F_, 3 * F_ + 5]), 262143)
+    tq = np.load(os.path.join(out, f"r_q{KS}.npy")).reshape(len(tpos), QH, D)
+    tqn = np.load(os.path.join(out, f"r_qn{KS}.npy"))
+    tbq = np.load(os.path.join(out, f"b_q{KS}.npy")).reshape(QH, D) if "q" in BIAS else 0.0
+    tinfo = np.load(os.path.join(out, f"r_info{KS}.npy")); tinfo[:, 1] = tpos
+    temp = (np.log(np.floor(tpos / F_) + 1.0) * s_ + 1.0).astype(np.float32)
+    qt = (norm(tq + tbq, tqn) if cfg["qk_norm"] else tq + tbq) * QSC * temp[:, None, None]
+    save("r_info_t", tinfo); save("r_qt", qt.reshape(len(tpos), -1).astype(np.float32))
+    cases.append(_qk.replace("@qk_rope {", "@qk_temp {").replace("%rope = check.literal value(1)", "%rope = check.literal value(0)")
+                 .replace('path("r_info.npy")', 'path("r_info_t.npy")').replace('path("r_qe.npy")', 'path("r_qt.npy")'))
 if flash2_deep_from(cfg):   # gen_llm.py launches the deep pairs' kernel after every one-tile prefill flash launch
     cases = [re.sub(r"^( *)kernel\.launch @g_attention_flash2\[(.*)$", r"\g<0>\n\1kernel.launch @g_attention_flash2_deep[\2", c,
                     flags=re.M) for c in cases] + DEEP_CASES   # these launch the two kernels as they test them

@@ -121,6 +121,9 @@ EMBED_NORM = CFG.get("embed_norm", False)
 # Queries times q_scale in g_qk_rope_store: an attention scale other than 1/sqrt(head_dim) (granite attention.scale,
 # gemma3 27B 1/sqrt(hidden/heads)) without touching the attention kernels, which all use 1/sqrt(head_dim)
 Q_SCALE = float(CFG.get("q_scale") or 1.0)
+# Queries also times llama.cpp's attention temperature (cfg attn_temp {"scale", "floor"}; mistral3, llama4 style):
+# log(floor(pos / floor) + 1) * scale + 1, 1 below the first floor. Per token, from host-computed constants.
+ATTN_TEMP = CFG.get("attn_temp")
 RES_SCALE = float(CFG.get("residual_scale") or 1.0)   # x += y * residual_scale after each attention / FFN block (granite)
 _LS = CFG.get("logit_scale") or 1.0; _SC = CFG.get("logit_softcap") or 0.0
 if _SC:  # sampling sees llama.cpp's logits: softcap * tanh(scale * z / softcap) (argmax unaffected)
@@ -2297,6 +2300,24 @@ def yarn_scale(j, y, rd, theta):
   %sr{j}m = scalar.mulf %sr{j}, %ymsc{j} : f32"""
 
 
+def attn_temp():
+    """%at_v: this token's attention temperature (ATTN_TEMP). k = floor(pos / floor) takes at most 262144 / floor + 1
+    values (the context bound), each llama.cpp's float of log(k + 1) * scale + 1 computed here in double."""
+    import struct
+    F, s = int(ATTN_TEMP["floor"]), float(ATTN_TEMP["scale"])
+    t = [f"  %at_pb = scalar.assume %position_low [range(%position_low, 0, 262143)] : i32\n"
+         f"  %at_pos = index.cast %at_pb : i32 to index\n  %at_f = index.constant {F} : index\n"
+         f"  %at_k = index.div %at_pos, %at_f : index\n  %at_v0 = scalar.constant 1.0 : f32"]
+    kmax = 262143 // F
+    assert kmax <= 256, f"attn_temp floor {F}: too many temperature steps for a select chain"
+    for j in range(1, kmax + 1):
+        v = struct.unpack("<f", struct.pack("<f", math.log(j + 1.0) * s + 1.0))[0]
+        t.append(f"  %at_c{j} = index.constant {j} : index\n  %at_e{j} = index.cmp eq, %at_k, %at_c{j} : index\n"
+                 f"  %at_t{j} = scalar.constant {v!r} : f32\n  %at_v{j} = scf.select %at_e{j}, %at_t{j}, %at_v{j - 1} : f32")
+    t.append(f"  %at_v = scalar.addf %at_v{kmax}, %zero_f : f32")
+    return "\n".join(t)
+
+
 def qk_rope(rd=None, theta=None, name="g_qk_rope_store", factors=FREQ_FACTORS, yarn=YARN):
     """Per-head (optional) RMSNorm + RoPE for QH query and KVH key heads, with
     keys/values stored to the paged F16 KV planes: one 256-lane workgroup per
@@ -2389,6 +2410,8 @@ kernel.def export("{name}") @{name}(%tokens: index) {{
   %sr{j} = scalar.sinf<afn> %an{j} : f32{yarn_scale(j, yarn, rd, theta)}
   %cos{j} = scf.select %apply_rope, %cr{j}{"m" if yarn else ""}, %one_f : f32
   %sin{j} = scf.select %apply_rope, %sr{j}{"m" if yarn else ""}, %zero_f : f32""")
+    if ATTN_TEMP:
+        t.append(attn_temp())
     t.append(f"""  %q_view = buffer.view %q[%zero] : buffer -> view<[%tokens]x{QH}x{D}xf32>
   %k_view = buffer.view %k[%zero] : buffer -> view<[%tokens]x{KVH}x{D}xf32>
   %v_view = buffer.view %v[%zero] : buffer -> view<[%tokens]x{KVH}x{D}xf32>
@@ -2441,9 +2464,15 @@ kernel.def export("{name}") @{name}(%tokens: index) {{
         for i in range(n):
             t.append(f"    %n{i} = scalar.addf %a{i}, %zero_f : f32")
     nv = "n"
-    if Q_SCALE != 1.0:   # the attention scale over 1/sqrt(D), on the queries only (RoPE is linear: same as scaling the scores)
+    if Q_SCALE != 1.0 or ATTN_TEMP:   # the attention scale over 1/sqrt(D), on the queries only (RoPE is linear: same as scaling the scores)
         nv = "nq"
-        t.append(f"    %qs_k = scalar.constant {Q_SCALE!r} : f32\n    %qs_sel = scf.select %is_query, %qs_k, %one_f : f32")
+        if ATTN_TEMP and Q_SCALE != 1.0:
+            t.append(f"    %qs_c = scalar.constant {Q_SCALE!r} : f32\n    %qs_k = scalar.mulf %at_v, %qs_c : f32")
+        elif ATTN_TEMP:
+            t.append("    %qs_k = scalar.addf %at_v, %zero_f : f32")
+        else:
+            t.append(f"    %qs_k = scalar.constant {Q_SCALE!r} : f32")
+        t.append("    %qs_sel = scf.select %is_query, %qs_k, %one_f : f32")
         for i in range(n):
             t.append(f"    %nq{i} = scalar.mulf %n{i}, %qs_sel : f32")
     rotated = set()

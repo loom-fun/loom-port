@@ -24,7 +24,7 @@ CATALOG = catalog.find() is not None
 # Architectures whose RoPE type and layout the generator was checked against (llama.cpp src/models/<arch>.cpp); an
 # overlay adds its own.
 KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3", "qwen3moe",
-               "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "muse-glimmer"}
+               "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "muse-glimmer", "mistral3"}
 
 path, out = sys.argv[1], sys.argv[2]
 r = gguf.GGUFReader(path)
@@ -92,7 +92,7 @@ cfg = {
     "rope_theta": A("rope.freq_base", 10000.0),
     # neox: rotary pairs (d, d + head_dim/2) -- qwen2/qwen3/gemma/...; norm: (2d, 2d+1) -- llama
     # muse-glimmer: llama4-style interleaved rope
-    "rope_type": "norm" if arch in ("llama", "mistral", "granite", "muse-glimmer") else "neox",
+    "rope_type": "norm" if arch in ("llama", "mistral", "mistral3", "granite", "muse-glimmer") else "neox",
     "qk_norm": any(k.endswith(".attn_q_norm.weight") for k in tensors),
     "attn_gate": "blk.0.attn_gate.weight" in tensors,
     "post_norms": "blk.0.post_attention_norm.weight" in tensors,
@@ -264,6 +264,11 @@ if arch == "granite":
         cfg["residual_scale"] = float(A("residual_scale"))
     if A("logit_scale"):
         cfg["logit_scale"] = 1.0 / float(A("logit_scale"))
+# Attention temperature (llama.cpp src/models/mistral3.cpp: queries after RoPE times log(floor(pos / n_ctx_orig_yarn) + 1)
+# * temperature_scale + 1; gen_llm ATTN_TEMP).
+if arch == "mistral3" and A("attention.temperature_scale"):
+    cfg["attn_temp"] = {"scale": float(A("attention.temperature_scale")),
+                        "floor": int(A("rope.scaling.original_context_length") or cfg["context_length"])}
 # Attention output gate activations llama.cpp hard-codes per architecture (default sigmoid): laguna's is softplus.
 GATE_ACT = {"laguna": "softplus"}
 if arch in GATE_ACT and cfg["attn_gate"]:
