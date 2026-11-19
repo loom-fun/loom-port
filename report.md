@@ -46,7 +46,7 @@ All of the work below was done on a single STX Halo machine:
 
 ### Conversion time
 
-All 300 models were generated in 20min on a single STX Halo. That is one model every 4s. During this experiment, 10 conversions ran in parallel. median conversion time was 33s, slowest 73s. I believe we can cut this in half or more by simply converting the entire stack to `c`.
+All 300 models were generated in <20min on a single STX Halo. That is one model every 4s. During this experiment, 10 conversions ran in parallel. median conversion time was 33s, slowest 73s. I believe we can cut this in half or more by simply converting the entire stack to `c`.
 
 ### FAQ
 
