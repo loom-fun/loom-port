@@ -2294,8 +2294,8 @@ def qk_rope(rd=None, theta=None, name="g_qk_rope_store", factors=FREQ_FACTORS, y
     keys/values stored to the paged F16 KV planes: one 256-lane workgroup per
     token. Lane l of a wave owns D/32 of a head's dims: NeoX: l, l+32, ...
     with rotary pairs (d, d + RD/2) over the first RD (rope_dims) dims and the
-    rest passed through; interleaved ("norm", D = 128 only): 4l..4l+3 with
-    pairs (0,1),(2,3). Each pair's angle is computed once for every head. rd / theta / name / factors / yarn:
+    rest passed through; interleaved ("norm", whole head): the D/32 dims
+    (D/32)l.. with pairs (0,1),(2,3),... Each pair's angle is computed once for every head. rd / theta / name / factors / yarn:
     another rotary width, base, kernel name, frequency factors and YaRN block (cfg rope_scaling; None: none) for
     layers with their own RoPE (sliding layers, qk_rope_swa)."""
     rd, theta = rd or RD, theta or THETA
@@ -2308,11 +2308,14 @@ def qk_rope(rd=None, theta=None, name="g_qk_rope_store", factors=FREQ_FACTORS, y
         pairs = [(j, j + half, j) for j in range(half)]
         ln_scale = 2.0 * math.log(theta) / rd   # angle = position * exp(-d * 2 ln(theta) / RD)
     else:
-        assert D == 128 and rd == 128, "interleaved RoPE is implemented for head_dim 128"
-        dims = ["%e0", "%e1", "%e2", "%e3"]
-        dim_defs = "  %c1 = index.constant 1 : index\n  %e0 = index.mul %lane, %c4 : index\n  %e1 = index.add %e0, %c1 : index\n  %e2 = index.add %e0, %c2 : index\n  %e3 = index.add %e0, %c3 : index\n  %f0 = index.mul %lane, %c2 : index\n  %f1 = index.add %f0, %c1 : index\n"
-        freq_idx = ["%f0", "%f1"]; pairs = [(0, 1, 0), (2, 3, 1)]
-        ln_scale = math.log(theta) / 64.0
+        assert rd == D, "interleaved RoPE rotates the whole head"
+        npair = n // 2
+        dims = [f"%e{i}" for i in range(n)]
+        dim_defs = "  %c1 = index.constant 1 : index\n" + "".join(f"  %c{i} = index.constant {i} : index\n" for i in range(5, n))
+        dim_defs += f"  %e0 = index.mul %lane, %c{n} : index\n" + "".join(f"  %e{i} = index.add %e0, %c{i} : index\n" for i in range(1, n))
+        dim_defs += f"  %f0 = index.mul %lane, %c{npair} : index\n" + "".join(f"  %f{i} = index.add %f0, %c{i} : index\n" for i in range(1, npair))
+        freq_idx = [f"%f{i}" for i in range(npair)]; pairs = [(2 * i, 2 * i + 1, i) for i in range(npair)]
+        ln_scale = math.log(theta) / (D // 2)
     yt = ", ".join(["f32"] * n)
     xs = ", ".join(f"%x{i}" for i in range(n))
     t = [f"""

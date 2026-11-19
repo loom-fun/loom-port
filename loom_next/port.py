@@ -1,6 +1,7 @@
 """`port ORG/REPO`: build the Loom package of a Hugging Face GGUF with the generator alone, no LLM. Stops when unsure."""
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -80,7 +81,8 @@ def port(a):
 
     rc, o = workspace.build(kit, work, cfg, corpus.build_args({"build": b, "model_id": model_id}, slug=slug))
     if rc:
-        sys.exit("[5] build.py failed: " + o.strip()[-600:])
+        errs = [ln for ln in o.splitlines() if re.match(r"\w+(Error|Exception|Interrupt)\b", ln)]
+        sys.exit("[5] build.py failed: " + (f"{errs[0]}\n" if errs else "") + o.strip()[-600:])
     got, base = loom_ir.l0set(os.path.join(work, "pkg", "program")), loom_ir.l0set(corpus.programs(sib))
     pub = loom_ir.published_l0()
     in_pub = [h for h in got if h in pub]
