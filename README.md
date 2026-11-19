@@ -30,7 +30,8 @@ header:
    `inspect_gguf.py` turns it into a config: sizes, RoPE, quant formats, chat block and so on.
 2. **Stop when unsure.** If the model needs a kernel no published package has, or the generator warns that it is
    guessing (an unknown architecture, an unsupported layout, a chat template it can't reproduce), loom-next stops and
-   prints a to-do list.
+   prints a to-do list. A template whose chat it reproduces exactly but whose tool-call format it doesn't model is
+   ported chat-only: tool calling is disabled (the model card says "no") and the triage names the reason.
 3. **Build and compare.** The generator's `build.py` writes the package, and loom-next checks every kernel against the
    published packages. Kernels identical to published ones were already validated on hardware.
 4. **Add the per-GPU presets.** `presets.py` adds a `model.json` preset for each GPU that needs settings beyond the

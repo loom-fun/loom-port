@@ -58,6 +58,8 @@ def triage(spec):
         return
     print(f"config  : inspect_gguf.py (overlay {overlay or 'none'})")
     print(f"chat    : {'NEEDS WORK' if not cfg.get('chat') or any('chat' in w for w in warns) else 'derived from the template, every probe OK or unsupported by it'}")
+    if (cfg.get("chat") or {}).get("tools_unsupported"):
+        print(f"          chat-only, tool calling disabled: {cfg['chat']['tools_unsupported'][:160]}")
     for w in warns:
         print(f"warning : {w[:150]}")
     todo = stops(cfg, warns, s["new_units"])

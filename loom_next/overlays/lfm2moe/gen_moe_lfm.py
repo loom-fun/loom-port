@@ -120,7 +120,7 @@ kernel.def export("g_moe_route") @g_moe_route(%tokens: index) {{
 }
 """)
     import os as _os
-    if _os.environ.get("MOE_ROUTE_PAR", "1") not in ("", "0"):
+    if E == 64 and _os.environ.get("MOE_ROUTE_PAR", "1") not in ("", "0"):   # the parallel select holds 2 experts per lane
         first = L[0]
         cut = first.index("  %t0 = kernel.workitem.id<x> : index")
         return first[:cut] + _route_par_select(E, KU, gating, norm, bias)

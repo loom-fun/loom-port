@@ -232,7 +232,7 @@ index 7d229da..8cdc056 100644
 +elif template:
      try:
          bos_text = tokens[field("tokenizer.ggml.bos_token_id")] if field("tokenizer.ggml.bos_token_id") is not None else ""
-         chat, notes = chat_probe.derive(template, bos_text)
+         chat, notes = chat_probe.derive(template, bos_text, eos_text)
 diff --git a/make_kernel_tests.py b/make_kernel_tests.py
 index 2765e69..f82c90b 100644
 --- a/make_kernel_tests.py
