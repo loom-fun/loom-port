@@ -447,10 +447,13 @@ def patch_role_suffixes(text):
     text = sub(text, "        %message = func.call @join4(%head, %calls, %close, %suffix)",
                "        %assistant_suffix = global.load @assistant_suffix : buffer\n"
                "        %message = func.call @join4(%head, %calls, %close, %assistant_suffix)")
-    text = sub(text, "        %message = func.call @join4(%prefix, %text, %suffix, %empty)",
-               "        %system_suffix = global.load @system_suffix : buffer\n"
-               "        %role_suffix = scf.select %user, %suffix, %system_suffix : buffer\n"
-               "        %message = func.call @join4(%prefix, %text, %role_suffix, %empty)")
+    if chat.get("system_in_user"):   # patch_system_in_user folds the system message into the first user turn
+        assert "system_suffix" not in chat, "system_in_user with a system_suffix is not modeled"
+    else:
+        text = sub(text, "        %message = func.call @join4(%prefix, %text, %suffix, %empty)",
+                   "        %system_suffix = global.load @system_suffix : buffer\n"
+                   "        %role_suffix = scf.select %user, %suffix, %system_suffix : buffer\n"
+                   "        %message = func.call @join4(%prefix, %text, %role_suffix, %empty)")
     # complete_text: the generated assistant turn
     return sub(text, "  %separator = scf.select %separate, %separator_value, %empty : buffer\n  %suffix = global.load @message_suffix : buffer\n",
                "  %separator = scf.select %separate, %separator_value, %empty : buffer\n  %suffix = global.load @assistant_suffix : buffer\n")

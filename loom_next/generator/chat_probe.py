@@ -89,10 +89,30 @@ class Template:
     def __init__(self, text, bos="", eos=""):
         self.t = environment().from_string(text)
         self.bos, self.eos = bos, eos
+        # llama.cpp's system-role polyfill: a template that refuses or drops a system message (Mistral v0.2/v0.3:
+        # "roles must alternate") is given its text, a newline, then the next user message's text as that message.
+        try:
+            needle = "<System Needle>"
+            self.merge_system = needle not in self.raw([{"role": "system", "content": needle},
+                                                        {"role": "user", "content": "Hey"}])
+        except ProbeError:
+            self.merge_system = True
 
-    def render(self, messages, tools=None, gen=False, **kw):
+    def raw(self, messages, tools=None, gen=False, **kw):
         return self.t.render(messages=messages, tools=tools, add_generation_prompt=gen,
                              bos_token=self.bos, eos_token=self.eos, **kw)
+
+    def render(self, messages, tools=None, gen=False, **kw):
+        return self.raw(merge_system(messages) if self.merge_system else messages, tools, gen, **kw)
+
+
+def merge_system(messages):
+    """llama.cpp's polyfill (as Template.merge_system): a leading system message followed by a user message becomes
+    that user message, its text after the system text and a newline. Others reach the template (which refuses them
+    in llama.cpp too)."""
+    if len(messages) > 1 and messages[0]["role"] == "system" and messages[1]["role"] == "user":
+        return [{**messages[1], "content": messages[0]["content"] + "\n" + messages[1]["content"]}] + messages[2:]
+    return messages
 
 
 def calls_msg(content, calls, reasoning=None):
@@ -269,6 +289,9 @@ def system_in_user(T, chat, r, gap, bos, kw0):
     spaced = T.render([{"role": "system", "content": " SYSPROBE \n"}, {"role": "user", "content": "USERPROBE1"}], **kw0)
     chat["user_prefix"], chat["system_in_user"] = user_prefix, gap
     chat["system_in_user_trim"] = " SYSPROBE \n" + gap not in spaced
+    if T.merge_system and chat["system_in_user_trim"]:
+        # llama.cpp's polyfill made one message of both, trimmed as one text (Gemma 2): not modeled
+        raise ProbeError("the template trims llama.cpp's merged system + user message: not modeled")
     # a later system message (no system turn to model it on): rendered as a turn of that role
     chat["system_prefix"] = user_prefix.replace("user", "system", 1)
     return plain
