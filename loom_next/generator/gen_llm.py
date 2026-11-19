@@ -118,6 +118,10 @@ assert not (SINKS and GATE), "attention sinks ride in the output gate's argument
 POST_NORM = CFG.get("post_norms", False)
 POST_EPS = CFG.get("post_norm_eps", 1e-8)
 EMBED_NORM = CFG.get("embed_norm", False)
+# Queries times q_scale in g_qk_rope_store: an attention scale other than 1/sqrt(head_dim) (granite attention.scale,
+# gemma3 27B 1/sqrt(hidden/heads)) without touching the attention kernels, which all use 1/sqrt(head_dim)
+Q_SCALE = float(CFG.get("q_scale") or 1.0)
+RES_SCALE = float(CFG.get("residual_scale") or 1.0)   # x += y * residual_scale after each attention / FFN block (granite)
 _LS = CFG.get("logit_scale") or 1.0; _SC = CFG.get("logit_softcap") or 0.0
 if _SC:  # sampling sees llama.cpp's logits: softcap * tanh(scale * z / softcap) (argmax unaffected)
     SOFTCAP_STORE = (f"            %sc_y = scalar.mulf %best, %sc_k : f32\n            %sc_y2 = scalar.addf %sc_y, %sc_y : f32\n"
@@ -126,6 +130,9 @@ if _SC:  # sampling sees llama.cpp's logits: softcap * tanh(scale * z / softcap)
                      f"            %sc_cap = scalar.constant {float(_SC)} : f32\n            %sc_v = scalar.mulf %sc_t, %sc_cap : f32\n"
                      f"            view.store %sc_v, %cand_v[%rr] : f32, view<64xf32>")
     SOFTCAP_STORE = f"            %sc_k = scalar.constant {float(_LS) / float(_SC)} : f32\n" + SOFTCAP_STORE
+elif _LS != 1.0:  # sampling sees scale * z (granite: 1 / its logit divisor; argmax unaffected)
+    SOFTCAP_STORE = (f"            %ls_k = scalar.constant {float(_LS)} : f32\n            %ls_v = scalar.mulf %best, %ls_k : f32\n"
+                     f"            view.store %ls_v, %cand_v[%rr] : f32, view<64xf32>")
 else:
     SOFTCAP_STORE = "            view.store %best, %cand_v[%rr] : f32, view<64xf32>"
 EPS = CFG["rms_eps"]
@@ -1606,9 +1613,10 @@ FEATURE_PICK = ("""    %vv = scf.if %is_feat -> (vector<32xf32>) {
 """.replace("%HGM1%", str(HG - 1)).replace("%HG%", str(HG)).replace("%one_byte", "%feat_one_byte") if VISION else "")
 if VISION:
     # An embedding norm (Muse-Glimmer) applies to every input row, projected features included (llama.cpp
-    # norms the selected embeddings); only the token embedding scale (Gemma) skips features (scale_rows).
-    EMBED_PRE = EMBED_PRE.replace("vector.splat %escale_s :", "vector.splat %escale_eff :")
-    if _ES:
+    # norms the selected embeddings); only the token embedding scale (Gemma) skips features (scale_rows), unless
+    # cfg embed_scale_features (granite scales every input row).
+    if _ES and not CFG.get("embed_scale_features"):
+        EMBED_PRE = EMBED_PRE.replace("vector.splat %escale_s :", "vector.splat %escale_eff :")
         EMBED_PRE = EMBED_PRE.replace("  %escale = vector.splat", "  %escale_one = scalar.constant 1.0 : f32\n  %escale_eff = scf.select %is_feat, %escale_one, %escale_s : f32\n  %escale = vector.splat", 1)
 EMBED_PRE += "  %count = scalar.constant " + str(float(H)) + " : f32\n  %eps = scalar.constant " + str(EPS) + " : f32\n"
 
@@ -1767,7 +1775,7 @@ kernel.def export("g_post_add_norm") @g_post_add_norm(%tokens: index) {{
     %wp = vector.load %w_post_view[%bl, %c0] : view<{HG}x32xf32> -> vector<32xf32>
 {"    %yn = vector.mulf %yv, %yinvs : vector<32xf32>" if POST_NORM else "    %yn = vector.addf %yv, %zero32 : vector<32xf32>"}
 {"    %r = vector.mulf %yn, %wp : vector<32xf32>" if POST_NORM else "    %r = vector.addf %yn, %zero32 : vector<32xf32>"}
-    %sum = vector.addf %xv, %r : vector<32xf32>
+{f"    %rs_s = scalar.constant {RES_SCALE!r} : f32{chr(10)}    %rs32 = vector.splat %rs_s : vector<32xf32>{chr(10)}    %r_rs = vector.mulf %r, %rs32 : vector<32xf32>{chr(10)}    %sum = vector.addf %xv, %r_rs : vector<32xf32>" if RES_SCALE != 1.0 else "    %sum = vector.addf %xv, %r : vector<32xf32>"}
     vector.store %sum, %x_view[%token, %bl, %c0] : vector<32xf32>, view<[%tokens]x{HG}x32xf32>
     scf.yield %sum : vector<32xf32>
   }} else {{
@@ -2432,18 +2440,24 @@ kernel.def export("{name}") @{name}(%tokens: index) {{
     else:
         for i in range(n):
             t.append(f"    %n{i} = scalar.addf %a{i}, %zero_f : f32")
+    nv = "n"
+    if Q_SCALE != 1.0:   # the attention scale over 1/sqrt(D), on the queries only (RoPE is linear: same as scaling the scores)
+        nv = "nq"
+        t.append(f"    %qs_k = scalar.constant {Q_SCALE!r} : f32\n    %qs_sel = scf.select %is_query, %qs_k, %one_f : f32")
+        for i in range(n):
+            t.append(f"    %nq{i} = scalar.mulf %n{i}, %qs_sel : f32")
     rotated = set()
     for (x, y, j) in pairs:
         rotated |= {x, y}
-        t.append(f"""    %rc{x} = scalar.mulf %n{x}, %cos{j} : f32
-    %rs{y} = scalar.mulf %n{y}, %sin{j} : f32
+        t.append(f"""    %rc{x} = scalar.mulf %{nv}{x}, %cos{j} : f32
+    %rs{y} = scalar.mulf %{nv}{y}, %sin{j} : f32
     %r{x} = scalar.subf %rc{x}, %rs{y} : f32
-    %rc{y} = scalar.mulf %n{y}, %cos{j} : f32
-    %rs{x} = scalar.mulf %n{x}, %sin{j} : f32
+    %rc{y} = scalar.mulf %{nv}{y}, %cos{j} : f32
+    %rs{x} = scalar.mulf %{nv}{x}, %sin{j} : f32
     %r{y} = scalar.addf %rc{y}, %rs{x} : f32""")
     for i in range(n):
         if i not in rotated:
-            t.append(f"    %r{i} = scalar.addf %n{i}, %zero_f : f32")
+            t.append(f"    %r{i} = scalar.addf %{nv}{i}, %zero_f : f32")
     t.append(f"""    scf.if %is_query {{
       %qh = index.assume %bh [range(%bh, 0, {QH - 1})] : index""")
     for i in range(n):
@@ -4130,7 +4144,10 @@ def logits_export():
               f"      %sc_d = scalar.addf %sc_e, %sc_one : f32\n      %sc_q = scalar.divf %sc_two, %sc_d : f32\n      %sc_t = scalar.subf %sc_one, %sc_q : f32\n"
               f"      %sc_cap = scalar.constant {float(_SC)} : f32\n      %sc_v = scalar.mulf %sc_t, %sc_cap : f32\n"
               f"      %in_vocab = index.cmp ult, %column, %vocab : index\n      %value = scf.select %in_vocab, %sc_v, %x : f32\n")
-    value = "%value" if _SC else "%x"
+    elif _LS != 1.0:
+        sc = (f"      %ls_k = scalar.constant {float(_LS)} : f32\n      %ls_v = scalar.mulf %x, %ls_k : f32\n"
+              f"      %in_vocab = index.cmp ult, %column, %vocab : index\n      %value = scf.select %in_vocab, %ls_v, %x : f32\n")
+    value = "%value" if sc else "%x"
     return f"""
 kernel.def export("g_logits_export") @g_logits_export(%spans: index) {{
   %c1 = index.constant 1 : index

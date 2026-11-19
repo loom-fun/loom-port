@@ -519,7 +519,8 @@ for p, b_ in zip("qkv", (bq, bk, bv)):
 B_DECL = "".join(f'  %b{p} = check.file.read.npy path("b_{p}.npy") : tensor<{BW[p]}xf32>\n' for p in BIAS)
 B_ARGS = "".join(f", %b{p}" for p in BIAS)
 B_TYPES = "".join(f", tensor<{BW[p]}xf32>" for p in BIAS)
-qe = rope(norm(q + bq, qn) if cfg["qk_norm"] else q + bq)
+QSC = np.float32(cfg.get("q_scale") or 1.0)   # g_qk_rope_store scales the queries by q_scale (gen_llm Q_SCALE)
+qe = rope(norm(q + bq, qn) if cfg["qk_norm"] else q + bq) * QSC
 info = np.zeros((t, 4), np.int32); info[:, 1] = pos
 for n, a in [("r_q", q.reshape(t, -1)), ("r_k", k.reshape(t, -1)), ("r_v", v.reshape(t, -1)), ("r_qn", qn.astype(np.float32)), ("r_kn", kn.astype(np.float32)), ("r_qe", qe.reshape(t, -1).astype(np.float32)), ("r_info", info), ("r_orig", np.zeros(64, np.int32))]: save(n, a)
 cases.append(f"""check.case public @qk_rope {{
@@ -546,7 +547,7 @@ cases.append(f"""check.case public @qk_rope {{
 RD_SWA, TH_SWA = cfg.get("rope_dims_swa") or RD, cfg.get("rope_theta_swa") or cfg["rope_theta"]
 if cfg.get("sliding_layers") and (cfg.get("head_dim_swa") or D) == D and ((RD_SWA, TH_SWA) != (RD, cfg["rope_theta"]) or
         bool(cfg.get("rope_scaling")) and cfg.get("rope_scaling_swa") == "none"):
-    qs = rope(norm(q + bq, qn) if cfg["qk_norm"] else q + bq, RD_SWA, TH_SWA, None, None)   # no frequency factors, no YaRN
+    qs = rope(norm(q + bq, qn) if cfg["qk_norm"] else q + bq, RD_SWA, TH_SWA, None, None) * QSC   # no frequency factors, no YaRN
     save("r_qs", qs.reshape(t, -1).astype(np.float32))
     cases.append(cases[-1].replace("@qk_rope {", "@qk_rope_swa {").replace("@g_qk_rope_store[", "@g_qk_rope_store_swa[")
                  .replace('path("r_qe.npy")', 'path("r_qs.npy")'))
@@ -643,6 +644,8 @@ _sc = cfg.get("logit_softcap") or 0.0
 if _sc:
     _ls = cfg.get("logit_scale") or 1.0
     row = np.where(np.arange(CH * 128) < cfg["vocab"], _sc * np.tanh(lg[0] * (_ls / _sc)), lg[0])
+elif cfg.get("logit_scale"):
+    row = np.where(np.arange(CH * 128) < cfg["vocab"], lg[0] * np.float32(cfg["logit_scale"]), lg[0])
 else:
     row = lg[0]
 exp_out[region:region + CH * 128] = row
@@ -692,7 +695,7 @@ pos = np.arange(t)
 gate_kind = cfg.get("attn_gate", False)
 q = rng.standard_normal((t, QH, D)).astype(np.float32); k = rng.standard_normal((t, KVH, D)).astype(np.float32)
 v = rng.standard_normal((t, KVH, D)).astype(np.float32); gate = rng.standard_normal((t, QH, D)).astype(np.float32)
-qr = rope(norm(q + bq, qn) if cfg["qk_norm"] else q + bq); kr = rope(norm(k + bk, kn) if cfg["qk_norm"] else k + bk)
+qr = rope(norm(q + bq, qn) if cfg["qk_norm"] else q + bq) * QSC; kr = rope(norm(k + bk, kn) if cfg["qk_norm"] else k + bk)
 # the paged KV cache holds F16 K and V: with large biases (k up to |130|) their rounding moves the output past atol
 kr, vs = (a.astype(np.float16).astype(np.float32) for a in (kr, v + bv))
 att = np.zeros((t, QH, D))
@@ -806,6 +809,7 @@ def prefill_cont_case(li, p0, t, pad, tag, qscale=1.0):
     va = rng.standard_normal((n, KVH, D)).astype(np.float32)
     qr_ = norm(qa, qn_) if cfg["qk_norm"] else qa; kr_ = norm(ka, kn_) if cfg["qk_norm"] else ka
     if rp: qr_, kr_ = rope(qr_, at=allpos), rope(kr_, at=allpos)
+    qr_ = qr_ * QSC
     kf = kr_.astype(np.float16).astype(np.float64); vf = va.astype(np.float16).astype(np.float64)
     live = np.ones(t, bool); live[t - pad:] = False
     att = np.zeros((t, QH, D))
@@ -1627,6 +1631,7 @@ if os.environ.get("GEMM_TESTS", "1") == "1":
     pa_wn = (rng.standard_normal(H) * np.array([3e3])).astype(np.float32)
     def _rms(v, e): return v / np.sqrt((v.astype(np.float64) ** 2).mean(-1, keepdims=True) + e)
     pa_r = (_rms(pa_y, cfg.get("post_norm_eps", 1e-8)) * pa_wp) if cfg.get("post_norms") else pa_y
+    pa_r = pa_r * np.float32(cfg.get("residual_scale") or 1.0)   # gen_llm RES_SCALE
     pa_xe = (pa_x + pa_r).astype(np.float32)
     pa_h = (_rms(pa_xe, eps) * pa_wn).astype(np.float32)
     pa_e = np.clip(np.frexp(np.abs(pa_h).max(1))[1] - 1 - 13, 0, 100)

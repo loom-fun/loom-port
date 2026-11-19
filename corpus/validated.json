@@ -56,5 +56,34 @@
    "device": "gfx1151",
    "date": "2026-11-18"
   }
+ },
+ "unsloth-granite-4.1-3b-GGUF-loom": {
+  "model_id": "granite-4.1-3b",
+  "arch": "granite",
+  "overlay": null,
+  "build": {
+   "preset": "chat",
+   "context": 262144,
+   "pool": 270336,
+   "prefill": 4096,
+   "rows": 4,
+   "max_tokens": 4096
+  },
+  "files": {
+   "granite-4.1-3b-Q4_K_M.gguf": {
+    "origin": "checkpoint",
+    "repo": "unsloth/granite-4.1-3b-GGUF",
+    "path": "granite-4.1-3b-Q4_K_M.gguf",
+    "size": 2099502400,
+    "header": "unsloth-granite-4.1-3b-GGUF-loom/gguf/granite-4.1-3b-Q4_K_M.gguf.json.gz"
+   }
+  },
+  "validation": {
+   "kernel_tests": "58/58 passed",
+   "gates": "PASS level=dev {'consistency': 'PASS', 'agent': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+   "loom_next": "0c9cf73",
+   "device": "gfx1151",
+   "date": "2026-11-18"
+  }
  }
 }

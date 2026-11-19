@@ -28,6 +28,8 @@ SIZEY = re.compile(r"(block_count|context_length|embedding_length|feed_forward_l
                    r"value_length|vocab_size|expert_feed_forward_length|expert_shared_feed_forward_length|"
                    r"layer_norm_rms_epsilon|layer_norm_epsilon|rope\.freq_base|rope\.dimension_count|freq_base_swa|"
                    r"original_context_length|nextn_predict_layers)$")
+# metadata llama.cpp reads but no graph uses (hparams.rope_finetuned)
+UNUSED = re.compile(r"rope\.scaling\.finetuned$")
 
 
 def kv_value(e):
@@ -58,7 +60,7 @@ def units(d):
         if not k.startswith(arch + "."):
             continue
         sub = k[len(arch) + 1:]
-        if SIZEY.search(sub):
+        if SIZEY.search(sub) or UNUSED.search(sub):
             continue
         v = kv_value(e)
         if isinstance(v, (str, bool)):
