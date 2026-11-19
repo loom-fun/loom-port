@@ -418,6 +418,8 @@ if unsupported and not CATALOG:
 # Gemma 4's global layers (head_dim 512) take overlays/gemma4's attention.
 if head_dim not in (64, 128, 256) and not (arch == "gemma4" and head_dim == 512) and not CATALOG:
     print("WARNING: head_dim", head_dim, "is not 64, 128 or 256: the attention kernels support only those")
+if (H % 32 or H > 8192) and not CATALOG:
+    print("WARNING: hidden", H, "is not a multiple of 32 at most 8192: the generator's row kernels support only those")
 if cfg["chat"] is None:
     print("WARNING: no chat block; fill it by hand from tokenizer.chat_template (fields: see chat_probe.py)")
 if CATALOG:
