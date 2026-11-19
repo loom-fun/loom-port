@@ -1,8 +1,16 @@
 diff --git a/chat_probe.py b/chat_probe.py
-index 5fffb50..4d0b6f8 100644
+index bb6a532..eada6e2 100644
 --- a/chat_probe.py
 +++ b/chat_probe.py
-@@ -276,6 +276,8 @@ def system_in_user(T, chat, r, gap, bos, kw0):
+@@ -18,6 +18,7 @@ usage: python chat_probe.py TEMPLATE_SOURCE [OUT.json]
+ """
+ import datetime
+ import json
++import re
+ import sys
+ 
+ import jinja2
+@@ -360,6 +361,8 @@ def role_suffixes(T, chat, r, gap, up, single, kw0, notes):
  
  def derive(template_text, bos="", eos=""):
      T = Template(template_text, bos, eos)
@@ -11,7 +19,7 @@ index 5fffb50..4d0b6f8 100644
      notes = []
      chat = {}
      # BOS: emitted by the control program at the very start when the template prints it.
-@@ -539,10 +541,6 @@ def derive(template_text, bos="", eos=""):
+@@ -667,10 +670,6 @@ def tools_block(T, chat, notes, bos, kw0):
              rest = s_body[len("SYSPROBE"):]
              lead = rest[:rest.index(printed[0]) - len(line)]
              body_start = len(lead) - len(lead.lstrip())
@@ -22,7 +30,7 @@ index 5fffb50..4d0b6f8 100644
              chat["tools_system_separator"], chat["tools_prefix"] = lead[:body_start], lead[body_start:]
          elif s_body.endswith("SYSPROBE"):
              chat["tools_after_system"] = False
-@@ -667,6 +665,8 @@ def derive(template_text, bos="", eos=""):
+@@ -795,6 +794,8 @@ def tools_block(T, chat, notes, bos, kw0):
  
  def simulate(chat, messages, tools=None, gen=False, enable_thinking=None, reasoning_effort=None):
      """Python model of control.loom's rendering (chat_begin + chat_message + chat_end)."""
@@ -31,7 +39,7 @@ index 5fffb50..4d0b6f8 100644
      tools = None if chat.get("call_format") == "none" else tools   # a chat-only block ignores tools, as its template does
      trim = (lambda s: s.strip()) if chat["trim_content"] else (lambda s: s)
      out = chat.get("bos", "")
-@@ -764,6 +764,8 @@ def render_calls(chat, tool_calls):
+@@ -892,6 +893,8 @@ def render_calls(chat, tool_calls):
  
  
  def render_call(chat, call):
@@ -40,7 +48,7 @@ index 5fffb50..4d0b6f8 100644
      args = call["arguments"]
      if chat["call_format"] == "hermes":
          a = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
-@@ -853,6 +855,306 @@ CONVERSATIONS = [
+@@ -981,6 +984,315 @@ CONVERSATIONS = [
  ]
  
  
@@ -344,10 +352,19 @@ index 5fffb50..4d0b6f8 100644
 +    return c, ["gemma4 format: look-ahead turn closes, tool responses inside the model turn, custom tool syntax"]
 +
 +
++def g4_none_spelling(T, chat, msgs, tools, kw):
++    """True when the render differs from simulate() only in null argument values: Gemma 4 templates before
++    format_argument's `argument is none` case print None the way the Jinja runtime stringifies it."""
++    ref = T.render(msgs, tools=tools, gen=True, **kw)
++    got = simulate(chat, msgs, tools, gen=True, enable_thinking=kw.get("enable_thinking"))
++    got = re.sub(r"(?<=[:\[,])null(?=[,\]}])", "None", got)
++    return "None" in ref and got in (ref, ref + chat["think_open"])
++
++
  def verify(template_text, chat, bos="", eos=""):
      """Returns [(name, ok, detail)]: template render vs simulate() for each conversation."""
      T = Template(template_text, bos, eos)
-@@ -865,7 +1167,7 @@ def verify(template_text, chat, bos="", eos=""):
+@@ -993,11 +1305,15 @@ def verify(template_text, chat, bos="", eos=""):
          if chat["call_format"] == "json" else []
      if chat.get("tools_format") == "xml":
          extra.append(("typed tool declarations", [{"role": "user", "content": "Edit it"}], TYPED_TOOLS))
@@ -356,7 +373,16 @@ index 5fffb50..4d0b6f8 100644
          for kw in ({},) if chat["thinking"] != "toggle" else ({"enable_thinking": True}, {"enable_thinking": False}):
              label = name + (f" (enable_thinking={kw['enable_thinking']})" if kw else "")
              try:
-@@ -968,3 +1270,21 @@ def main():
+-                results.append(compare(T, chat, label, msgs, tools, kw))
++                r = compare(T, chat, label, msgs, tools, kw)
++                if r[1] is False and chat.get("format") == "gemma4" and g4_none_spelling(T, chat, msgs, tools, kw):
++                    r = (label, None, "the template prints a null argument as its runtime's None (jinja2 'None', "
++                                      "llama.cpp ''); Loom writes null, as the current Gemma 4 templates do")
++                results.append(r)
+             except ProbeError as e:
+                 results.append((label, None, f"template refuses: {e}"))
+         # Every other reasoning effort the template's instructions support (the default is covered above).
+@@ -1096,3 +1412,21 @@ def main():
  
  if __name__ == "__main__":
      main()

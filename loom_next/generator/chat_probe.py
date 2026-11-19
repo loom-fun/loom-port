@@ -62,7 +62,15 @@ def environment():
         x, ensure_ascii=ensure_ascii, indent=indent, separators=separators, sort_keys=sort_keys)
     env.globals["raise_exception"] = raise_exception
     env.globals["strftime_now"] = lambda fmt: CLOCK.strftime(fmt)
+    # llama.cpp's default replaces None too (message.get('name') | default('unknown')), unlike jinja2's.
+    env.filters["default"] = env.filters["d"] = default
     return env
+
+
+def default(value, default_value="", boolean=False):
+    if (not value) if boolean else (value is None or isinstance(value, jinja2.Undefined)):
+        return default_value
+    return value
 
 
 # strftime_now's clock. llama.cpp's server renders the request's local date (Llama 3.2: "Today Date: <today>" in
@@ -89,12 +97,22 @@ class Template:
     def __init__(self, text, bos="", eos=""):
         self.t = environment().from_string(text)
         self.bos, self.eos = bos, eos
+        # llama.cpp's typed-content normalization: a template that reads content only as a list of parts (SmolVLM2)
+        # is given every string content as [{"type": "text", "text": content}].
+        self.typed_content = False
+        try:
+            needle = "<Content Needle>"
+            if needle not in self.raw([{"role": "user", "content": needle}]):
+                self.typed_content = needle in self.raw(typed([{"role": "user", "content": needle}]))
+        except (ProbeError, TypeError, jinja2.TemplateError):
+            pass
         # llama.cpp's system-role polyfill: a template that refuses or drops a system message (Mistral v0.2/v0.3:
         # "roles must alternate") is given its text, a newline, then the next user message's text as that message.
+        self.merge_system = False
         try:
             needle = "<System Needle>"
-            self.merge_system = needle not in self.raw([{"role": "system", "content": needle},
-                                                        {"role": "user", "content": "Hey"}])
+            self.merge_system = needle not in self.render([{"role": "system", "content": needle},
+                                                           {"role": "user", "content": "Hey"}])
         except ProbeError:
             self.merge_system = True
 
@@ -103,7 +121,13 @@ class Template:
                              bos_token=self.bos, eos_token=self.eos, **kw)
 
     def render(self, messages, tools=None, gen=False, **kw):
-        return self.raw(merge_system(messages) if self.merge_system else messages, tools, gen, **kw)
+        messages = merge_system(messages) if self.merge_system else messages
+        return self.raw(typed(messages) if self.typed_content else messages, tools, gen, **kw)
+
+
+def typed(messages):
+    return [{**m, "content": [{"type": "text", "text": m["content"]}]} if isinstance(m.get("content"), str) else m
+            for m in messages]
 
 
 def merge_system(messages):
