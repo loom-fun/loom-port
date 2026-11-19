@@ -3,6 +3,8 @@
   python -m loom_next triage SPEC...           what is already done, and whether an LLM is needed (header only, seconds)
   python -m loom_next port ORG/REPO [options]  build the package (no LLM); stops when the generator can't be trusted
   python -m loom_next evaluate [--slugs A,B]   rebuild the published models from their headers and compare
+  python -m loom_next record WORK --kernel-tests LOG --gates LOG
+                                               add a port validated on hardware (real weights) to corpus/validated.json
 
 SPEC is a published package slug (judged as if it were new) or ORG/REPO[:FILE.gguf] on Hugging Face.
 """
@@ -21,6 +23,13 @@ def main():
     p.add_argument("--out", default=None, help="output directory (default out/<repo>-loom)")
     p.add_argument("--tokenizer", default=None, help="full HF tokenizer.json (default: found from the GGUF's base model)")
     p.add_argument("--weights", default=None, help="the real GGUF: placed in pkg/parameter/ instead of the header stub")
+    p.add_argument("--unvalidated", action="store_true",
+                   help="build despite the stops, to validate the package on hardware (then `record` it); not trusted")
+    r = sub.add_parser("record")
+    r.add_argument("work", help="a `port` output built with --weights")
+    r.add_argument("--kernel-tests", required=True, help="run_kernel_tests.sh output: must end N/N passed")
+    r.add_argument("--gates", required=True, help="loom-benchmark gates.sh output: must say GATES PASS")
+    r.add_argument("--device", default="gfx1151", help="the GPU the evidence comes from")
     e = sub.add_parser("evaluate")
     e.add_argument("--slugs", default="")
     e.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 2))
@@ -34,6 +43,9 @@ def main():
     elif a.cmd == "port":
         from .port import port
         port(a)
+    elif a.cmd == "record":
+        from .record import record
+        record(a)
     else:
         from .evaluate import evaluate
         evaluate(a)

@@ -70,9 +70,9 @@ def evaluate(a):
             state = r.get("error", "")[:120] or ("IDENTICAL" if r["identical"] else f"differs, {r['hit']}/{r['want']} kernels")
             print(f"{s:50} {state}  {dt:.0f}s", flush=True)
     shutil.rmtree(os.path.join(out, "_work"), ignore_errors=True)
-    units = coverage.corpus_units()
+    units = coverage.corpus_units(validated=False)
     for s, r in results.items():
-        new = coverage.score(units[s][1], coverage.published_closures(s))["new_units"] if s in units else []
+        new = coverage.score(units[s][1], coverage.published_closures(s, validated=False))["new_units"] if s in units else []
         r["stops"] = stops({"chat": r.get("chat")}, r.get("warnings", []), new)
     n = len(results)
     same = sorted(s for s, r in results.items() if r.get("identical"))
