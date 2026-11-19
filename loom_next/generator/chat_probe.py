@@ -62,7 +62,15 @@ def environment():
         x, ensure_ascii=ensure_ascii, indent=indent, separators=separators, sort_keys=sort_keys)
     env.globals["raise_exception"] = raise_exception
     env.globals["strftime_now"] = lambda fmt: CLOCK.strftime(fmt)
+    # llama.cpp's default replaces None too (message.get('name') | default('unknown')), unlike jinja2's.
+    env.filters["default"] = env.filters["d"] = default
     return env
+
+
+def default(value, default_value="", boolean=False):
+    if (not value) if boolean else (value is None or isinstance(value, jinja2.Undefined)):
+        return default_value
+    return value
 
 
 # strftime_now's clock. llama.cpp's server renders the request's local date (Llama 3.2: "Today Date: <today>" in
