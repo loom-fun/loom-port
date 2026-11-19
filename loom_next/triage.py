@@ -40,7 +40,7 @@ def triage(spec):
         repo, _, fn = spec.partition(":")
         fn = fn or hf.pick_gguf(repo)[0]
         main_name = os.path.basename(fn)
-        dumps = {main_name: gguf_header.dump(hf.url(repo, fn))}
+        dumps = {os.path.basename(p): gguf_header.dump(hf.url(repo, p)) for p in hf.parts(fn)}
     arch, U = coverage.units(dumps[main_name])
     s = coverage.score(U, coverage.published_closures(exclude))
     archs = {a for k, (a, _) in coverage.corpus_units().items() if k != exclude}

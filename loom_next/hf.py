@@ -1,5 +1,6 @@
 """Hugging Face lookups: the GGUF files of a repo and a tokenizer.json matching a GGUF vocabulary."""
 import json
+import re
 import sys
 
 from .coverage import kv_value
@@ -14,12 +15,21 @@ def pick_gguf(repo, quant="Q4_K_M"):
     from huggingface_hub import HfApi
     files = [f for f in HfApi().list_repo_files(repo) if f.endswith(".gguf")]
     main = [f for f in files if "mmproj" not in f.lower()]
-    fn = next((f for f in main if quant in f and ("-of-" not in f or "00001-of" in f)), None)
+    first = [f for f in main if "-of-" not in f or "00001-of" in f]
+    fn = next((f for f in first if quant in f), None) or next((f for f in first if quant.lower() in f.lower()), None)
     if not fn:
         sys.exit(f"{repo}: no {quant} GGUF")
     mmproj = next((f for f in files if "mmproj" in f.lower() and "f16" in f.lower()), None) or \
         next((f for f in files if "mmproj" in f.lower()), None)
     return fn, mmproj
+
+
+def parts(fn):
+    """Every part of a split GGUF (NAME-00001-of-0000N.gguf), in order; [fn] for a single file."""
+    m = re.search(r"-00001-of-(\d{5})\.gguf$", fn)
+    if not m:
+        return [fn]
+    return [fn[:m.start()] + f"-{i:05d}-of-{m.group(1)}.gguf" for i in range(1, int(m.group(1)) + 1)]
 
 
 def find_tokenizer(repo, d, added):

@@ -119,6 +119,8 @@ def dump(source, blobs=BLOBS):
     if r.take(4) != b"GGUF":
         raise ValueError("not a GGUF")
     version, ntensors, nkv = r.u32(), r.u64(), r.u64()
+    if version not in (1, 2, 3):   # a big-endian GGUF reads as version 0x03000000 here
+        raise ValueError(f"GGUF version {version:#x}: big-endian or unknown format, not readable here")
     kvs, alignment = [], 32
     for _ in range(nkv):
         key = r.string()

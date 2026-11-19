@@ -33,9 +33,11 @@ def port(a):
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
 
-    print(f"[1] header of {main_f}" + (f" + {mmproj_f}" if mmproj_f else ""))
+    split = hf.parts(main_f)
+    print(f"[1] header of {main_f}" + (f" (+ {len(split) - 1} more parts)" if len(split) > 1 else "")
+          + (f" + {mmproj_f}" if mmproj_f else ""))
     main_name = os.path.basename(main_f)
-    dumps = {main_name: gguf_header.dump(hf.url(a.repo, main_f))}
+    dumps = {os.path.basename(p): gguf_header.dump(hf.url(a.repo, p)) for p in split}
     if mmproj_f:
         dumps[os.path.basename(mmproj_f)] = gguf_header.dump(hf.url(a.repo, mmproj_f))
     arch, U = coverage.units(dumps[main_name])
