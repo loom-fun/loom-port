@@ -93,6 +93,42 @@
    "date": "2026-11-19"
   }
  },
+ "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom": {
+  "model_id": "qwen3-vl-30b-a3b-instruct",
+  "arch": "qwen3vlmoe",
+  "overlay": null,
+  "build": {
+   "preset": "chat",
+   "context": 262144,
+   "pool": 327680,
+   "prefill": 4096,
+   "rows": 4,
+   "max_tokens": 4096
+  },
+  "files": {
+   "Qwen3-VL-30B-A3B-Instruct-Q4_K_M.gguf": {
+    "origin": "checkpoint",
+    "repo": "unsloth/Qwen3-VL-30B-A3B-Instruct-GGUF",
+    "path": "Qwen3-VL-30B-A3B-Instruct-Q4_K_M.gguf",
+    "size": 18556688096,
+    "header": "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom/gguf/Qwen3-VL-30B-A3B-Instruct-Q4_K_M.gguf.json.gz"
+   },
+   "mmproj-BF16.gguf": {
+    "origin": "checkpoint",
+    "repo": "unsloth/Qwen3-VL-30B-A3B-Instruct-GGUF",
+    "path": "mmproj-BF16.gguf",
+    "size": 1087039168,
+    "header": "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom/gguf/mmproj-BF16.gguf.json.gz"
+   }
+  },
+  "validation": {
+   "kernel_tests": "54/54 passed",
+   "gates": "PASS level=dev {'consistency': 'PASS', 'agent': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+   "loom_next": "b2c8183+dirty",
+   "device": "gfx1151",
+   "date": "2026-11-19"
+  }
+ },
  "unsloth-granite-4.1-3b-GGUF-loom": {
   "model_id": "granite-4.1-3b",
   "arch": "granite",

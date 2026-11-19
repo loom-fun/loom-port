@@ -109,7 +109,7 @@ def ty(a): return "tensor<" + "x".join(map(str, a.shape)) + "x" + {"float32": "f
 ids = np.array([0, cfg['vocab'] - 1, cfg['vocab'] // 2, 1000], dtype=np.int32); t = len(ids)
 # M-RoPE (cfg "mrope"): the rope kernel also reads the epoch metadata (one span, offset 0: rotary position =
 # KV position, as in a text-only epoch) and the input buffer (unused without media)
-MR = bool(cfg.get("mrope"))
+MR = bool(cfg.get("mrope")) and bool((cfg.get("vision") or {}).get("mrope"))   # gen_llm's MROPE condition
 if MR:
     save("mr_meta", np.array([1] + [0] * 15, np.int32))
 def mr_decl(t):

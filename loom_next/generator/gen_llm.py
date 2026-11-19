@@ -2165,7 +2165,9 @@ def deepstack_wiring(program):
     return program
 
 
-MROPE = CFG.get("mrope")   # {"sections": [t, h, w, e], "interleaved": bool}: Qwen-VL multi-axis RoPE (image input)
+# {"sections": [t, h, w, e], "interleaved": bool}: Qwen-VL multi-axis RoPE (image input). Only with the image component:
+# its control writes the per-span offset table the positions read; text alone is exact with plain RoPE.
+MROPE = CFG.get("mrope") if (CFG.get("vision") or {}).get("mrope") else None
 
 
 def mrope_positions():
