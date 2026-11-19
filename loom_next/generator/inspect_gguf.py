@@ -75,6 +75,7 @@ vocab = tensors["token_embd.weight"]["shape"][1]
 template = field("tokenizer.chat_template", "") or ""
 eos = field("tokenizer.ggml.eos_token_id")
 tokens = field("tokenizer.ggml.tokens") or []
+eos_text = tokens[eos] if eos is not None and eos < len(tokens) else ""   # templates print it as eos_token
 im_end = tokens.index("<|im_end|>") if "<|im_end|>" in tokens else None
 endoftext = tokens.index("<|endoftext|>") if "<|endoftext|>" in tokens else None
 # Llama 3: llama.cpp also ends generation at <|eom_id|> (ipython turns) and <|end_of_text|> (end-of-generation tokens)
@@ -377,7 +378,7 @@ def generation_block(tpl):
 if template:
     try:
         bos_text = tokens[field("tokenizer.ggml.bos_token_id")] if field("tokenizer.ggml.bos_token_id") is not None else ""
-        chat, notes = chat_probe.derive(template, bos_text)
+        chat, notes = chat_probe.derive(template, bos_text, eos_text)
         # A template that renders reasoning in history reads as thinking "always", which can't tell a model that never
         # reasons (Qwen3-*-Instruct-2507) from one that always does (Flint, LFM2.5); the GGUF's finetune name can.
         if chat["thinking"] == "always" and (field("general.finetune") or "").lower() == "instruct":
@@ -385,7 +386,7 @@ if template:
             notes.append("finetune 'Instruct': thinking never (the template's generation prompt, no think_open)")
         for n in notes:
             print("chat note:", n)
-        results = chat_probe.verify(template, chat, bos_text)
+        results = chat_probe.verify(template, chat, bos_text, eos_text)
         for name, ok, detail in results:
             print("chat", "OK  " if ok else "SKIP" if ok is None else "FAIL", name, "-", detail)
         cfg["chat"] = chat

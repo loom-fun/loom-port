@@ -274,6 +274,59 @@ def system_in_user(T, chat, r, gap, bos, kw0):
     return plain
 
 
+def common_tail(*ss):
+    n = 0
+    while all(len(s) > n for s in ss) and len({s[len(s) - n - 1] for s in ss}) == 1:
+        n += 1
+    return ss[0][len(ss[0]) - n:]
+
+
+def split_user_prefix(T, chat, r, gap, single, bos, kw0):
+    """The user prefix when the system message closes with its own text (Mistral: '[SYSTEM_PROMPT]..[/SYSTEM_PROMPT]'
+    then '[INST]'): the first user turn's head when the system-to-user gap ends with it, else what that gap, the
+    assistant-to-user gap and the head (after a default system block) end with in common. None unless the rest of the
+    conversation renders as without a system message and the head is that prefix after nothing or a closed block."""
+    head = single[:single.index("USERPROBE1")]
+    head = head[len(bos):] if bos and head.startswith(bos) else head
+    after = between(r, "ASSTPROBE1", "USERPROBE2")
+    up = head if gap.endswith(head) else common_tail(gap, after, head) if gap != after else None
+    if up is None:
+        return None
+    lead, closing = head[:len(head) - len(up)], gap[:len(gap) - len(up)]
+    if lead and not (lead.startswith(chat["system_prefix"]) and lead.endswith(closing)) or not after.endswith(up):
+        return None
+    plain = T.render([{"role": "user", "content": "USERPROBE1"}, {"role": "assistant", "content": "ASSTPROBE1"},
+                      {"role": "user", "content": "USERPROBE2"}], **kw0)
+    if r[r.index("USERPROBE1") - len(up):] != plain[plain.index("USERPROBE1") - len(up):]:
+        return None
+    return up
+
+
+def role_suffixes(T, chat, r, gap, up, single, kw0, notes):
+    """System and assistant turns that close with their own text before the user prefix UP (system_suffix,
+    assistant_suffix, present only when they differ from the user suffix). A template that prints the assistant
+    header after the last message without the generation prompt too (Yi, some Llama 3.1 and Phi-3 finetunes) put it
+    in the user suffix read from a plain render: the suffix is then the system or assistant closing it starts with,
+    and the header is read as the generation prompt. Returns whether that is the case."""
+    closing = gap[:len(gap) - len(up)]
+    after = between(r, "ASSTPROBE1", "USERPROBE2")
+    asst = after[:len(after) - len(up)]
+    cands = [s for s in (closing, asst) if s and s != chat["suffix"] and chat["suffix"].startswith(s)]
+    forced = bool(cands) and T.render([{"role": "user", "content": "USERPROBE1"}], gen=True, **kw0) == single
+    if forced:
+        chat["suffix"] = max(cands, key=len)
+        notes.append(f"the template prints the assistant header without the generation prompt too: user suffix "
+                     f"{chat['suffix']!r}, the header read as the generation prompt")
+    chat["user_prefix"] = up
+    if closing != chat["suffix"]:
+        chat["system_suffix"] = closing
+        notes.append(f"system messages close with {closing!r} (system_suffix)")
+    if asst != chat["suffix"]:
+        chat["assistant_suffix"] = asst
+        notes.append(f"assistant turns close with {asst!r} (assistant_suffix)")
+    return forced
+
+
 def derive(template_text, bos="", eos=""):
     T = Template(template_text, bos, eos)
     notes = []
@@ -299,6 +352,13 @@ def derive(template_text, bos="", eos=""):
         r = r[len(bos):]
     chat["system_prefix"] = r[:r.index("SYSPROBE")]
     single = T.render([{"role": "user", "content": "USERPROBE1"}], **kw0)
+    # A template that prints EOS in place of the generation prompt (Phi-3.5: '{% else %}{{ eos_token }}') ends a
+    # render without the prompt with it: read the suffix without it, and the generation prompt after the suffix.
+    forced = bool(eos) and single.endswith(eos) and not T.render([{"role": "user", "content": "USERPROBE1"}],
+                                                                 gen=True, **kw0).startswith(single)
+    if forced:
+        single = single[:len(single) - len(eos)]
+        notes.append(f"the template prints {eos!r} in place of the generation prompt: not part of the user suffix")
     chat["suffix"] = single[single.index("USERPROBE1") + len("USERPROBE1"):]
     gap = between(r, "SYSPROBE", "USERPROBE1")
     if not gap.startswith(chat["suffix"]):
@@ -309,6 +369,8 @@ def derive(template_text, bos="", eos=""):
             chat["system_suffix"] = cand
             notes.append(f"system messages close with {cand!r} (system_suffix)")
             chat["user_prefix"] = gap[len(cand):]
+        elif (up := split_user_prefix(T, chat, r, gap, single, bos, kw0)) is not None:
+            forced = role_suffixes(T, chat, r, gap, up, single, kw0, notes) or forced
         else:
             r = system_in_user(T, chat, r, gap, bos, kw0)   # raises when it is not that shape either
     else:
@@ -316,9 +378,12 @@ def derive(template_text, bos="", eos=""):
     gap = between(r, "USERPROBE1", "ASSTPROBE1")
     chat["assistant_prefix"] = gap[len(chat["suffix"]):]
     gap = between(r, "ASSTPROBE1", "USERPROBE2")
-    if not gap.startswith(chat["suffix"]):
+    if not gap.startswith(chat["suffix"]) and "assistant_suffix" not in chat:
         cand = chat["suffix"].replace("user", "assistant")
-        if "user" in chat["suffix"] and gap == cand + chat["user_prefix"]:
+        if not ("user" in chat["suffix"] and gap == cand + chat["user_prefix"]):
+            # an assistant turn closed by other text (DeepSeek V2, OLMoE: EOS)
+            cand = gap[:len(gap) - len(chat["user_prefix"])] if gap.endswith(chat["user_prefix"]) else None
+        if cand is not None:
             chat["assistant_suffix"] = cand
             notes.append(f"assistant turns close with {cand!r} (assistant_suffix)")
     head = single[:single.index("USERPROBE1")]
@@ -359,7 +424,11 @@ def derive(template_text, bos="", eos=""):
     # Generation prompts and thinking (each relative to the same render without the prompt: with
     # reasoning instructions the system block depends on enable_thinking too).
     user1 = [{"role": "user", "content": "USERPROBE1"}]
-    gen = lambda **kw: T.render(user1, gen=True, **kw)[len(T.render(user1, **kw)):]
+    def gen(**kw):
+        full = T.render(user1, gen=True, **kw)
+        if forced:   # the template prints the assistant header without the prompt too: read it after the user suffix
+            return full[full.index("USERPROBE1") + len("USERPROBE1") + len(chat["suffix"]):]
+        return full[len(T.render(user1, **kw)):]
     g_default, g_on, g_off = gen(), gen(enable_thinking=True), gen(enable_thinking=False)
     # Reasoning in history (agent loop: assistant after the last user query, followed by a tool result).
     agent = lambda m, **kw: T.render([{"role": "user", "content": "USERPROBE1"}, m,
@@ -451,7 +520,7 @@ def derive(template_text, bos="", eos=""):
     chat["think_end"] = chat["think_close"].strip() or "</think>"
     # Tools block.
     t_plain = T.render([{"role": "user", "content": "USERPROBE1"}], tools=TOOLS, **kw0)
-    if t_plain == single and T.render([{"role": "system", "content": "SYSPROBE"}, {"role": "user", "content": "USERPROBE1"}], tools=TOOLS, **kw0) \
+    if t_plain == T.render([{"role": "user", "content": "USERPROBE1"}], **kw0) and T.render([{"role": "system", "content": "SYSPROBE"}, {"role": "user", "content": "USERPROBE1"}], tools=TOOLS, **kw0) \
             == T.render([{"role": "system", "content": "SYSPROBE"}, {"role": "user", "content": "USERPROBE1"}], **kw0):
         # The template ignores tools (a plain chat model, e.g. bare ChatML): a chat-only block. Requests' tools are
         # ignored as the template does, no call is parsed, and the card says tool calling "no" (agent gate n/a).
