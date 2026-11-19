@@ -268,8 +268,9 @@ GATE_ACT = {"laguna": "softplus"}
 if arch in GATE_ACT and cfg["attn_gate"]:
     cfg["attn_gate_act"] = GATE_ACT[arch]
 # Hybrid models: gated delta-net (linear attention) layers carry recurrent state
-# instead of KV (llama.cpp qwen35/qwen3next: layer i is recurrent unless (i+1) % interval == 0).
-if A("ssm.inner_size"):
+# instead of KV (llama.cpp qwen35/qwen3next: layer i is recurrent unless (i+1) % interval == 0). Only with ssm tensors:
+# dense granite 4.0 GGUFs carry ssm.* metadata of the HF config and no recurrent layers.
+if A("ssm.inner_size") and any(".ssm_" in k for k in tensors):
     interval = A("full_attention_interval", 4)
     cfg["recurrent_layers"] = [i for i in range(L) if (i + 1) % interval != 0]
     cfg["gdn"] = {"conv_kernel": A("ssm.conv_kernel"), "k_heads": A("ssm.group_count"), "v_heads": A("ssm.time_step_rank"),
