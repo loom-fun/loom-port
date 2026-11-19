@@ -250,6 +250,19 @@ if arch == "gemma3":
         print(f"WARNING: unsupported gemma3 variant: query scale 1/sqrt({H // heads}) (27B) or RoPE scaling "
               f"{A('rope.scaling.type')} x{A('rope.scaling.factor')}: the generator scales queries by 1/sqrt(head_dim) and "
               "does not scale RoPE (agent port)")
+# Granite (llama.cpp src/models/granite.cpp): every input row times embedding_scale, attention scores times
+# attention.scale (gen_llm folds the ratio to 1/sqrt(head_dim) into the queries), each block's output times
+# residual_scale before the residual add, and the logits divided by logit_scale (sampling only: argmax unaffected).
+if arch == "granite":
+    import math
+    if A("embedding_scale"):
+        cfg["embed_scale"], cfg["embed_scale_features"] = float(A("embedding_scale")), True
+    if A("attention.scale"):
+        cfg["q_scale"] = float(A("attention.scale")) * math.sqrt(head_dim)
+    if A("residual_scale"):
+        cfg["residual_scale"] = float(A("residual_scale"))
+    if A("logit_scale"):
+        cfg["logit_scale"] = 1.0 / float(A("logit_scale"))
 # Attention output gate activations llama.cpp hard-codes per architecture (default sigmoid): laguna's is softplus.
 GATE_ACT = {"laguna": "softplus"}
 if arch in GATE_ACT and cfg["attn_gate"]:
