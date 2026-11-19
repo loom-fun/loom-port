@@ -256,6 +256,18 @@
     "package": "https://huggingface.co/loom-fun/unsloth-Llama-3.2-3B-Instruct-loom"
    }
   },
+  "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom": {
+   "arch": "mistral3",
+   "source": "loom-next",
+   "evidence": {
+    "kernel_tests": "64/64 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "51b2a0d",
+    "device": "gfx1151",
+    "date": "2026-11-19",
+    "repo": "unsloth/Ministral-3-3B-Instruct-2512-GGUF"
+   }
+  },
   "unsloth-Ornith-1.0-9B-loom": {
    "arch": "qwen35",
    "source": "loom-fun",
@@ -289,6 +301,18 @@
    "source": "loom-fun",
    "evidence": {
     "package": "https://huggingface.co/loom-fun/unsloth-Qwen3-8B-loom"
+   }
+  },
+  "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom": {
+   "arch": "qwen3vlmoe",
+   "source": "loom-next",
+   "evidence": {
+    "kernel_tests": "54/54 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'agent': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "b2c8183+dirty",
+    "device": "gfx1151",
+    "date": "2026-11-19",
+    "repo": "unsloth/Qwen3-VL-30B-A3B-Instruct-GGUF"
    }
   },
   "unsloth-Qwen3-VL-4B-Instruct-loom": {
@@ -439,6 +463,9 @@
   "arch:mellum": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
   ],
+  "arch:mistral3": [
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom"
+  ],
   "arch:muse-glimmer": [
    "ggml-org-Muse-Glimmer-30B-loom"
   ],
@@ -486,6 +513,9 @@
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom"
   ],
+  "arch:qwen3vlmoe": [
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
+  ],
   "arch:spark2_5": [
    "XHToken-Spark-X2.5-4B-loom",
    "bartowski-Spark-X2.6-4B-loom"
@@ -518,6 +548,7 @@
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-0.8B-loom",
    "unsloth-Qwen3.5-2B-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
@@ -565,11 +596,13 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-0.8B-loom",
@@ -633,11 +666,13 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-0.8B-loom",
@@ -742,6 +777,9 @@
    "unsloth-gemma-4-E2B-it-loom",
    "unsloth-gemma-4-E4B-it-loom"
   ],
+  "meta:attention.temperature_scale": [
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom"
+  ],
   "meta:attention.value_length_swa": [
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
@@ -777,6 +815,7 @@
    "lmstudio-community-Ornith-1.0-35B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
    "unsloth-gemma-4-26B-A4B-it-qat-loom",
    "unsloth-gpt-oss-20b-loom"
@@ -803,6 +842,7 @@
    "lmstudio-community-Ornith-1.0-35B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
    "unsloth-gemma-4-26B-A4B-it-qat-loom",
    "unsloth-gpt-oss-20b-loom"
@@ -847,6 +887,7 @@
    "unsloth-granite-4.1-3b-GGUF-loom"
   ],
   "meta:n_deepstack_layers": [
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom"
   ],
@@ -877,6 +918,7 @@
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
    "unsloth-Ornith-1.0-9B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-0.8B-loom",
@@ -888,11 +930,13 @@
   "meta:rope.scaling.factor": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
    "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-gpt-oss-20b-loom"
   ],
   "meta:rope.scaling.type=yarn": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
    "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-gpt-oss-20b-loom"
   ],
   "meta:rope.scaling.yarn_attn_factor": [
@@ -901,11 +945,16 @@
   ],
   "meta:rope.scaling.yarn_beta_fast": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
-   "ggml-org-Laguna-XS-2.1-loom"
+   "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom"
   ],
   "meta:rope.scaling.yarn_beta_slow": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
-   "ggml-org-Laguna-XS-2.1-loom"
+   "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom"
+  ],
+  "meta:rope.scaling.yarn_log_multiplier": [
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom"
   ],
   "meta:rope.section_order=zyxt": [
    "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
@@ -1009,6 +1058,7 @@
   "metakey:rope.scaling.type": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
    "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-gpt-oss-20b-loom"
   ],
   "metakey:rope.section_order": [
@@ -1050,7 +1100,8 @@
   ],
   "moe:q4_k:2048:768:128": [
    "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
-   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
   ],
   "moe:q4_k:2304:896:64": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
@@ -1072,7 +1123,8 @@
   ],
   "moe:q4_k:768:2048:128": [
    "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
-   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
   ],
   "moe:q5_0:704:2816:128": [
    "lmstudio-community-gemma-4-26B-A4B-it-loom"
@@ -1112,7 +1164,8 @@
    "lmstudio-community-Ornith-1.0-35B-loom"
   ],
   "moe:q6_k:768:2048:128": [
-   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
   ],
   "moe:q8_0:2048:512:256": [
    "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
@@ -1161,6 +1214,7 @@
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom"
   ],
   "moeK:q4_k:2304": [
@@ -1183,7 +1237,8 @@
   ],
   "moeK:q4_k:768": [
    "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
-   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
   ],
   "moeK:q5_0:704": [
    "lmstudio-community-gemma-4-26B-A4B-it-loom"
@@ -1223,7 +1278,8 @@
    "lmstudio-community-Ornith-1.0-35B-loom"
   ],
   "moeK:q6_k:768": [
-   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
   ],
   "moeK:q8_0:2048": [
    "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
@@ -1261,6 +1317,7 @@
    "lmstudio-community-Ornith-1.0-35B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom"
   ],
   "moefmt:q5_0": [
@@ -1281,7 +1338,8 @@
    "bartowski-Ornith-1.5-35B-A3B-loom",
    "ggml-org-LFM2.5-24B-A2B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
-   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
   ],
   "moefmt:q8_0": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
@@ -1300,7 +1358,8 @@
   ],
   "mv:f32:2048:128": [
    "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
-   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
   ],
   "mv:f32:2048:16": [
    "bartowski-LFM3-1.7B-loom"
@@ -1555,7 +1614,8 @@
   ],
   "mv:q4_k:2048:151936": [
    "ggml-org-Qwen3-1.7B-loom",
-   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
   ],
   "mv:q4_k:2048:1536": [
    "unsloth-gemma-4-E2B-it-loom"
@@ -1591,6 +1651,7 @@
    "bartowski-Ornith-1.5-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-2B-loom"
   ],
   "mv:q4_k:2048:512": [
@@ -1600,6 +1661,7 @@
    "lmstudio-community-Ornith-1.0-35B-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-2B-loom"
   ],
   "mv:q4_k:2048:6144": [
@@ -1712,13 +1774,20 @@
   ],
   "mv:q4_k:3072:1024": [
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Qwen3-0.6B-loom"
   ],
   "mv:q4_k:3072:3072": [
    "unsloth-Llama-3.2-3B-Instruct-loom"
   ],
+  "mv:q4_k:3072:4096": [
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom"
+  ],
   "mv:q4_k:3072:8192": [
    "unsloth-Llama-3.2-3B-Instruct-loom"
+  ],
+  "mv:q4_k:3072:9216": [
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom"
   ],
   "mv:q4_k:3584:1024": [
    "unsloth-Qwen3.5-0.8B-loom"
@@ -1782,7 +1851,8 @@
    "InternScience-Sage-A1.5-loom",
    "bartowski-Ornith-1.5-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
-   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
   ],
   "mv:q4_k:4096:248320": [
    "bartowski-Ornith-1.5-9B-loom",
@@ -1804,6 +1874,9 @@
   ],
   "mv:q4_k:4096:2880": [
    "unsloth-gpt-oss-20b-loom"
+  ],
+  "mv:q4_k:4096:3072": [
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom"
   ],
   "mv:q4_k:4096:3840": [
    "unsloth-gemma-4-12B-it-loom"
@@ -1937,6 +2010,9 @@
   ],
   "mv:q4_k:9216:2560": [
    "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mv:q4_k:9216:3072": [
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom"
   ],
   "mv:q4_k:9728:2560": [
    "ggml-org-Qwen3-4B-loom",
@@ -2101,7 +2177,8 @@
   ],
   "mv:q6_k:2048:151936": [
    "ggml-org-Qwen3-1.7B-loom",
-   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom"
+   "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
   ],
   "mv:q6_k:2048:2048": [
    "bartowski-LFM3-1.7B-loom"
@@ -2122,6 +2199,7 @@
    "lmstudio-community-Ornith-1.0-35B-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-2B-loom"
   ],
   "mv:q6_k:2048:65536": [
@@ -2187,10 +2265,14 @@
   ],
   "mv:q6_k:3072:1024": [
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Qwen3-0.6B-loom"
   ],
   "mv:q6_k:3072:128256": [
    "unsloth-Llama-3.2-3B-Instruct-loom"
+  ],
+  "mv:q6_k:3072:131072": [
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom"
   ],
   "mv:q6_k:3584:1024": [
    "unsloth-Qwen3.5-0.8B-loom"
@@ -2317,6 +2399,9 @@
   ],
   "mv:q6_k:9216:2560": [
    "unsloth-Qwen3.5-4B-loom"
+  ],
+  "mv:q6_k:9216:3072": [
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom"
   ],
   "mv:q6_k:9728:2560": [
    "ggml-org-Qwen3-4B-loom",
@@ -2543,6 +2628,7 @@
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom"
   ],
   "mvK:f32:2304": [
@@ -2688,6 +2774,7 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-0.8B-loom",
    "unsloth-Qwen3.5-2B-loom",
    "unsloth-gemma-4-E2B-it-loom",
@@ -2721,6 +2808,7 @@
   ],
   "mvK:q4_k:3072": [
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Qwen3-0.6B-loom"
   ],
   "mvK:q4_k:3584": [
@@ -2741,10 +2829,12 @@
    "lmstudio-community-Ornith-1.0-35B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-4B-loom",
@@ -2806,6 +2896,7 @@
    "bartowski-Qwen2.5-1.5B-Instruct-loom"
   ],
   "mvK:q4_k:9216": [
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Qwen3.5-4B-loom"
   ],
   "mvK:q4_k:9728": [
@@ -2911,6 +3002,7 @@
    "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-2B-loom",
    "unsloth-Qwen3.5-35B-A3B-loom"
   ],
@@ -2939,6 +3031,7 @@
   ],
   "mvK:q6_k:3072": [
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Qwen3-0.6B-loom"
   ],
   "mvK:q6_k:3584": [
@@ -3005,6 +3098,7 @@
    "bartowski-Qwen2.5-1.5B-Instruct-loom"
   ],
   "mvK:q6_k:9216": [
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Qwen3.5-4B-loom"
   ],
   "mvK:q6_k:9728": [
@@ -3157,11 +3251,13 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-0.8B-loom",
@@ -3208,6 +3304,7 @@
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-0.8B-loom",
@@ -3257,11 +3354,13 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-0.8B-loom",
@@ -3316,11 +3415,13 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-0.8B-loom",
@@ -3378,11 +3479,13 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-0.8B-loom",
@@ -3429,6 +3532,7 @@
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-0.8B-loom",
@@ -3507,11 +3611,13 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-0.8B-loom",
@@ -3559,6 +3665,7 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
@@ -3597,6 +3704,7 @@
    "lmstudio-community-Ornith-1.0-35B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
    "unsloth-gemma-4-26B-A4B-it-qat-loom",
    "unsloth-gpt-oss-20b-loom"
@@ -3640,6 +3748,7 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
@@ -3673,6 +3782,7 @@
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
    "unsloth-gpt-oss-20b-loom"
   ],
@@ -3697,6 +3807,7 @@
    "lmstudio-community-Ornith-1.0-35B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
    "unsloth-gemma-4-26B-A4B-it-qat-loom",
    "unsloth-gpt-oss-20b-loom"
@@ -3752,10 +3863,12 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-gemma-4-12B-it-loom",
@@ -3793,6 +3906,7 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
@@ -3826,6 +3940,7 @@
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
    "unsloth-gpt-oss-20b-loom"
   ],
@@ -4103,6 +4218,7 @@
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
    "unsloth-Qwen3.5-9B-loom",
@@ -4141,11 +4257,13 @@
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
    "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-0.8B-loom",
@@ -4224,11 +4342,13 @@
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
+   "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-0.6B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-4B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
+   "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom",
    "unsloth-Qwen3.5-0.8B-loom",

@@ -14,13 +14,24 @@ from . import coverage, drafters, gguf_header, hf, loom_ir, support, workspace
 from .triage import inspect_dumps, stops
 
 
-def added_tokens(stub_path):
-    """tokenizer.json's added_tokens as the programs use them: control + user-defined tokens of the GGUF vocabulary."""
+def added_tokens(stub_path, kinds=(3, 4)):
+    """tokenizer.json's added_tokens as the programs use them: control + user-defined tokens of the GGUF vocabulary
+    (kinds: GGUF token types; 2 adds the unknown token, which SentencePiece tokenizer.json files list too)."""
     import gguf
     f = gguf.GGUFReader(stub_path).fields
     toks, types = f["tokenizer.ggml.tokens"], f["tokenizer.ggml.token_type"]
     return [{"content": bytes(toks.parts[ti]).decode("utf-8", "replace"), "id": i}
-            for i, (ti, yi) in enumerate(zip(toks.data, types.data)) if int(types.parts[yi][0]) in (3, 4)]
+            for i, (ti, yi) in enumerate(zip(toks.data, types.data)) if int(types.parts[yi][0]) in kinds]
+
+
+def gguf_vocab(stub_path):
+    """(tokens, merges) of the GGUF vocabulary; merges is None for vocabularies without BPE merges."""
+    import gguf
+    fields = gguf.GGUFReader(stub_path).fields
+    def strings(f):
+        return [bytes(f.parts[i]).decode("utf-8", "replace") for i in f.data]
+    merges = fields.get("tokenizer.ggml.merges")
+    return strings(fields["tokenizer.ggml.tokens"]), strings(merges) if merges else None
 
 
 def build_args(model_id, slug=None):
@@ -84,16 +95,18 @@ def port(a):
         print("    --unvalidated: building anyway; validate the package on hardware, then `record` it")
 
     added = added_tokens(os.path.join(work, main_name))
+    accepted = [added, added_tokens(os.path.join(work, main_name), (2, 3, 4))]
+    tokens, merges = gguf_vocab(os.path.join(work, main_name))
     if not a.tokenizer:
-        src, a.tokenizer = hf.find_tokenizer(a.repo, dumps[main_name], added)
+        src, a.tokenizer = hf.find_tokenizer(a.repo, dumps[main_name], accepted, tokens, merges)
         if src:
             print(f"[3] tokenizer.json from {src}")
     if a.tokenizer:
-        hf_added = [{"content": t["content"], "id": t["id"]} for t in json.load(open(a.tokenizer, encoding="utf-8"))["added_tokens"]]
-        if hf_added != added:
-            sys.exit(f"[3] {a.tokenizer}: added tokens differ from the GGUF vocabulary ({len(hf_added)} vs {len(added)})")
+        missing = hf.added_missing(json.load(open(a.tokenizer, encoding="utf-8")), accepted, tokens)
+        if missing:
+            sys.exit(f"[3] {a.tokenizer}: {len(missing)} GGUF control tokens are not added tokens (first: {missing[0]['content']!r})")
         shutil.copy(a.tokenizer, os.path.join(work, "tokenizer_min.json"))
-        print(f"[3] tokenizer.json: its {len(added)} added tokens match the GGUF vocabulary")
+        print("[3] tokenizer.json: the GGUF's control tokens within its ids are added tokens")
     else:
         json.dump({"added_tokens": added}, open(os.path.join(work, "tokenizer_min.json"), "w"), separators=(",", ":"))
         print(f"[3] tokenizer_min.json: {len(added)} added tokens from the GGUF vocabulary (serving needs a full tokenizer.json)")
