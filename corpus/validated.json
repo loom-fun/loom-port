@@ -1,0 +1,60 @@
+{
+ "unsloth-LFM2-1.2B-GGUF-loom": {
+  "model_id": "lfm2-1.2b",
+  "arch": "lfm2",
+  "overlay": "lfm2moe",
+  "build": {
+   "preset": "chat",
+   "context": 131072,
+   "pool": 196608,
+   "prefill": 4096,
+   "rows": 4,
+   "max_tokens": 4096
+  },
+  "files": {
+   "LFM2-1.2B-Q4_K_M.gguf": {
+    "origin": "checkpoint",
+    "repo": "unsloth/LFM2-1.2B-GGUF",
+    "path": "LFM2-1.2B-Q4_K_M.gguf",
+    "size": 730893024,
+    "header": "unsloth-LFM2-1.2B-GGUF-loom/gguf/LFM2-1.2B-Q4_K_M.gguf.json.gz"
+   }
+  },
+  "validation": {
+   "kernel_tests": "59/59 passed",
+   "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+   "loom_next": "e63be70+lfm2",
+   "device": "gfx1151",
+   "date": "2026-11-18"
+  }
+ },
+ "unsloth-LFM2-350M-GGUF-loom": {
+  "model_id": "lfm2-350m",
+  "arch": "lfm2",
+  "overlay": "lfm2moe",
+  "build": {
+   "preset": "chat",
+   "context": 262144,
+   "pool": 327680,
+   "prefill": 1024,
+   "rows": 4,
+   "max_tokens": 4096
+  },
+  "files": {
+   "LFM2-350M-Q4_K_M.gguf": {
+    "origin": "checkpoint",
+    "repo": "unsloth/LFM2-350M-GGUF",
+    "path": "LFM2-350M-Q4_K_M.gguf",
+    "size": 229309152,
+    "header": "unsloth-LFM2-350M-GGUF-loom/gguf/LFM2-350M-Q4_K_M.gguf.json.gz"
+   }
+  },
+  "validation": {
+   "kernel_tests": "56/56 passed",
+   "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+   "loom_next": "e63be70+lfm2",
+   "device": "gfx1151",
+   "date": "2026-11-18"
+  }
+ }
+}
