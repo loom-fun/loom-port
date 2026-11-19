@@ -93,6 +93,11 @@ def port(a):
         if projector(corpus.header(models[sib]["files"][sib_mm])) == projector(dumps[os.path.basename(mmproj_f)]):
             cfg["vision"] = dict(pcfg["vision"], mmproj=os.path.basename(mmproj_f))
     b = {k: v for k, v in models[sib]["build"].items() if k != "draft_depth"}
+    native = cfg.get("context_length")
+    if native and b.get("context") and b["context"] > native:   # no longer than this model's own context (llama.cpp's default)
+        b["context"] = native
+        b["max_tokens"] = min(b.get("max_tokens") or native, native)
+        b.pop("pool", None)   # build.py sizes the KV pool for this context
     cfg["model_id"] = model_id = a.repo.split("/")[-1].lower().removesuffix("-gguf")
     print(f"[4] packaging from {sib}: vision={'yes' if 'vision' in cfg else 'no'}, presets {b}, no drafter")
 
