@@ -1,4 +1,6 @@
-# LFM2 MoE hybrid overlay (arch `lfm2moe`, also `lfm3`)
+# LFM2 MoE hybrid overlay (arch `lfm2moe`, also `lfm2` and `lfm3`)
+
+Dense `lfm2` (LFM2, LFM2.5, LFM2-VL text) is the same layer stack without experts: every FFN is a dense one.
 
 What the generator needs for LFM2/LFM3 models, first written for `LiquidAI/LFM2.5-24B-A2B-GGUF` (Q4_K_M). LFM2.5 mixes
 **short-conv layers** (gated causal conv, kernel 3, recurrent state in the runtime's recurrent slots) with GQA attention

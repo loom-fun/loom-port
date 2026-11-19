@@ -290,7 +290,7 @@ index 7d229da..e1d1a5e 100644
  if layer_heads:
      cfg["layer_heads"] = layer_heads[:L]
      print(f"query heads per layer: {sorted(set(layer_heads))}")
-+KNOWN_ARCHS |= {"lfm2moe", "lfm3"}
++KNOWN_ARCHS |= {"lfm2", "lfm2moe", "lfm3"}
  if arch not in KNOWN_ARCHS and not CATALOG:
      print(f"WARNING: arch {arch!r} is unknown to the generator: rope_type '{cfg['rope_type']}' is a guess (neox pairs d/d+D/2, "
            "norm pairs 2d/2d+1; llama4-style models are norm). Check llama.cpp's src/models/<arch>.cpp (LLAMA_ROPE_TYPE_*) "
