@@ -1,15 +1,16 @@
 """`port ORG/REPO`: build the Loom package of a Hugging Face GGUF with the generator alone, no LLM. Stops when unsure.
 
 Every input is the model's own (its GGUF and mmproj headers, its tokenizer) or the generator's (loom_next/generator,
-overlays/, choices/, support.json): no published package is read. The build settings are build.py's defaults for the
-model at the default device's memory budget (choices/device/.../device.json build_memory_gib)."""
+overlays/, choices/, support.json, drafters.json): no published package is read. The build settings are build.py's
+defaults for the model at the default device's memory budget (choices/device/.../device.json build_memory_gib), and
+the drafter is the one drafters.json records for the GGUF repo (else build.py's default)."""
 import json
 import os
 import re
 import shutil
 import sys
 
-from . import coverage, gguf_header, hf, loom_ir, support, workspace
+from . import coverage, drafters, gguf_header, hf, loom_ir, support, workspace
 from .triage import inspect_dumps, stops
 
 
@@ -101,7 +102,16 @@ def port(a):
         cfg, note = workspace.vision(kit, work, cfg, a.repo, os.path.basename(mmproj_f))
         print(f"[4] vision: {'yes, ' if 'vision' in cfg else 'no, '}{note}")
     cfg["model_id"] = model_id = a.repo.split("/")[-1].lower().removesuffix("-gguf")
-    print(f"[4] build settings: build.py's defaults at the {workspace.build_memory_gib()} GiB budget, no drafter")
+    drafter = drafters.lookup(a.repo)
+    drafter_files = drafters.files(drafter) if drafter else []
+    if drafter:
+        for repo, f in drafter_files:
+            gguf_header.write_stub(gguf_header.dump(hf.url(repo, f), gguf_header.CACHE), os.path.join(work, f), gguf_header.CACHE)
+        cfg = drafters.apply(cfg, drafter)
+        print(f"[4] drafter: {drafters.describe(drafter)} (measured for {drafter['slug']})")
+    else:
+        print(f"[4] drafter: build.py's default ({'the GGUF MTP block' if cfg.get('mtp') else 'none'}), none measured for {a.repo}")
+    print(f"[4] build settings: build.py's defaults at the {workspace.build_memory_gib()} GiB budget")
 
     rc, o = workspace.build(kit, work, cfg, build_args(model_id, slug=slug))
     if rc:
@@ -110,6 +120,7 @@ def port(a):
     b = sizing(o)
     json.dump({"repo": a.repo, "files": {os.path.basename(p): p for p in split + ([mmproj_f] if mmproj_f else [])},
                "main": main_name, "arch": arch, "overlay": overlay, "model_id": model_id,
+               "drafter_files": [{"repo": repo, "file": f} for repo, f in drafter_files],
                "build": dict(b, memory_gib=workspace.build_memory_gib()), "stops": todo},
               open(os.path.join(work, "port.json"), "w", encoding="utf-8"), indent=1)
     got = loom_ir.l0set(os.path.join(work, "pkg", "program"))
@@ -125,4 +136,6 @@ def port(a):
         except OSError:
             shutil.copy(a.weights, dst)
         print(f"    weights: {dst}")
+    for repo, f in drafter_files:
+        print(f"    drafter: pkg/parameter/{f} is a header stub; the real file is {hf.url(repo, f)}")
     print(f"    package: {os.path.join(work, 'pkg')}")

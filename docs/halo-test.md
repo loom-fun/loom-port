@@ -71,7 +71,7 @@ The `huihui-ai` repo has no GGUF, so `mradermacher/Huihui-Qwen3-8B-abliterated-v
   Gemma 3 above 1B adds RoPE scaling, so it's flagged.
 * **Not tested:** the 5 stopped models weren't forced through to check that building them would actually have
   failed.
-* **Speed:** speed wasn't measured. Packages are built without a drafter, so they have no speculative decoding.
+* **Speed:** speed wasn't measured. The packages were built without a drafter, so they had no speculative decoding.
 
 ## Next steps
 

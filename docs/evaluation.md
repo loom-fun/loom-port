@@ -10,17 +10,16 @@ rather than a GGUF, so it isn't part of the corpus.
 ## Results
 
 By default `evaluate` builds each model exactly as `port` would: from its GGUF and mmproj headers and the added tokens
-of its GGUF vocabulary, with build.py's default settings at the default device's memory budget, no drafter and no
-per-model tuning. `--use` gives back some of the published package's own inputs. Adding them one at a time shows what
-each one accounts for:
+of its GGUF vocabulary, with build.py's default settings at the default device's memory budget, the drafter
+`loom_next/drafters.json` records for its GGUF repo and no per-model tuning. `--use` gives back some of the published
+package's own inputs. Adding them one at a time shows what each one accounts for:
 
 | published inputs given back (`--use`) | kernels identical | `model.json` presets identical |
 |---|---|---|
-| none: exactly what `port` builds | 28/52 | 1/52 |
-| `drafter` | 43/52 | 2/52 |
-| `drafter,tuning` | 48/52 | 48/52 |
-| `drafter,tuning,build` | **52/52** | **52/52** |
-| `all` (also the published vision block, model id and tokenizer) | 52/52 | 52/52 |
+| none: exactly what `port` builds | 43/52 | 2/52 |
+| `tuning` | 48/52 | 48/52 |
+| `tuning,build` | **52/52** | **52/52** |
+| `all` (also the published drafter block, vision block, model id and tokenizer) | 52/52 | 52/52 |
 
 Every difference at every step is explained by an input the build didn't get: none is unexplained. The vision block
 `add_vision.py` derives from the mmproj header, the model id derived from the repo name and the added tokens read
@@ -29,14 +28,16 @@ from the GGUF never cost a match.
 | | models |
 |---|---|
 | `port` would stop for a review, judged as if the model were new | 9 |
-| Not identical and not stopped, with an input `port` doesn't have as the reason | 21 (none without one) |
+| Not identical and not stopped, with an input `port` doesn't have as the reason | 8 (none without one) |
 
 ### What the published inputs are
 
-* **The drafter (15 models).** Most published packages decode speculatively with a drafter: a DFlash model from
-  another Hugging Face repo, a Gemma 4 assistant, or the GGUF's own MTP block, at a depth an optimizer measured on
-  hardware (`llm_config.json` `drafter.tuned`). `port` builds without one, unless the GGUF itself has an MTP block.
-  Its packages are correct but decode more slowly.
+* **The drafter: no longer a missing input.** Most published packages decode speculatively with a drafter: a DFlash
+  model from another Hugging Face repo, a Gemma 4 assistant, or the GGUF's own MTP block, at a depth and gates an
+  optimizer measured on hardware (`llm_config.json` `drafter.tuned`). Some were measured faster with none, which turns
+  off the GGUF's MTP block. `drafters --import-corpus` copies each published choice into `loom_next/drafters.json`,
+  keyed by the GGUF repo, and `port` builds with it. It accounts for 15 models' kernels: without it `port` matched
+  28/52. `--use drafter` gives the published block back instead, with the same result.
 * **Measured tuning (5 models' kernels, 46 models' presets).** `loom_next/choices/model/<slug>/` and the devices'
   `results.json` hold values measured on hardware for one model, matched by its slug. They change the kernels of
   Qwen2.5-0.5B, Qwen3.8-27B, Muse-Glimmer, Qwen3.6-35B-A3B and gemma-4-E2B (GEMM tiles, the f16-output SwiGLU stack,
@@ -75,7 +76,7 @@ With every published input given back, six packages are identical in every kerne
 * **Nemotron-3.5-Bolt (`context_length`):** the header says 65536 and the package serves 131072. The served context is
   a build setting (`corpus/models.json`), not a header fact.
 * **The two Ornith-1.5 MoE models (`mtp`):** their GGUFs do have MTP layers, which the generator records. The published
-  packages draft with DFlash instead, and the drafter is a build input.
+  packages draft with DFlash instead, which `drafters.json` records.
 * **Qwen3.8-Flash-Next (`catalog`, `serve`, `mtp`, `mrope`):** a hand-written catalog package. `catalog.py` writes these
   keys from the overlay's `catalog/catalog.json` during the build.
 
@@ -110,9 +111,12 @@ No published package. Its inputs:
 * **The model's files:** the GGUF header (and the mmproj header) read over HTTP, and a `tokenizer.json` from the base
   model's repo whose added tokens match the GGUF vocabulary.
 * **The generator:** `loom_next/generator/`, the architecture's overlay, `loom_next/choices/` (rules per architecture,
-  facet and device; a model node only applies to the model whose slug it names) and `loom_next/support.json`, the
-  record of what was validated on hardware. That record is how `port` decides to stop; it holds requirement units
-  (architectures, tensor roles, weight formats, metadata keys), not kernels.
+  facet and device; a model node only applies to the model whose slug it names), `loom_next/support.json`, the
+  record of what was validated on hardware, and `loom_next/drafters.json`, the drafter measured for each GGUF repo.
+  The support record is how `port` decides to stop; it holds requirement units (architectures, tensor roles, weight
+  formats, metadata keys), not kernels.
+* **The drafter's header:** for a model with a DFlash drafter or a Gemma 4 assistant in `drafters.json`, read over
+  HTTP like the model's own. The package names the drafter file; its weights are fetched at serve time.
 
 `port` works with `corpus/` and `hub/` deleted. When `hub/` is there it also reports how many of its kernels are
 identical to a published package's, as information.
@@ -152,8 +156,12 @@ generator.
   published, see the [Strix Halo test](halo-test.md).
 * **Matching is not running.** None of the 52 was run on a GPU here. They are trusted because their kernels are the same
   as packages already validated on hardware.
-* **What `port` gives up.** Without a drafter its packages decode more slowly than loom-fun's; without measured tuning
-  they use the generic kernels and presets, and get no 16 GB or 890M preset.
+* **What `port` gives up.** Without measured tuning its packages use the generic kernels and presets, and get no
+  16 GB or 890M preset. A model whose GGUF repo isn't in `drafters.json` (any model loom-fun didn't publish, or
+  another quantizer's repo of one it did) gets no measured drafter: only its MTP block if the GGUF has one, so it may
+  decode more slowly than it could.
+* **The drafters are looked up, not chosen.** `drafters.json` holds loom-fun's measured choice per GGUF repo. `port`
+  doesn't search for or measure a drafter for a new model.
 * **Version.** Results are for the generator copied from `loom-skills` tag `sdk0.2.0-u5` (commit `33c407da`, now
   `loom_next/generator/`) and `hrx-loom` 0.2.0, the version loom-fun's models target.
 
@@ -171,8 +179,8 @@ Measured on one desktop (32-thread CPU, Windows), with no GPU involved.
 From the repo root (see the [setup](../README.md#setup)):
 
 ```bash
-python -m loom_next evaluate                          # as port builds: 28/52
-python -m loom_next evaluate --use drafter,tuning,build   # 52/52
+python -m loom_next evaluate                          # as port builds: 43/52
+python -m loom_next evaluate --use tuning,build       # 52/52
 python -m loom_next evaluate --use all                # the regression check: 52/52
 ```
 
@@ -180,10 +188,10 @@ Each run ends with a summary like:
 
 ```
 published inputs given back: none (exactly what port builds)
-generator alone, identical to the published package: 28/52
-model.json presets (default + per device) identical to the published ones: 1/52; of the 51 that differ, 51 were built from other inputs than the published package; unexplained: []
-port would stop for a review, judged as if new: 9/52 (3 of them not identical)
-not identical and not stopped: 21, 21 of them built from other inputs than the published package (drafter, build settings, tuning, vision); unexplained: []
+generator alone, identical to the published package: 43/52
+model.json presets (default + per device) identical to the published ones: 2/52; of the 50 that differ, 50 were built from other inputs than the published package; unexplained: []
+port would stop for a review, judged as if new: 9/52 (1 of them not identical)
+not identical and not stopped: 8, 8 of them built from other inputs than the published package (drafter, build settings, tuning, vision); unexplained: []
 ```
 
 `--slugs A,B` rebuilds only some models, and `--jobs N` sets the parallelism. Per-model results, with the inputs

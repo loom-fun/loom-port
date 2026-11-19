@@ -75,11 +75,15 @@ jobs:
         if: success()
         run: |
           w="$RUNNER_TEMP/work"
-          # pkg/parameter/ holds a header-only stub of the GGUF (full size, sparse): the real weights go there instead
+          # pkg/parameter/ holds header-only stubs of the GGUF and its drafter (full size, sparse): the real files go there instead
           rm -f "$w"/pkg/parameter/*.gguf
           printf 'Put the real GGUF (%s, %s) in this directory before serving.\n' "${{ inputs.checkpoint }}" "${{ inputs.quant }}" \
             > "$w/pkg/parameter/README.txt"
-          cp "$w/cfg.json" "$w/fresh.json" "$RUNNER_TEMP/report/"
+          python -c 'import json, sys
+          for d in json.load(open(sys.argv[1]))["drafter_files"]:
+              print("And its drafter: https://huggingface.co/{repo}/resolve/main/{file}".format(**d))' \
+            "$w/port.json" >> "$w/pkg/parameter/README.txt"
+          cp "$w/cfg.json" "$w/fresh.json" "$w/port.json" "$RUNNER_TEMP/report/"
           mv "$w/pkg" "$RUNNER_TEMP/package"
 
       - name: Summary

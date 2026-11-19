@@ -2,10 +2,10 @@
 the published package. The stops `port` would make are judged as if each model were new (against the other models).
 
 By default each model is built exactly as `port` builds it: its GGUF and mmproj headers, the added tokens of its GGUF
-vocabulary, build.py's default settings at the default device's budget, no drafter and no per-model tuning. --use
-gives back some of the published package's own inputs, to measure what each is worth:
+vocabulary, build.py's default settings at the default device's budget, the drafter drafters.json records for its GGUF
+repo and no per-model tuning. --use gives back some of the published package's own inputs, to measure what each is worth:
   build      its build settings (corpus/models.json: context, pool, prefill, rows, max tokens)
-  drafter    its drafter for speculative decoding (llm_config draft/drafter/assistant, and its tuned depth)
+  drafter    its drafter block as published (llm_config draft/drafter/assistant), instead of drafters.json's
   vision     its llm_config vision block, instead of the one add_vision.py derives from the mmproj header
   tuning     its slug, so the measured per-model data applies: choices/model/<slug>/ and its entries in the devices'
              results.json (the 16 GB and 890M presets)
@@ -19,7 +19,7 @@ import os
 import shutil
 import time
 
-from . import corpus, coverage, loom_ir, support, workspace
+from . import corpus, coverage, drafters, loom_ir, support, workspace
 from .port import added_tokens, build_args, sizing
 from .triage import stops
 
@@ -83,9 +83,11 @@ def rebuild(slug, out, use):
             cfg.update({k: pcfg[k] for k in ("vision",) if k in pcfg})
         elif (mm := next((n for n in m["files"] if "mmproj" in n.lower()), None)):
             cfg, res["vision_note"] = workspace.vision(kit, work, cfg, m["files"][mm].get("repo", ""), mm)
+        repo = (corpus.main_file(m) or next(iter(m["files"].values())))["repo"]
         if "drafter" in use:
             cfg.update({k: pcfg[k] for k in DRAFT_INPUTS if k in pcfg})
-        repo = (corpus.main_file(m) or next(iter(m["files"].values())))["repo"]
+        elif (drafter := drafters.lookup(repo)):
+            cfg = drafters.apply(cfg, drafter)
         model_id = m["model_id"] if "model_id" in use else repo.split("/")[-1].lower().removesuffix("-gguf")
         cfg["model_id"] = pcfg["model_id"] if "model_id" in use and "model_id" in pcfg else model_id
         if "build" in use:
@@ -110,7 +112,7 @@ def rebuild(slug, out, use):
         if "build" not in use and any(m["build"].get(k) is not None and m["build"][k] != v for k, v in b.items()):
             inputs.append("build " + ", ".join(f"{k} {v} (published {m['build'][k]})" for k, v in b.items()
                                                if m["build"].get(k) is not None and m["build"][k] != v))
-        if "drafter" not in use and drafted(pcfg):
+        if "drafter" not in use and drafted(pcfg) and not drafters.lookup(repo):
             inputs.append(f"drafter {drafted(pcfg)}")
         if "vision" not in use and ("vision" in pcfg) != ("vision" in cfg):
             inputs.append(f"vision {'not derived' if 'vision' in pcfg else 'not published'}")

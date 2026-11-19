@@ -8,6 +8,8 @@
                                                add a port validated on hardware (real weights) to loom_next/support.json
   python -m loom_next support [--import-corpus]
                                                what the generator is trusted to build (the validated models)
+  python -m loom_next drafters [--import-corpus]
+                                               the drafter each model decodes with (measured on hardware)
 
 SPEC is ORG/REPO[:FILE.gguf] on Hugging Face, or a published package slug of corpus/ (judged as if it were new).
 """
@@ -42,6 +44,9 @@ def main():
     s = sub.add_parser("support")
     s.add_argument("--import-corpus", action="store_true",
                    help="re-read the loom-fun models of corpus/ into loom_next/support.json (the loom-next ones are kept)")
+    d = sub.add_parser("drafters")
+    d.add_argument("--import-corpus", action="store_true",
+                   help="re-read the drafters of the loom-fun packages of corpus/ into loom_next/drafters.json")
     a = ap.parse_args()
     if a.cmd == "triage":
         from .triage import triage
@@ -57,6 +62,9 @@ def main():
     elif a.cmd == "support":
         from .support import main as support_main
         support_main(a)
+    elif a.cmd == "drafters":
+        from .drafters import main as drafters_main
+        drafters_main(a)
     else:
         from .evaluate import evaluate
         evaluate(a)

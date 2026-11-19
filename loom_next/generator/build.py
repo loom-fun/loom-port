@@ -1018,7 +1018,7 @@ json.dump(card, open(os.path.join(pkg, "model.json"), "w"), indent=1)
 # The benchmark scripts read the chat format and model id from here.
 bench = {k: v for k, v in cfg.items() if k != "tensors"}
 bench["model_id"] = card["model"]["id"]
-bench["draft"] = DRAFT
+bench["draft"] = dict(DRAFT, gguf=os.path.basename(DRAFT["gguf"])) if DRAFT and DRAFT.get("gguf") else DRAFT
 # What generated the programs (provenance.py): the loom-next commit of the generator, its overlay and the Loom SDK.
 from provenance import SDK_PIN, generator_stamp  # noqa: E402
 bench["generator"] = generator_stamp()

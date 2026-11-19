@@ -1,0 +1,351 @@
+{
+ "schema": "loom-next/drafters/1",
+ "models": {
+  "InternScience/Sage-A1.5-Q4_K_M-GGUF": {
+   "slug": "InternScience-Sage-A1.5-loom",
+   "drafter": {
+    "kind": "mtp",
+    "depth": 3
+   }
+  },
+  "bartowski/LFM3-1.7B-GGUF": {
+   "slug": "bartowski-LFM3-1.7B-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0,
+    "ctx_max": 0,
+    "occ_min": 2
+   }
+  },
+  "bartowski/Mellum2.1-12B-A2.5B-Thinking-GGUF": {
+   "slug": "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0
+   }
+  },
+  "bartowski/MiniCPM-V-4.7-35B-A3B-GGUF": {
+   "slug": "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0
+   }
+  },
+  "bartowski/Nanbeige_Nanbeige4.3-33B-GGUF": {
+   "slug": "bartowski-Nanbeige4.3-33B-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0,
+    "ctx_max": 0,
+    "occ_min": 2
+   }
+  },
+  "bartowski/Ornith-1.5-122B-GGUF": {
+   "slug": "bartowski-Ornith-1.5-122B-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 1,
+    "ctx_max": 0,
+    "occ_min": 2,
+    "repo": "kaivoss/Ornith-1.5-122B-DFlash2-GGUF",
+    "file": "Ornith-1.5-122B-DFlash2-Q4_K_M.gguf"
+   }
+  },
+  "bartowski/Ornith-1.5-35B-A3B-GGUF": {
+   "slug": "bartowski-Ornith-1.5-35B-A3B-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 1,
+    "ctx_max": 3500,
+    "occ_min": 2,
+    "repo": "na0x2c6/Ornith-1.5-35B-A3B-DFlash-GGUF",
+    "file": "Ornith-1.5-35B-A3B-DFlash-Q8_0.gguf"
+   }
+  },
+  "bartowski/Ornith-1.5-9B-GGUF": {
+   "slug": "bartowski-Ornith-1.5-9B-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "ctx_max": 0,
+    "occ_min": 0,
+    "repo": "abenzerps/Ornith-1.5-9B-DFlash-GGUF",
+    "file": "Ornith-1.5-9B-DFlash-Q4_K_M.gguf"
+   }
+  },
+  "bartowski/Qwen3.8-27B-GGUF": {
+   "slug": "bartowski-Qwen3.8-27B-loom",
+   "drafter": {
+    "kind": "mtp",
+    "depth": 3,
+    "ctx_max": 0,
+    "occ_min": 2
+   }
+  },
+  "ggml-org/Flint-GGUF": {
+   "slug": "ggml-org-Flint-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "ctx_max": 0,
+    "occ_min": 2,
+    "repo": "incoai/Flint-DFlash2-GGUF",
+    "file": "Flint-DFlash2-Q4_K_M.gguf"
+   }
+  },
+  "ggml-org/LFM2.5-24B-A2B-GGUF": {
+   "slug": "ggml-org-LFM2.5-24B-A2B-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0
+   }
+  },
+  "ggml-org/Laguna-XS-2.1-GGUF": {
+   "slug": "ggml-org-Laguna-XS-2.1-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "ctx_max": 0,
+    "occ_min": 2,
+    "repo": "dev7a/Laguna-XS-2.1-DFlash-GGUF",
+    "file": "Laguna-XS-2.1-DFlash-Q8_0.gguf"
+   }
+  },
+  "ggml-org/Muse-Glimmer-30B-GGUF": {
+   "slug": "ggml-org-Muse-Glimmer-30B-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "ctx_max": 0,
+    "occ_min": 0,
+    "repo": "z-lab/Muse-Glimmer-30B-DFlash2-GGUF",
+    "file": "Muse-Glimmer-30B-DFlash2-Q4_K_M.gguf"
+   }
+  },
+  "ggml-org/Qwen3-4B-GGUF": {
+   "slug": "ggml-org-Qwen3-4B-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "ctx_max": 3500,
+    "occ_min": 2,
+    "repo": "AtomicChat/Qwen3-4B-DFlash-GGUF",
+    "file": "Qwen3-4B-DFlash.Q8_0.gguf"
+   }
+  },
+  "ggml-org/Qwen3-Coder-30B-A3B-Instruct-GGUF": {
+   "slug": "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 1,
+    "ctx_max": 3500,
+    "occ_min": 2,
+    "repo": "Anbeeld/Qwen3-Coder-30B-A3B-DFlash-GGUF",
+    "file": "Qwen3-Coder-30B-A3B-DFlash-Q4_K_M.gguf"
+   }
+  },
+  "ggml-org/Qwen3.6-27B-GGUF": {
+   "slug": "ggml-org-Qwen3.6-27B-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "ctx_max": 0,
+    "occ_min": 0,
+    "repo": "Anbeeld/Qwen3.6-27B-DFlash-GGUF",
+    "file": "Qwen3.6-27B-DFlash-Q4_K_M.gguf"
+   }
+  },
+  "ggml-org/Qwen3.6-35B-A3B-GGUF": {
+   "slug": "ggml-org-Qwen3.6-35B-A3B-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "ctx_max": 0,
+    "occ_min": 2,
+    "repo": "magnitudedev/Qwen3.6-35B-A3B-DFlash-GGUF",
+    "file": "Qwen3.6-35B-A3B-DFlash-Q8_0.gguf"
+   }
+  },
+  "ggml-org/gemma-3-1b-it-GGUF": {
+   "slug": "ggml-org-gemma-3-1b-it-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0
+   }
+  },
+  "lmstudio-community/Ornith-1.0-35B-GGUF": {
+   "slug": "lmstudio-community-Ornith-1.0-35B-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0,
+    "ctx_max": 0,
+    "occ_min": 2
+   }
+  },
+  "lmstudio-community/gemma-4-26B-A4B-it-GGUF": {
+   "slug": "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 1,
+    "ctx_max": 3500,
+    "occ_min": 2,
+    "repo": "Anbeeld/gemma-4-26B-A4B-it-DFlash-GGUF",
+    "file": "gemma4-26b-a4b-it-dflash-Q4_K_M.gguf"
+   }
+  },
+  "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB": {
+   "slug": "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "ctx_max": 0,
+    "occ_min": 0,
+    "repo": "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-DFlash",
+    "file": "Nemotron-3.5-Bolt-E4B-DFlash-BF16.gguf"
+   }
+  },
+  "unsloth/Ornith-1.0-9B-GGUF": {
+   "slug": "unsloth-Ornith-1.0-9B-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0
+   }
+  },
+  "unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF": {
+   "slug": "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0,
+    "ctx_max": 0,
+    "occ_min": 2
+   }
+  },
+  "unsloth/Qwen3-4B-Instruct-2507-GGUF": {
+   "slug": "unsloth-Qwen3-4B-Instruct-2507-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0,
+    "ctx_max": 0,
+    "occ_min": 2
+   }
+  },
+  "unsloth/Qwen3-8B-GGUF": {
+   "slug": "unsloth-Qwen3-8B-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "ctx_max": 3500,
+    "occ_min": 0,
+    "repo": "AtomicChat/Qwen3-8B-DFlash-GGUF",
+    "file": "Qwen3-8B-DFlash.Q8_0.gguf"
+   }
+  },
+  "unsloth/Qwen3-VL-4B-Instruct-GGUF": {
+   "slug": "unsloth-Qwen3-VL-4B-Instruct-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0,
+    "ctx_max": 0,
+    "occ_min": 2
+   }
+  },
+  "unsloth/Qwen3.5-0.8B-GGUF": {
+   "slug": "unsloth-Qwen3.5-0.8B-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0
+   }
+  },
+  "unsloth/Qwen3.5-2B-GGUF": {
+   "slug": "unsloth-Qwen3.5-2B-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0
+   }
+  },
+  "unsloth/Qwen3.5-35B-A3B-GGUF": {
+   "slug": "unsloth-Qwen3.5-35B-A3B-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "ctx_max": 3500,
+    "occ_min": 2,
+    "repo": "Anbeeld/Qwen3.5-35B-A3B-DFlash-GGUF",
+    "file": "Qwen3.5-35B-A3B-DFlash-Q4_K_M.gguf"
+   }
+  },
+  "unsloth/Qwen3.5-4B-GGUF": {
+   "slug": "unsloth-Qwen3.5-4B-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "ctx_max": 0,
+    "occ_min": 2,
+    "repo": "magnitudedev/Qwen3.5-4B-DFlash-GGUF",
+    "file": "Qwen3.5-4B-DFlash-Q8_0.gguf"
+   }
+  },
+  "unsloth/Qwen3.5-9B-GGUF": {
+   "slug": "unsloth-Qwen3.5-9B-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "ctx_max": 0,
+    "occ_min": 0,
+    "repo": "AtomicChat/Qwen3.5-9B-DFlash-GGUF",
+    "file": "Qwen3.5-9B-DFlash.Q8_0.gguf"
+   }
+  },
+  "unsloth/gemma-4-12B-it-GGUF": {
+   "slug": "unsloth-gemma-4-12B-it-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "repo": "Anbeeld/gemma4-12B-it-DFlash-GGUF",
+    "file": "gemma4-12B-it-DFlash-Q4_K_M.gguf"
+   }
+  },
+  "unsloth/gemma-4-31B-it-GGUF": {
+   "slug": "unsloth-gemma-4-31B-it-loom",
+   "drafter": {
+    "kind": "dflash",
+    "depth": 3,
+    "repo": "Anbeeld/gemma-4-31B-it-DFlash-GGUF",
+    "file": "gemma4-31b-it-dflash-Q4_K_M.gguf"
+   }
+  },
+  "unsloth/gemma-4-E2B-it-GGUF": {
+   "slug": "unsloth-gemma-4-E2B-it-loom",
+   "drafter": {
+    "kind": "assist",
+    "depth": 2,
+    "ctx_max": 0,
+    "occ_min": 2
+   },
+   "assistant": {
+    "repo": "AtomicChat/gemma-4-E2B-it-assistant-GGUF",
+    "file": "gemma-4-E2B-it-assistant.Q8_0.gguf"
+   }
+  },
+  "unsloth/gemma-4-E4B-it-GGUF": {
+   "slug": "unsloth-gemma-4-E4B-it-loom",
+   "drafter": {
+    "kind": "assist",
+    "depth": 3,
+    "ctx_max": 0,
+    "occ_min": 0
+   },
+   "assistant": {
+    "repo": "AtomicChat/gemma-4-E4B-it-assistant-GGUF",
+    "file": "gemma-4-E4B-it-assistant.Q8_0.gguf"
+   }
+  },
+  "unsloth/gpt-oss-20b-GGUF": {
+   "slug": "unsloth-gpt-oss-20b-loom",
+   "drafter": {
+    "kind": "none",
+    "depth": 0
+   }
+  }
+ }
+}

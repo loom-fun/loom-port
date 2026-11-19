@@ -1,13 +1,13 @@
 # loom-next
 
 **`port` reads no published package.** Its inputs are the model's own files (GGUF and mmproj headers, tokenizer)
-and the generator's (`loom_next/generator/`, `overlays/`, `choices/`, `support.json`). It runs with `corpus/` and
-`hub/` deleted.
+and the generator's (`loom_next/generator/`, `overlays/`, `choices/`, `support.json`, `drafters.json`). It runs with
+`corpus/` and `hub/` deleted.
 
-**Built exactly as `port` builds them, 28 of the 52 GGUF models published on
-[huggingface.co/loom-fun](https://huggingface.co/loom-fun) come out with the published kernels.** Every other one
-differs only by an input the published package had and `port` doesn't: its drafter for speculative decoding (15
-models), its tuning measured on hardware (5) or its build settings (4). Given those back, all 52 come out with exactly
+**Built exactly as `port` builds them, 43 of the 52 GGUF models published on
+[huggingface.co/loom-fun](https://huggingface.co/loom-fun) come out with the published kernels**, drafter for
+speculative decoding included. Every other one differs only by an input the published package had and `port` doesn't:
+its tuning measured on hardware (5 models) or its build settings (4). Given those back, all 52 come out with exactly
 the published kernels and per-GPU presets (R9700, 16 GB gfx1201, Radeon 890M).
 
 **Targets Loom 0.2.0** (`hrx-loom` 0.2.0), the version every loom-fun package is published for.
@@ -22,8 +22,8 @@ Normally, an AI agent ports each model to Loom from scratch. loom-next generates
 header. If a new model only uses what models already validated on hardware use, it builds the package in under a
 minute. If not, it stops and lists exactly what an LLM or a human needs to do.
 
-> **Tested on all 52 published GGUF models:** rebuilt as `port` would, 28/52 have the published kernels, and each of the
-> other 24 differs only by a published input `port` doesn't have (drafter, measured tuning, build settings). With those
+> **Tested on all 52 published GGUF models:** rebuilt as `port` would, 43/52 have the published kernels, and each of the
+> other 9 differs only by a published input `port` doesn't have (measured tuning, build settings). With those
 > inputs, 52/52 are identical, kernels and `model.json` presets. Judged as if each were new, `port` would stop for a
 > review on 9 of them, mostly the only published model of their architecture.
 > [Details and limits →](docs/evaluation.md)
@@ -43,7 +43,9 @@ header:
 3. **Build.** The generator's `build.py` writes the package with its own default settings (native context, KV pool,
    prefill chunk), sized for the default device's memory budget (`build_memory_gib` in the Strix Halo's
    `device.json`, not the build machine's RAM). The image input comes from the model's mmproj header
-   (`vision/add_vision.py`). When `hub/` is there, `port` also reports how many kernels match a published package.
+   (`vision/add_vision.py`). The drafter for speculative decoding is the one measured on hardware for the GGUF repo
+   (`loom_next/drafters.json`), else build.py's default. When `hub/` is there, `port` also reports how many kernels
+   match a published package.
 4. **Add the per-GPU presets.** `presets.py` adds a `model.json` preset for each GPU that needs settings beyond the
    default ones (`chat-r9700`, `chat-16gb`, `chat-gfx1150`). The R9700's is computed from the package's own memory
    sizing; the 16 GB class and the Radeon 890M take the context measured on those GPUs
@@ -95,7 +97,11 @@ The package is written to `out/<repo>-loom`. Options:
 * `--tokenizer FILE` uses a specific `tokenizer.json`. By default it is found automatically.
 * `--unvalidated` builds even when `port` would stop. Use it only to validate a new architecture on hardware (below).
 
-Packages are built without a drafter, so there is no speculative decoding.
+A model whose GGUF repo has an entry in `loom_next/drafters.json` is built with the drafter measured for it: a DFlash
+drafter or a Gemma 4 assistant from another repo (only its header is read; `port` prints where the real file is), or
+the GGUF's own MTP block, at the measured depth. Any other model gets build.py's default: its MTP block if the GGUF has
+one, else no speculative decoding. `python -m loom_next drafters` lists the entries; `drafters --import-corpus`
+re-reads them from the loom-fun packages in `corpus/`.
 
 ### Add an architecture
 
@@ -117,7 +123,8 @@ without stopping. `evaluate` still judges the 52 published models against the pu
 
 ### Serve a package
 
-Packages need Loom 0.2.0. Put the real GGUF in `pkg/parameter/` (or pass `--weights` to `port`), then on Linux:
+Packages need Loom 0.2.0. Put the real GGUF in `pkg/parameter/` (or pass `--weights` to `port`), and the drafter's
+GGUF if it has one, then on Linux:
 
 ```bash
 pip install "hrx-loom[hf]==0.2.0"
@@ -143,16 +150,17 @@ python -m loom_next evaluate              # each model built exactly as port wou
 python -m loom_next evaluate --use all    # with every published input: the regression check, 52/52
 ```
 
-Each takes about 3 minutes on a 32-thread CPU. `--use drafter,tuning,...` gives back only some of the published
+Each takes about 3 minutes on a 32-thread CPU. `--use tuning,build,...` gives back only some of the published
 inputs. See [docs/evaluation.md](docs/evaluation.md).
 
 ## What's in the repo
 
 | path | what it is |
 |---|---|
-| `loom_next/cli.py` | the commands: `triage`, `port`, `evaluate`, `record`, `support` |
+| `loom_next/cli.py` | the commands: `triage`, `port`, `evaluate`, `record`, `support`, `drafters` |
 | `loom_next/triage.py`, `port.py`, `evaluate.py`, `record.py` | one module per command; `triage.stops` decides when `port` stops |
 | `loom_next/coverage.py`, `support.py`, `support.json` | the "N% already validated" estimate, the kernels no validated model has, and the record of the validated models (loom-fun's and loom-next's, with their evidence) |
+| `loom_next/drafters.py`, `drafters.json` | the drafter measured on hardware for each GGUF repo (imported from the loom-fun packages) |
 | `loom_next/workspace.py` | sets up a build workspace (generator + overlay + patch) and runs it |
 | `loom_next/corpus.py`, `gguf_header.py`, `hf.py`, `loom_ir.py` | reading the corpus (for `evaluate`), GGUF headers, Hugging Face repos and `.loom` kernels |
 | `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets (`presets.py`) |
