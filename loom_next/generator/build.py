@@ -269,458 +269,121 @@ if instructions:
     reasoning = (1, efforts, default_effort)
 
 
-def sub(text, old, new):
-    """TEXT with its one occurrence of OLD replaced by NEW (the control.loom patches below)."""
-    assert text.count(old) == 1, (old[:120], text.count(old))
-    return text.replace(old, new)
+JSON_CHAT_KEYS = ("system_preamble", "tools_in_user", "tools_indent", "tool_content_json", "calls_drop_content")
 
 
-def patch_reasoning_instructions(text):
-    """control.loom with the reasoning-instruction prefix (chat_probe.reasoning_instructions): chat_begin opens
-    the system block with the request effort's instructions when thinking is on, merging the first system
-    message into that block. Without chat.reasoning_instructions control.loom is unchanged."""
-    names = list(instructions)
-    rodata = "".join(f'global.rodata.def @reasoning_name_{i} = bytes("{hx(e)}")\n\n'
-                     f'global.rodata.def @reasoning_text_{i} = bytes("{hx(instructions[e])}")\n\n' for i, e in enumerate(names))
-    select = "".join(f"""    %name_{i} = global.load @reasoning_name_{i} : buffer
+def check_chat():
+    """The chat blocks templates/control.loom models: its variants combine only so."""
+    lead, preamble = chat.get("system_lead"), "system_preamble" in chat
+    role_suffixes = "system_suffix" in chat or "assistant_suffix" in chat
+    if lead:
+        assert not chat["tools_after_system"] and not chat.get("default_system"), "system_lead: tools before the system message only"
+        assert not (instructions and not chat.get("reasoning_after_lead")), "system_lead: reasoning instructions go after the lead"
+        assert not (chat.get("system_lead_after") and instructions), "system_lead_after with reasoning instructions"
+    assert not (chat.get("tools_compact") and chat.get("tools_indent")), "tools_compact with tools_indent"
+    if preamble or chat.get("tools_in_user"):
+        assert chat.get("tools_in_user", False) <= preamble, "tools_in_user needs the always-printed system block (system_preamble)"
+        assert not instructions, "system_preamble with reasoning instructions is not modeled"
+        assert chat.get("tools_in_user") or chat["call_format"] == "none", "a preamble with tools in the system block is not modeled"
+        assert not lead and not role_suffixes, "system_preamble with a system lead or role suffixes is not modeled"
+    if chat["call_format"] == "json":
+        assert thinking == "never", "call_format json with reasoning is not modeled (control_json.loom's output_next)"
+    if chat.get("system_in_user"):
+        assert not chat.get("default_system") and chat["call_format"] == "none" and not instructions and not lead, \
+            "system_in_user: modeled for chat-only templates without a default system prompt"
+        assert "system_suffix" not in chat, "system_in_user with a system_suffix is not modeled"
+        assert not chat.get("tools_in_user"), "system_in_user with tools_in_user is not modeled"
+    assert not (lead and role_suffixes), "system_lead with role suffixes is not modeled"
+    assert not (chat.get("calls_drop_content") and chat.get("history_think_off") == "close"), \
+        "calls_drop_content with history_think_off is not modeled"
+
+
+def chat_switches():
+    """What the // @@IF_CHAT:KEY@@ variants of templates/control.loom test: the chat block's fields, and
+      instructions               chat.reasoning_instructions with thinking on (chat_probe.reasoning_instructions): chat_begin
+                                 selects the request effort's text (@reasoning_instructions)
+      instructions_in_block      ... and opens the system block with it, merging the first system message into that block
+                                 (else chat.reasoning_after_lead: appended to the system lead)
+      system_lead(_after)        the first system block always opens (closes) with the template's default system prompt
+                                 (chat_probe.system_lead, Spark-X2.5; system_lead_after: Qwythos), the system message merged
+      has_system_preamble        Llama-3-style always-printed system block opening with chat.system_preamble (the tools
+                                 open the first user message with chat.tools_in_user)
+      system_always_merged       either of the two: the first system message always merges into chat_begin's block
+      history_close              an assistant turn without reasoning renders think_close alone (history_think "close")
+      think_before_empty         an empty think block in assistant turns before the last user query (history_think_before)
+      has_think_empty            an empty think block spelled chat.think_empty (Granite 4.2), + think_empty_tail after reasoning
+      has_default_system_tools   with tools and no system message, chat.default_system_tools replaces the default system prompt
+      tools_xml                  tools declared as XML elements (tools_format "xml", Qwen3-Coder; templates/control_xml.loom)
+      call_json                  bare JSON calls (templates/control_json.loom replaces render_tool, parse_tools, output_next)
+      no_tools                   chat-only (call_format "none"): tools are never rendered nor parsed
+      role_suffixes              system blocks and assistant turns close with chat.system_suffix / assistant_suffix (Laguna)
+      history_think_off_close    with thinking off every assistant turn shows think_close alone (history_think_off "close")
+      history_suffix             the suffix opens with the turn's stop token (ChatML "<|im_end|>\\n"): a closed turn's
+                                 canonical history ends after the stop, as loom-serve fed it
+    """
+    lead = bool(chat.get("system_lead"))
+    return dict(chat,
+                instructions=bool(instructions),
+                instructions_in_block=bool(instructions) and not chat.get("reasoning_after_lead"),
+                system_lead=lead,
+                system_lead_after=lead and bool(chat.get("system_lead_after")),
+                has_system_preamble="system_preamble" in chat,
+                system_always_merged=lead or "system_preamble" in chat,
+                history_close=chat.get("history_think") == "close",
+                think_before_empty=chat.get("history_think_before") == "empty",
+                has_think_empty="think_empty" in chat,
+                has_default_system_tools="default_system_tools" in chat,
+                tools_xml=chat.get("tools_format") == "xml",
+                call_json=chat["call_format"] == "json",
+                no_tools=chat["call_format"] == "none",
+                role_suffixes="system_suffix" in chat or "assistant_suffix" in chat,
+                history_think_off_close=chat.get("history_think_off") == "close",
+                history_suffix=bool(chat["terminal"]) and chat["suffix"].startswith(chat["terminal"])
+                and chat["suffix"] != chat["terminal"] and "assistant_suffix" not in chat)
+
+
+def control_text(text):
+    """templates/control.loom for the chat block: its variants, then the tool helpers it uses (templates/control_xml.loom,
+    control_json.loom)."""
+    check_chat()
+    text = chat_variants(text, chat_switches())
+    if chat.get("tools_format") == "xml":
+        text += open(os.path.join(HERE, "templates", "control_xml.loom"), encoding="utf-8").read()
+    if chat["call_format"] == "json" or any(k in chat for k in JSON_CHAT_KEYS):
+        text += chat_variants(open(os.path.join(HERE, "templates", "control_json.loom"), encoding="utf-8").read()) \
+            .replace("@@HEX_JSON_CALL_PREFIX@@", hx(chat.get("call_prefix_token", ""))) \
+            .replace("@@TOOLS_INDENT@@", str(chat.get("tools_indent") or 4)) \
+            .replace("@@HEX_JSON_CALL_MIDDLE@@", hx('", "' + chat.get("call_arguments_key", "arguments") + '": ')) \
+            .replace("@@HEX_JSON_ARGUMENTS_FIELD@@", hx('"' + chat.get("call_arguments_key", "arguments") + '"'))
+    return text
+
+
+def chat_subs():
+    """The control.loom placeholders of the chat variants (beside @@HEX_CHAT:KEY@@, the hex of chat[KEY])."""
+    s = {"@@HEX_SYSTEM_SUFFIX@@": hx(chat.get("system_suffix", chat["suffix"])),
+         "@@HEX_ASSISTANT_SUFFIX@@": hx(chat.get("assistant_suffix", chat["suffix"])),
+         "@@HEX_SYSTEM_PREAMBLE_TOOLS@@": hx(chat.get("system_preamble_tools", chat.get("system_preamble", "")))}
+    if instructions:   # @reasoning_instructions: a name / text pair per effort the template knows
+        names = list(instructions)
+        s["@@HEX_REASONING_DEFAULT@@"] = hx(instructions[chat["reasoning_effort_default"]])
+        s["@@REASONING_RODATA@@"] = "".join(f'global.rodata.def @reasoning_name_{i} = bytes("{hx(e)}")\n\n'
+                                            f'global.rodata.def @reasoning_text_{i} = bytes("{hx(instructions[e])}")\n\n'
+                                            for i, e in enumerate(names))
+        s["@@REASONING_SELECT@@"] = "".join(f"""    %name_{i} = global.load @reasoning_name_{i} : buffer
     %match_{i} = func.call @equal(%name, %name_{i}) : (buffer, buffer) -> (i1)
     %text_{i} = global.load @reasoning_text_{i} : buffer
     %selected_{i} = scf.select %match_{i}, %text_{i}, %selected_{i - 1 if i else 'default'} : buffer
 """ for i in range(len(names)))
-    code = f"""
-// Reasoning instructions (the template's text per reasoning_effort): selected by the request's
-// reasoning_effort, else chat_template_kwargs.reasoning_effort, else the template's default effort.
-global.rodata.def @reasoning_separator = bytes("{hx(chat["reasoning_separator"])}")
-
-global.rodata.def @reasoning_default = bytes("{hx(instructions[chat["reasoning_effort_default"]])}")
-
-{rodata}func.def @reasoning_instructions(%request: buffer, %thinking: i1) -> (buffer) {{
-  %empty = global.load @empty : buffer
-  %result = scf.if %thinking -> (buffer) {{
-    %zero64 = scalar.constant 0 : i64
-    %false = scalar.constant false : i1
-    %string_type = scalar.constant 0 : i64
-    %request_bytes = buffer.length %request
-    %request_length = index.cast %request_bytes : offset to i64
-    %effort_key = global.load @effort_key : buffer
-    %kwargs_key = global.load @kwargs_key : buffer
-    %fk, %bk, %lk, %tk = func.call @json_lookup(%request, %zero64, %request_length, %kwargs_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
-    %f1, %b1, %l1, %t1 = scf.if %fk -> (i1, i64, i64, i64) {{
-      %f, %b, %l, %t = func.call @json_lookup(%request, %bk, %lk, %effort_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
-      scf.yield %f, %b, %l, %t : i1, i64, i64, i64
-    }} else {{
-      scf.yield %false, %zero64, %zero64, %zero64 : i1, i64, i64, i64
-    }}
-    %kwargs_string = scalar.cmpi eq, %t1, %string_type : i64
-    %use_kwargs = scalar.andi %f1, %kwargs_string : i1
-    %f2, %b2, %l2, %t2 = func.call @json_lookup(%request, %zero64, %request_length, %effort_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
-    %top_string = scalar.cmpi eq, %t2, %string_type : i64
-    %use_top = scalar.andi %f2, %top_string : i1
-    %found = scalar.ori %use_top, %use_kwargs : i1
-    %begin = scf.select %use_top, %b2, %b1 : i64
-    %length = scf.select %use_top, %l2, %l1 : i64
-    %name = scf.if %found -> (buffer) {{
-      %value = func.call @json_key(%request, %begin, %length) : (buffer, i64, i64) -> (buffer)
-      scf.yield %value : buffer
-    }} else {{
-      scf.yield %empty : buffer
-    }}
-    %selected_default = global.load @reasoning_default : buffer
-{select}    scf.yield %selected_{len(names) - 1} : buffer
-  }} else {{
-    scf.yield %empty : buffer
-  }}
-  func.return %result : buffer
-}}
-
-// INSTRUCTIONS + separator + BODY, or whichever of the two is not empty.
-func.def @with_instructions(%instructions: buffer, %body: buffer) -> (buffer) {{
-  %origin = index.constant 0 : offset
-  %empty = global.load @empty : buffer
-  %instructions_length = buffer.length %instructions
-  %body_length = buffer.length %body
-  %has_instructions = index.cmp ne, %instructions_length, %origin : offset
-  %has_body = index.cmp ne, %body_length, %origin : offset
-  %both = scalar.andi %has_instructions, %has_body : i1
-  %separator_value = global.load @reasoning_separator : buffer
-  %separator = scf.select %both, %separator_value, %empty : buffer
-  %value = func.call @join4(%instructions, %separator, %body, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
-  func.return %value : buffer
-}}
-
-"""
-    anchor = "// State bits carried through chat_message (opaque to the host):\n"
-    text = sub(text, anchor, code.lstrip("\n") + anchor)
-    text = sub(text, "  %thinking = scf.select %toggle, %think3, %think_default : i1\n",
-               """  %thinking = scf.select %toggle, %think3, %think_default : i1
-  %instructions = func.call @reasoning_instructions(%request, %thinking) : (buffer, i1) -> (buffer)
-  %instructions_length = buffer.length %instructions
-  %has_instructions = index.cmp ne, %instructions_length, %origin : offset
-""")
-    if chat.get("reasoning_after_lead"):   # appended to the system lead (patch_system_lead)
-        return text
-    text = sub(text, "    %block = func.call @join4(%system_prefix, %merged, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)\n",
-               """    %instructed = func.call @with_instructions(%instructions, %merged) : (buffer, buffer) -> (buffer)
-    %block = func.call @join4(%system_prefix, %instructed, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
-""")
-    text = sub(text, """    %block = scf.if %use_default -> (buffer) {
-      %value = func.call @join4(%system_prefix, %default_system, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
-      scf.yield %value : buffer
-    } else {
-""", """    // With instructions the block also takes the first system message (chat_message then skips it).
-    %plain_body = scf.select %use_default, %default_system, %empty : buffer
-    %rest = scf.select %has_instructions, %system_body, %plain_body : buffer
-    %instructed = func.call @with_instructions(%instructions, %rest) : (buffer, buffer) -> (buffer)
-    %instructed_length = buffer.length %instructed
-    %has_block = index.cmp ne, %instructed_length, %origin : offset
-    %block = scf.if %has_block -> (buffer) {
-      %value = func.call @join4(%system_prefix, %instructed, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
-      scf.yield %value : buffer
-    } else {
-""")
-    return sub(text, "  %consumed = scalar.andi %has_tools, %first_system : i1\n",
-               """  %merges_system = scalar.ori %has_tools, %has_instructions : i1
-  %consumed = scalar.andi %merges_system, %first_system : i1
-""")
+        s["@@REASONING_LAST@@"] = str(len(names) - 1)
+    return s
 
 
-def patch_role_suffixes(text):
-    """control.loom for templates that close each role with its own tag (chat.system_suffix / chat.assistant_suffix,
-    Laguna: '</system>\n', '</assistant>\n'; chat.suffix closes user messages): system blocks (chat_begin and later
-    system messages) and assistant turns (chat_message, complete_text) take their own suffix. Without those fields
-    control.loom is unchanged."""
-    text = sub(text, 'global.rodata.def @message_suffix = bytes("@@HEX_SUFFIX@@")\n',
-               'global.rodata.def @message_suffix = bytes("@@HEX_SUFFIX@@")\n\n'
-               f'global.rodata.def @system_suffix = bytes("{hx(chat.get('system_suffix', chat['suffix']))}")\n\n'
-               f'global.rodata.def @assistant_suffix = bytes("{hx(chat.get('assistant_suffix', chat['suffix']))}")\n')
-    # chat_begin: the system block
-    text = sub(text, "  %system_prefix = global.load @system_prefix : buffer\n  %suffix = global.load @message_suffix : buffer\n  %rendered",
-               "  %system_prefix = global.load @system_prefix : buffer\n  %suffix = global.load @system_suffix : buffer\n  %rendered")
-    # chat_message: assistant turns, and system vs user messages
-    text = sub(text, "        %message = func.call @join4(%head, %calls, %close, %suffix)",
-               "        %assistant_suffix = global.load @assistant_suffix : buffer\n"
-               "        %message = func.call @join4(%head, %calls, %close, %assistant_suffix)")
-    if chat.get("system_in_user"):   # patch_system_in_user folds the system message into the first user turn
-        assert "system_suffix" not in chat, "system_in_user with a system_suffix is not modeled"
-    else:
-        text = sub(text, "        %message = func.call @join4(%prefix, %text, %suffix, %empty)",
-                   "        %system_suffix = global.load @system_suffix : buffer\n"
-                   "        %role_suffix = scf.select %user, %suffix, %system_suffix : buffer\n"
-                   "        %message = func.call @join4(%prefix, %text, %role_suffix, %empty)")
-    # complete_text: the generated assistant turn
-    return sub(text, "  %separator = scf.select %separate, %separator_value, %empty : buffer\n  %suffix = global.load @message_suffix : buffer\n",
-               "  %separator = scf.select %separate, %separator_value, %empty : buffer\n  %suffix = global.load @assistant_suffix : buffer\n")
-
-
-def patch_history_think_off(text):
-    """control.loom for templates that show reasoning in history only with thinking on and render every assistant turn
-    as think_close alone with it off (chat.history_think_off "close", Laguna: '<assistant></think>answer'). Without
-    the field control.loom is unchanged."""
-    text = sub(text, "        %text_length = buffer.length %text\n",
-               """        // Thinking off (state bit 16 clear): think_close alone, the reasoning dropped (chat.history_think_off).
-        %thinking_mask = scalar.constant 16 : i64
-        %thinking_bit = scalar.andi %state, %thinking_mask : i64
-        %thinking_off = scalar.cmpi eq, %thinking_bit, %zero64 : i64
-        %close_only = global.load @think_close : buffer
-        %think_shown = scf.select %thinking_off, %close_only, %think : buffer
-        %text_length = buffer.length %text
-""")
-    return sub(text, "func.call @join4(%prefix, %think, %text, %separator)", "func.call @join4(%prefix, %think_shown, %text, %separator)")
-
-
-def patch_system_lead(text):
-    """control.loom for a template whose first system block always opens with its default system prompt
-    (chat_probe.system_lead, Spark-X2.5): chat_begin renders system_prefix + lead [+ reasoning instructions] + [tools
-    block + tools_system_separator + system message | system_lead_separator + system message] + suffix for every
-    request, and the first system message always merges into it. With system_lead_after (Qwythos) the lead closes
-    the block instead, after system_lead_separator. Other packages' control.loom is unchanged."""
-    assert not chat["tools_after_system"] and not chat.get("default_system"), "system_lead: tools before the system message only"
-    text = sub(text, 'global.rodata.def @default_system = bytes("@@HEX_DEFAULT_SYSTEM@@")\n',
-               'global.rodata.def @default_system = bytes("@@HEX_DEFAULT_SYSTEM@@")\n\n'
-               f'global.rodata.def @system_lead = bytes("{hx(chat["system_lead"])}")\n\n'
-               f'global.rodata.def @system_lead_separator = bytes("{hx(chat["system_lead_separator"])}")\n')
-    lead = ("  %lead_base = global.load @system_lead : buffer\n" +
-            ("  %lead = func.call @join(%lead_base, %instructions) : (buffer, buffer) -> (buffer)\n" if instructions else
-             "  %lead = func.call @join(%lead_base, %empty) : (buffer, buffer) -> (buffer)\n"))
-    text = sub(text, "  %rendered = scf.if %has_tools -> (buffer) {\n", lead + "  %rendered = scf.if %has_tools -> (buffer) {\n")
-    old_default = """    %block = scf.if %use_default -> (buffer) {
-      %value = func.call @join4(%system_prefix, %default_system, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
-      scf.yield %value : buffer
-    } else {
-      scf.yield %empty : buffer
-    }
-"""
-    lead_separator = """    %lead_body_length = buffer.length %system_body
-    %lead_has_body = index.cmp ne, %lead_body_length, %origin : offset
-    %lead_separator_value = global.load @system_lead_separator : buffer
-    %lead_separator = scf.select %lead_has_body, %lead_separator_value, %empty : buffer
-"""
-    if chat.get("system_lead_after"):   # Qwythos: [tools block + separator] [system message + separator] lead
-        assert not instructions, "system_lead_after with reasoning instructions"
-        text = sub(text, "    %block = func.call @join4(%system_prefix, %merged, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)\n",
-                   """    %tail_separator = global.load @system_lead_separator : buffer
-    %tail = func.call @join(%tail_separator, %lead) : (buffer, buffer) -> (buffer)
-    %block = func.call @join4(%system_prefix, %merged, %tail, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
-""")
-        text = sub(text, old_default, lead_separator + """    %body_text = func.call @join(%system_body, %lead_separator) : (buffer, buffer) -> (buffer)
-    %block = func.call @join4(%system_prefix, %body_text, %lead, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
-""")
-    else:
-        text = sub(text, "    %block = func.call @join4(%system_prefix, %merged, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)\n",
-                   "    %block = func.call @join4(%system_prefix, %lead, %merged, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)\n")
-        text = sub(text, old_default, lead_separator + """    %lead_text = func.call @join(%lead, %lead_separator) : (buffer, buffer) -> (buffer)
-    %block = func.call @join4(%system_prefix, %lead_text, %system_body, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
-""")
-    return sub(text, "  %consumed = scalar.andi %has_tools, %first_system : i1\n", "  %consumed = scalar.ori %first_system, %false : i1\n")
-
-
-def patch_history_close(text):
-    """control.loom for templates that render an assistant turn without reasoning as think_close alone (history_think
-    "close", Spark-X2.5: '<|Bot|></think>answer'). Other packages' control.loom is unchanged."""
-    text = sub(text, "        %wanted = scalar.ori %always, %has_thought : i1\n", "        %wanted = scalar.constant true : i1\n")
-    return sub(text, "          %open = global.load @think_open : buffer\n",
-               "          %open_value = global.load @think_open : buffer\n          %open = scf.select %has_thought, %open_value, %empty : buffer\n")
-
-
-def patch_tools_compact(text):
-    """control.loom for templates that print each tool definition as compact JSON (tojson with separators ',' ':';
-    chat.tools_compact): tool_printed compacts it with the host json codec. Without the field control.loom is unchanged."""
-    assert not chat.get("tools_indent"), "tools_compact with tools_indent"
-    return sub(text, "  func.return %result : buffer\n}\n\nfunc.def @tools_body(", """  %compacted = func.call @compact(%result) : (buffer) -> (buffer)
-  func.return %compacted : buffer
-}
-
-func.def @tools_body(""")
-
-
-def patch_default_system_tools(text):
-    """control.loom for a template that swaps its default system prompt when tools are present
-    (chat.default_system_tools, its separator included; Nanbeige): with tools and no system message, chat_begin prints
-    that text beside the tools instead of default_system + separator. Without the field control.loom is unchanged."""
-    text = sub(text, 'global.rodata.def @default_system = bytes("@@HEX_DEFAULT_SYSTEM@@")\n',
-               'global.rodata.def @default_system = bytes("@@HEX_DEFAULT_SYSTEM@@")\n\n'
-               f'global.rodata.def @default_system_tools = bytes("{hx(chat["default_system_tools"])}")\n')
-    text = sub(text, "    %separator = scf.select %has_body, %separator_value, %empty : buffer\n",
-               """    %body_separator = scf.select %has_body, %separator_value, %empty : buffer
-    // No system message: the template's tools-time default system prompt, separator included.
-    %default_tools = global.load @default_system_tools : buffer
-    %separator = scf.select %not_first_system, %empty, %body_separator : buffer
-    %tools_body = scf.select %not_first_system, %default_tools, %system_body : buffer
-""")
-    text = sub(text, "func.call @join4(%system_body, %separator, %tools_text, %empty)", "func.call @join4(%tools_body, %separator, %tools_text, %empty)")
-    return sub(text, "func.call @join4(%tools_text, %separator, %system_body, %empty)", "func.call @join4(%tools_text, %separator, %tools_body, %empty)")
-
-
-def patch_history_think_before(text):
-    """control.loom for a template that keeps an empty think block in assistant turns before the last user query
-    (chat.history_think_before "empty"; MiniCPM-V): chat_message renders THINK_OPEN + THINK_CLOSE there instead of
-    nothing. Without the field control.loom is unchanged."""
-    text = sub(text, "        %think = scf.if %show -> (buffer) {\n",
-               """        // Before the last user query: an empty think block (chat.history_think_before).
-        %early = scalar.cmpi eq, %in_scope, %false : i1
-        %show_block = scalar.ori %show, %early : i1
-        %kept_thought = scf.select %in_scope, %thought, %empty : buffer
-        %think = scf.if %show_block -> (buffer) {
-""")
-    return sub(text, "func.call @join4(%open, %thought, %close, %empty)", "func.call @join4(%open, %kept_thought, %close, %empty)")
-
-
-def patch_think_empty(text):
-    """control.loom for a template that spells an empty think block differently from THINK_OPEN + THINK_CLOSE
-    (chat.think_empty, Granite 4.2: '<think></think>' vs '<think>\\n' R '\\n</think>\\n'); a turn before the last user
-    query that had reasoning follows it with chat.think_empty_tail (what the template kept after the close tag).
-    Without the field control.loom is unchanged."""
-    text = sub(text, 'global.rodata.def @think_close = bytes("@@HEX_THINK_CLOSE@@")\n',
-               'global.rodata.def @think_close = bytes("@@HEX_THINK_CLOSE@@")\n\n'
-               f'global.rodata.def @think_empty = bytes("{hx(chat["think_empty"])}")\n\n'
-               f'global.rodata.def @think_empty_tail = bytes("{hx(chat.get("think_empty_tail", ""))}")\n')
-    shown = "%kept_thought" if chat.get("history_think_before") == "empty" else "%thought"
-    return sub(text, f"          %block = func.call @join4(%open, {shown}, %close, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)\n",
-               f"""          %full_block = func.call @join4(%open, {shown}, %close, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
-          %shown_length = buffer.length {shown}
-          %shown_empty = index.cmp eq, %shown_length, %c0 : offset
-          %empty_spelling = global.load @think_empty : buffer
-          %tail_value = global.load @think_empty_tail : buffer
-          %tail = scf.select %has_thought, %tail_value, %empty : buffer
-          %empty_block = func.call @join(%empty_spelling, %tail) : (buffer, buffer) -> (buffer)
-          %block = scf.select %shown_empty, %empty_block, %full_block : buffer
-""")
-
-
-def patch_history_suffix(text, stop):
-    """control.loom for a suffix that opens with the turn's stop token (ChatML: "<|im_end|>\n"): a closed turn's
-    canonical history (complete_text) ends after the stop. loom-serve feeds the predicted stop in place of the
-    suffix's first delimiter and the next input from the end of that history, so with the whole suffix there the
-    rest of it ("\n") was never fed and a reused turn saw another prompt than the same turn sent fresh. Other
-    suffixes: control.loom is unchanged."""
-    text = sub(text, 'global.rodata.def @message_suffix = bytes("@@HEX_SUFFIX@@")\n',
-               f'global.rodata.def @message_suffix = bytes("@@HEX_SUFFIX@@")\nglobal.rodata.def @history_suffix = bytes("{hx(stop)}")\n')
-    text = sub(text, "  %suffixed = func.call @join(%answer, %suffix) : (buffer, buffer) -> (buffer)\n", "")
-    return sub(text, "  %closed = scalar.cmpi ne, %final_state, %c1_i64 : i64\n", """  %closed = scalar.cmpi ne, %final_state, %c1_i64 : i64
-  %history_suffix = global.load @history_suffix : buffer
-  %turn_suffix = scf.select %closed, %history_suffix, %suffix : buffer
-  %suffixed = func.call @join(%answer, %turn_suffix) : (buffer, buffer) -> (buffer)
-""")
-
-
-JSON_CHAT_KEYS = ("system_preamble", "tools_in_user", "tools_indent", "tool_content_json", "calls_drop_content")
-
-
-def patch_json_chat(text):
-    """control.loom for Llama-3-style templates (chat_probe: system_preamble, tools_in_user, tools_indent,
-    tool_content_json, calls_drop_content, call_format "json"): the always-printed system block with its preamble,
-    the tools opening the first user message (re-indented like tojson(indent=N)), tool results as JSON strings,
-    no content beside calls, and bare JSON calls (templates/control_json.loom). Each piece only when its field is
-    present; without them control.loom is unchanged."""
-    preamble, in_user = "system_preamble" in chat, chat.get("tools_in_user", False)
-    assert in_user <= preamble, "tools_in_user needs the always-printed system block (system_preamble)"
-    assert not (preamble and instructions), "system_preamble with reasoning instructions is not modeled"
-    if preamble:
-        assert in_user or chat["call_format"] == "none", "a preamble with tools in the system block is not modeled"
-        text = sub(text, 'global.rodata.def @default_system = bytes("@@HEX_DEFAULT_SYSTEM@@")\n',
-                   'global.rodata.def @default_system = bytes("@@HEX_DEFAULT_SYSTEM@@")\n\n'
-                   f'global.rodata.def @system_preamble = bytes("{hx(chat["system_preamble"])}")\n\n'
-                   f'global.rodata.def @system_preamble_tools = bytes("{hx(chat.get("system_preamble_tools", chat["system_preamble"]))}")\n')
-        begin = text.index("  %rendered = scf.if %has_tools -> (buffer) {\n")
-        end = text.index("  %bos = global.load @bos : buffer\n", begin)
-        text = text[:begin] + f"""  // The system block is always printed, opening with the template's preamble (chat.system_preamble; with tools
-  // chat.system_preamble_tools), then the first system message's text.
-  %preamble_plain = global.load @system_preamble : buffer
-  %preamble_tools = global.load @system_preamble_tools : buffer
-  %preamble = scf.select %has_tools, %preamble_tools, %preamble_plain : buffer
-  %system_block = func.call @join4(%system_prefix, %preamble, %system_body, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
-  %tools_in_user = scalar.constant {B(in_user)} : i1
-  %open_user = scalar.andi %has_tools, %tools_in_user : i1
-  %rendered = scf.if %open_user -> (buffer) {{
-    // The tools open the first user message (chat.tools_in_user); chat_message completes it (state bit 32).
-    %tools_text = func.call @tools_body(%tools, %tool_fields, %tool_count) : (buffer, buffer, i64) -> (buffer)
-    %user_prefix = global.load @user_prefix : buffer
-    %value = func.call @join4(%system_block, %user_prefix, %tools_text, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
-    scf.yield %value : buffer
-  }} else {{
-    scf.yield %system_block : buffer
-  }}
-""" + text[end:]
-        text = sub(text, "  %consumed = scalar.andi %has_tools, %first_system : i1\n", "  %consumed = scalar.ori %first_system, %false : i1\n")
-        text = sub(text, "  %flags = scalar.ori %consumed_bit, %thinking_bit : i64\n", """  %pending_value = scalar.constant 32 : i64
-  %pending_bit = scf.select %open_user, %pending_value, %zero64 : i64
-  %flags_base = scalar.ori %consumed_bit, %thinking_bit : i64
-  %flags = scalar.ori %flags_base, %pending_bit : i64
-""")
-    if in_user:   # chat_message: the first message after the system block completes the user turn chat_begin opened
-        text = sub(text, "  %fragment = func.call @join(%before, %body) : (buffer, buffer) -> (buffer)\n", """  %pending_value = scalar.constant 32 : i64
-  %pending_bit = scalar.andi %state, %pending_value : i64
-  %pending = scalar.cmpi ne, %pending_bit, %zero64 : i64
-  %not_skipped = scalar.cmpi eq, %skip, %false : i1
-  %completes = scalar.andi %pending, %not_skipped : i1
-  %completion = func.call @join(%text, %suffix) : (buffer, buffer) -> (buffer)
-  %shown_body = scf.select %completes, %completion, %body : buffer
-  %fragment = func.call @join(%before, %shown_body) : (buffer, buffer) -> (buffer)
-""")
-        text = sub(text, "  %kept = scalar.andi %state, %keep_mask : i64\n", """  %pending_mask = scalar.constant -36 : i64
-  %mask = scf.select %completes, %pending_mask, %keep_mask : i64
-  %kept = scalar.andi %state, %mask : i64
-""")
-    if chat.get("tools_indent"):   # tools printed like tojson(indent=N): compacted, then re-indented
-        text = sub(text, "  func.return %result : buffer\n}\n\nfunc.def @tools_body(", """  %compacted = func.call @compact(%result) : (buffer) -> (buffer)
-  %indented = func.call @json_indent(%compacted) : (buffer) -> (buffer)
-  func.return %indented : buffer
-}
-
-func.def @tools_body(""")
-    if chat.get("tool_content_json"):   # tool results printed as JSON strings (tojson), untrimmed
-        text = sub(text, "      %value = func.call @join4(%open, %item_prefix, %text, %item_suffix) : (buffer, buffer, buffer, buffer) -> (buffer)\n",
-                   """      %tool_json = func.call @json_quote(%raw_text) : (buffer) -> (buffer)
-      %value = func.call @join4(%open, %item_prefix, %tool_json, %item_suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
-""")
-    if chat.get("calls_drop_content"):
-        # An assistant turn with calls renders no content in history (chat_message). complete_text still stores the
-        # turn as generated (content kept), so the retained row matches it; the next prompt, which drops the content,
-        # reuses that row up to the first changed byte.
-        text = sub(text, "        %head = func.call @join4(%prefix, %think, %text, %separator) : (buffer, buffer, buffer, buffer) -> (buffer)\n",
-                   """        %shown_text = scf.select %has_calls, %empty, %text : buffer
-        %head = func.call @join4(%prefix, %think, %shown_text, %separator) : (buffer, buffer, buffer, buffer) -> (buffer)
-""")
-    if chat["call_format"] == "json":
-        # control_json.loom's render_tool / parse_tools / output_next replace the generic ones. complete_text keeps the
-        # call-prefix token (Llama 3.1's <|python_tag|>) the model wrote before its call, so the retained row matches.
-        assert thinking == "never", "call_format json with reasoning is not modeled (control_json.loom's output_next)"
-        for fn in ("render_tool", "parse_tools", "output_next"):
-            text = sub(text, f"func.def public @{fn}(", f"func.def @generic_{fn}(")
-        text = sub(text, "  %head = func.call @join4(%prefix, %content, %separator, %tools) : (buffer, buffer, buffer, buffer) -> (buffer)\n",
-                   """  %call_prefix = global.load @json_call_prefix : buffer
-  %call_scan_end = buffer.length %response
-  %prefix_at = func.call @find(%response, %c0, %call_scan_end, %call_prefix) : (buffer, offset, offset, buffer) -> (offset)
-  %prefix_written = index.cmp ult, %prefix_at, %call_scan_end : offset
-  %prefix_used = scalar.andi %prefix_written, %has_calls : i1
-  %prefix_text = scf.select %prefix_used, %call_prefix, %empty : buffer
-  %prefixed_tools = func.call @join(%prefix_text, %tools) : (buffer, buffer) -> (buffer)
-  %head = func.call @join4(%prefix, %content, %separator, %prefixed_tools) : (buffer, buffer, buffer, buffer) -> (buffer)
-""")
-    return text + chat_variants(open(os.path.join(HERE, "templates", "control_json.loom"), encoding="utf-8").read()) \
-        .replace("@@HEX_JSON_CALL_PREFIX@@", hx(chat.get("call_prefix_token", ""))) \
-        .replace("@@TOOLS_INDENT@@", str(chat.get("tools_indent") or 4)) \
-        .replace("@@HEX_JSON_CALL_MIDDLE@@", hx('", "' + chat.get("call_arguments_key", "arguments") + '": ')) \
-        .replace("@@HEX_JSON_ARGUMENTS_FIELD@@", hx('"' + chat.get("call_arguments_key", "arguments") + '"'))
-
-
-def patch_tools_xml(text):
-    """control.loom for a template that declares tools as XML elements (chat.tools_format "xml"; Qwen3-Coder):
-    tools_body prints each tool with @xml_tool (templates/control_xml.loom, the IR twin of chat_probe.xml_tool).
-    Without the field control.loom is unchanged."""
-    text = sub(text, "    %printed = func.call @tool_printed(%value) : (buffer) -> (buffer)\n",
-               """    %selected = func.call @tool_printed(%value) : (buffer) -> (buffer)
-    %printed = func.call @xml_tool(%selected) : (buffer) -> (buffer)
-""")
-    return text + open(os.path.join(HERE, "templates", "control_xml.loom"), encoding="utf-8").read()
-
-
-def patch_no_tools(text):
-    """control.loom for a chat-only block (chat_probe.CHAT_ONLY, call_format "none": the template ignores tools):
-    chat_begin renders a request's tools as the template does (not at all) and parse_tools never parses a call.
-    Other packages' control.loom is unchanged."""
-    for count in ("%tool_count", "%schema_count"):
-        text = sub(text, f"  %has_tools = scalar.cmpi ne, {count}, %zero64 : i64\n", "  %has_tools = scalar.constant false : i1\n")
-    return text
-
-
-def patch_system_in_user(text):
-    """control.loom for a template with no system turn that prints the first system message at the start of the first
-    user turn (chat_probe.system_in_user, Gemma 3: user_prefix + system + '\\n\\n' + user text + suffix): the system
-    message renders user_prefix + its text + separator and sets state bit 8, so the next (user) message renders without
-    its prefix. Other packages' control.loom is unchanged."""
-    assert not chat.get("default_system") and chat["call_format"] == "none" and not instructions and not chat.get("system_lead"), \
-        "system_in_user: modeled for chat-only templates without a default system prompt"
-    text = sub(text, 'global.rodata.def @default_system = bytes("@@HEX_DEFAULT_SYSTEM@@")\n',
-               'global.rodata.def @default_system = bytes("@@HEX_DEFAULT_SYSTEM@@")\n\n'
-               f'global.rodata.def @system_in_user = bytes("{hx(chat["system_in_user"])}")\n')
-    text = sub(text, """        %prefix = scf.select %user, %user_prefix, %system_prefix : buffer
-        %message = func.call @join4(%prefix, %text, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
-""", f"""        %role_prefix = scf.select %user, %user_prefix, %system_prefix : buffer
-        %eight = scalar.constant 8 : i64
-        %open_bit = scalar.andi %state, %eight : i64
-        %opened = scalar.cmpi ne, %open_bit, %zero64 : i64
-        %prefix = scf.select %opened, %empty, %role_prefix : buffer
-        %fold_separator = global.load @system_in_user : buffer
-        %fold_trim = scalar.constant {B(chat.get("system_in_user_trim"))} : i1
-        %fold_text = scf.select %fold_trim, %text, %raw_text : buffer
-        %folded = func.call @join4(%user_prefix, %fold_text, %fold_separator, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
-        %turn = func.call @join4(%prefix, %text, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
-        %message = scf.select %first_system, %folded, %turn : buffer
-""")
-    return sub(text, "  %kept = scalar.andi %state, %keep_mask : i64\n",
-               "  %open_mask = scalar.constant -12 : i64\n"
-               "  %fold_bit = scalar.constant 8 : i64\n"
-               "  %unopened = scalar.andi %state, %open_mask : i64\n"
-               "  %open_next = scf.select %first_system, %fold_bit, %zero64 : i64\n"
-               "  %kept = scalar.ori %unopened, %open_next : i64\n")
-
-
-def chat_variants(text):
-    """A custom chat file's variants for what the template's derived chat block says: the lines between
-    '// @@IF_CHAT:KEY@@' and '// @@END_CHAT@@' (or '// @@ELSE_CHAT@@', which starts the other branch) are kept
-    when chat[KEY] is true, or with '// @@IF_CHAT:KEY!=OTHER@@' when the two fields differ. The marker lines go,
-    so a block that needs no variant compiles to the same program as before the variant was added."""
+def chat_variants(text, fields=None):
+    """TEXT with the variants for what the template's derived chat block says (FIELDS, default the chat block): the
+    lines between '// @@IF_CHAT:KEY@@' and '// @@END_CHAT@@' (or '// @@ELSE_CHAT@@', which starts the other branch)
+    are kept when fields[KEY] is true, or with '// @@IF_CHAT:KEY!=OTHER@@' when the two fields differ. The marker
+    lines go, so a block that needs no variant compiles to the same program as before the variant was added."""
+    fields = chat if fields is None else fields
     out, keep = [], [True]
     for line in text.splitlines(keepends=True):
         m = re.match(r"\s*// @@(IF_CHAT:([\w!=]+)|ELSE_CHAT|END_CHAT)@@\s*$", line)
@@ -728,7 +391,7 @@ def chat_variants(text):
             out += [line] if all(keep) else []
         elif m.group(2):
             a, _, b = m.group(2).partition("!=")
-            keep.append(chat.get(a) != chat.get(b) if b else bool(chat.get(a)))
+            keep.append(fields.get(a) != fields.get(b) if b else bool(fields.get(a)))
         elif m.group(1) == "ELSE_CHAT":
             keep[-1] = not keep[-1]
         else:
@@ -738,7 +401,7 @@ def chat_variants(text):
 
 
 B = lambda v: "true" if v else "false"
-CALL_FORMATS = {"none": 0, "hermes": 1, "qwen_xml": 2, "glm": 3, "pythonic": 4, "json": 5}   # none: chat-only (patch_no_tools); json: patch_json_chat
+CALL_FORMATS = {"none": 0, "hermes": 1, "qwen_xml": 2, "glm": 3, "pythonic": 4, "json": 5}   # none: chat-only; json: templates/control_json.loom
 # A chat format the generic control functions can't express (Glimmer's ATEM channels, Gemma 4): the kit
 # ships chat/<call_format>.loom, whose public chat functions replace the generic ones (renamed
 # @generic_<fn>, still callable), and optionally chat/<call_format>_rodata.py (a rodata() returning its
@@ -783,38 +446,12 @@ subs = {
     "@@THINK_TOGGLE@@": B(thinking == "toggle"), "@@THINK_DEFAULT@@": B(chat.get("thinking_default", thinking != "never")),
     "@@REASONING_SUPPORTED@@": str(reasoning[0]), "@@REASONING_EFFORTS@@": str(reasoning[1]), "@@REASONING_DEFAULT@@": str(reasoning[2]),
     "@@CHAT_COMMENT@@": json.dumps({k: v for k, v in chat.items() if not k.startswith("tools_")})[:400].replace("\n", " "),
+    **chat_subs(),
 }
 for name in ("prepare", "control", "storage", "service"):
     text = open(os.path.join(HERE, "templates", name + ".loom"), encoding="utf-8").read()
-    if name == "control" and instructions:
-        text = patch_reasoning_instructions(text)
-    if name == "control" and chat.get("system_lead"):
-        text = patch_system_lead(text)
-    if name == "control" and chat.get("history_think") == "close":
-        text = patch_history_close(text)
-    if name == "control" and chat.get("tools_compact"):
-        text = patch_tools_compact(text)
-    if name == "control" and chat.get("history_think_before") == "empty":
-        text = patch_history_think_before(text)
-    if name == "control" and "think_empty" in chat:
-        text = patch_think_empty(text)
-    if name == "control" and "default_system_tools" in chat:
-        text = patch_default_system_tools(text)
-    if name == "control" and chat.get("tools_format") == "xml":
-        text = patch_tools_xml(text)
-    if name == "control" and (chat["call_format"] == "json" or any(k in chat for k in JSON_CHAT_KEYS)):
-        text = patch_json_chat(text)
-    if name == "control" and chat.get("system_in_user"):
-        text = patch_system_in_user(text)
-    if name == "control" and chat["call_format"] == "none":
-        text = patch_no_tools(text)
-    if name == "control" and ("system_suffix" in chat or "assistant_suffix" in chat):
-        text = patch_role_suffixes(text)
-    if name == "control" and chat.get("history_think_off") == "close":
-        text = patch_history_think_off(text)
-    if name == "control" and chat["terminal"] and chat["suffix"].startswith(chat["terminal"]) and chat["suffix"] != chat["terminal"] \
-            and "assistant_suffix" not in chat:
-        text = patch_history_suffix(text, chat["terminal"])
+    if name == "control":
+        text = control_text(text)
     if name == "control" and custom_chat:
         for fn in ("chat_begin", "chat_message", "chat_end", "render_tool", "parse_tools", "output_next", "complete_text"):
             text = text.replace(f"func.def public @{fn}(", f"func.def @generic_{fn}(")
@@ -826,6 +463,7 @@ for name in ("prepare", "control", "storage", "service"):
         if "@ch_" in kit_chat:   # a channel format (<|start|>HEADER<|message|>TEXT): templates/control_channels.loom
             text += "\n" + open(os.path.join(HERE, "templates", "control_channels.loom"), encoding="utf-8").read()
         text += "\n" + chat_variants(kit_chat)
+    if name == "control":
         text = re.sub(r"@@HEX_CHAT:(\w+)@@", lambda m: hx(chat.get(m.group(1), "")), text)
     if name == "storage" and (cfg.get("vision") or {}).get("mrope"):   # M-RoPE span offsets after the plan
         sys.path.insert(0, os.path.join(HERE, "vision"))
