@@ -722,7 +722,6 @@ if PARTIAL:
     E.append("  }\n")
     text = text[:i0] + "\n".join(E) + text[i1:]
 # (NF = 16: the straight-line loop of 16 output fragments needs more registers than the budget allows, so it keeps its masked branch)
-import subprocess  # noqa: E402
 R4 = os.environ.get("FLASH2_ARCH") == "rdna4"   # the gfx12 twin (flash2_rdna4.py); FLASH2_ARCH unset: the gfx11 kernel
 if R4:
     from flash2_rdna4 import to_rdna4, twin_names
@@ -743,14 +742,14 @@ if ROLE == "deep":
 elif PARTIAL:
     text = text.replace(f'"{P}_attention_flash2") @{P}_attention_flash2(', f'"{P}_attention_flash2_partial") @{P}_attention_flash2_partial(', 1)
 else:
-    import subprocess
-    subprocess.run([sys.executable, os.path.abspath(__file__)], check=True, env=dict(
+    import inproc
+    inproc.run(os.path.abspath(__file__), env=dict(
         {k: v for k, v in os.environ.items() if k != "FLASH2_NAME"}, FLASH2_TS="1", FLASH2_ROLE="partial", FLASH2_OUT=out_path + ".partial"))   # renamed below with the rest
     text += "\n" + open(out_path + ".partial").read()
     os.remove(out_path + ".partial")
 if DEEP and not ROLE:   # the main kernel's run adds the deep pairs' kernel (PARTIAL implies DEEP == 0)
-    import subprocess
-    subprocess.run([sys.executable, os.path.abspath(__file__)], check=True, env=dict(
+    import inproc
+    inproc.run(os.path.abspath(__file__), env=dict(
         os.environ, FLASH2_TS="2", FLASH2_ROLE="deep", FLASH2_TS_DEPTH=str(DEEP), FLASH2_OUT=out_path + ".deep"))
     text += ("" if R4 else f"""
 // The tile at FIRST and its partner (the other tile of its aligned pair of positions, 2 PAIR and 2 PAIR + 1 for
@@ -787,7 +786,8 @@ elif not R4 and not ROLE and os.environ.get("LOOM_RDNA4", "1") != "0":   # the g
     # FLASH2_SWA_TWIN=s: the gfx12 twin is gen_flash2s.py's split-dims kernel (same launch signature) instead of this generic one
     _twin_gen = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gen_flash2s.py") if (
         os.environ.get("FLASH2_SWA_TWIN") == "s" and T == "llm" and CFG["dim"] in (256, 512) and not CFG["sinks"] and CFG["dim"] * CFG["group"] >= 1024) else os.path.abspath(__file__)
-    subprocess.run([sys.executable, _twin_gen], check=True, env=dict(twin_env(os.environ), FLASH2_ARCH="rdna4", FLASH2_OUT=out_path + ".rdna4"))
+    import inproc
+    inproc.run(_twin_gen, env=dict(twin_env(os.environ), FLASH2_ARCH="rdna4", FLASH2_OUT=out_path + ".rdna4"))
     text += open(out_path + ".rdna4").read()
     os.remove(out_path + ".rdna4")
 open(out_path, "w", newline="\n").write(text)

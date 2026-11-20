@@ -21,7 +21,6 @@ KV position when a wider layer kind sets the stride) customize it.
 """
 import json
 import os
-import subprocess
 import sys
 
 _c = json.load(open(os.environ["LLM_CONFIG"]))
@@ -558,8 +557,9 @@ if os.environ.get("FLASH2_PEEL", "1") == "1" and B_MODE != "2":   # the masked p
     text = peel_last_tile(text, _hot)
 out_path = os.environ.get("FLASH2_OUT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "flash2.loom"))
 if not PARTIAL:
-    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gen_flash2s.py")], check=True,
-                   env=dict({k: v for k, v in os.environ.items() if k != "FLASH2_NAME"}, FLASH2_ROLE="partial", FLASH2_OUT=out_path + ".partial"))   # renamed below with the rest
+    import inproc
+    inproc.run(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gen_flash2s.py"),
+               env=dict({k: v for k, v in os.environ.items() if k != "FLASH2_NAME"}, FLASH2_ROLE="partial", FLASH2_OUT=out_path + ".partial"))   # renamed below with the rest
     text += "\n" + open(out_path + ".partial").read()
     os.remove(out_path + ".partial")
 if os.environ.get("FLASH2_NAME"):
@@ -568,7 +568,8 @@ if R4 and not PARTIAL:
     text = twin_names(text)
 elif not R4 and not PARTIAL and os.environ.get("LOOM_RDNA4", "1") != "0":   # the gfx12 twins K_rdna4 (flash2_rdna4.py) follow the kernels
     from flash2_rdna4 import twin_env   # a per-target choice's twin value (<ENV>__RDNA4)
-    subprocess.run([sys.executable, os.path.abspath(__file__)], check=True, env=dict(twin_env(os.environ), FLASH2_ARCH="rdna4", FLASH2_OUT=out_path + ".rdna4"))
+    import inproc
+    inproc.run(os.path.abspath(__file__), env=dict(twin_env(os.environ), FLASH2_ARCH="rdna4", FLASH2_OUT=out_path + ".rdna4"))
     text += open(out_path + ".rdna4").read()
     os.remove(out_path + ".rdna4")
 open(out_path, "w", newline="\n").write(text)

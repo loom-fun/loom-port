@@ -12,7 +12,7 @@
 #     embedding RMSNorm, tied or separate output head.
 # The head keeps the top-64 candidates for sampling; an optional final logit softcap/scale
 # (cfg logit_softcap / logit_scale) is applied to the sampling logits (argmax unaffected).
-import json, math, os, subprocess, sys
+import json, math, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_gdn import gdn_geometry, gdn_kernels, recurrence_pf, split_qgate, chunk_mode, fused_mode  # noqa: E402
@@ -6485,7 +6485,8 @@ if __name__ == "__main__":
         env["GEMM_F16O_ON"] = "swiglu"   # gen_gemm.py emits the f16-output swiglu twins (gen_gemm_rdna4.with_twins)
     # Prefill GEMM switches, ON by default; set GEMM_N_FASTEST=0 / GEMM_SKIP_PADDING=0 to A/B them off.
     env.setdefault("GEMM_SKIP_PADDING", "1"); env.setdefault("GEMM_N_FASTEST", "1")
-    gemm_text = subprocess.run([sys.executable, os.path.join(here, "gen_gemm.py")], capture_output=True, text=True, check=True, env=env).stdout
+    import inproc
+    gemm_text = inproc.run(os.path.join(here, "gen_gemm.py"), env=env, capture=True)
     parts.append(gelu_vectors(gemm_text) if GELU else gemm_text)
     parts.append(open(os.path.join(here, "tile_uniform.loom")).read())
     if KIT == "gemma4":
@@ -6499,15 +6500,15 @@ if __name__ == "__main__":
             fenv.update(FLASH2_SWA_TWIN="s", FLASH2_POS_BYTES=str(POS_BYTES))
         if ATTN_SCALE is not None:
             fenv["FLASH2_SCALE"] = repr(float(ATTN_SCALE))
-        subprocess.run([sys.executable, os.path.join(here, "gen_flash2.py")], check=True, env=fenv)
+        inproc.run(os.path.join(here, "gen_flash2.py"), env=fenv)
         parts.append(open(flash2).read())
         if FLASH512:   # head_dim 512 (global layers): gen_flash2s.py, 4 waves per head (FLASH512_DO=256: gen_flash2.py's 2 output passes)
             flash5 = os.path.join(out_dir, "flash2_d512.loom")
             json.dump(dict(CFG, head_dim=D, kv_heads=KVH_G, attn_gate=False), open(fcfg, "w"))
             tiling = dict(FLASH2_DO=os.environ["FLASH512_DO"], FLASH2_KT="16") if os.environ.get("FLASH512_DO") else {}
             env5 = {k: v for k, v in fenv.items() if k != "FLASH2_KT"}
-            subprocess.run([sys.executable, os.path.join(here, "gen_flash2.py")], check=True,
-                           env=dict(env5, **tiling, FLASH2_OUT=flash5, FLASH2_NAME="g_attention_flash2_d512", FLASH2_POS_BYTES=str(POS_BYTES),
+            inproc.run(os.path.join(here, "gen_flash2.py"),
+                       env=dict(env5, **tiling, FLASH2_OUT=flash5, FLASH2_NAME="g_attention_flash2_d512", FLASH2_POS_BYTES=str(POS_BYTES),
                                     FLASH2_KV_FN=kv_fn_name(KVH_G * D * 2, D)))
             t5 = open(flash5).read()
             # helper funcs are already defined by the first flash2 file: keep only the kernel
@@ -6515,14 +6516,14 @@ if __name__ == "__main__":
             parts.append(t5[a:])
     else:
         flash2 = os.path.join(out_dir, "flash2.loom")
-        subprocess.run([sys.executable, os.path.join(here, "gen_flash2.py")], check=True,
-                       env=dict(os.environ, FLASH2_TARGET="llm", FLASH2_OUT=flash2, LLM_CONFIG=os.environ.get("LLM_CONFIG") or sys.argv[1]))
+        inproc.run(os.path.join(here, "gen_flash2.py"),
+                   env=dict(os.environ, FLASH2_TARGET="llm", FLASH2_OUT=flash2, LLM_CONFIG=os.environ.get("LLM_CONFIG") or sys.argv[1]))
         parts.append(open(flash2).read())
         for h in NARROW:   # narrower layers' flash prefill: the same generator at their head count
             hcfg, hout = (os.path.join(out_dir, f"flash2_h{h}.{x}") for x in ("json", "loom"))
             json.dump(dict(CFG, heads=h), open(hcfg, "w"))
-            subprocess.run([sys.executable, os.path.join(here, "gen_flash2.py")], check=True,
-                           env=dict(os.environ, FLASH2_TARGET="llm", FLASH2_OUT=hout, LLM_CONFIG=hcfg))
+            inproc.run(os.path.join(here, "gen_flash2.py"),
+                       env=dict(os.environ, FLASH2_TARGET="llm", FLASH2_OUT=hout, LLM_CONFIG=hcfg))
             parts.append(with_heads(h, lambda: open(hout).read()))
             os.remove(hcfg)
     parts.append(program)
