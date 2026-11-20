@@ -25,7 +25,7 @@ CATALOG = catalog.find() is not None
 # Architectures whose RoPE type and layout the generator was checked against (llama.cpp src/models/<arch>.cpp); an
 # overlay adds its own.
 KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3", "qwen3moe",
-               "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3", "flint"}
+               "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3", "flint", "lfm2", "lfm2moe", "lfm3"}
 
 path, out = sys.argv[1], sys.argv[2]
 r = gguf.GGUFReader(path)
@@ -343,7 +343,28 @@ MOE_DEFAULTS = {"qwen3moe": {"gating": 1, "norm_weights": True}, "qwen35moe": {"
                 "gemma4": {"gating": 1, "norm_weights": True}, "mellum": {"gating": 1, "norm_weights": True},
                 # gpt-oss: SOFTMAX_WEIGHT (top-k of the biased logits, softmax over the k), LLM_FFN_SWIGLU_OAI_MOE
                 "gpt-oss": {"gating": 3, "norm_weights": False, "act": "swiglu_oai", "swiglu_alpha": 1.702, "swiglu_limit": 7.0}}
-if A("expert_count"):
+if KIT == "lfm2moe":
+    # LFM2 / LFM2-MoE: short-conv layers (head_count_kv == 0) carry a conv history instead of KV;
+    # MoE FFN (sigmoid router + expert bias, normalized top-k weights, gen_moe_lfm.py) after the leading dense layers;
+    # the final norm is token_embd_norm.
+    cfg["shortconv_layers"] = [i for i in range(L) if isinstance(kv, list) and kv[i] == 0]
+    cfg["shortconv"] = {"l_cache": A("shortconv.l_cache", 3)}
+    cfg["kv_layers"] = L - len(cfg["shortconv_layers"])
+    if "token_embd_norm.weight" in tensors:
+        cfg["output_norm_tensor"] = "token_embd_norm.weight"
+    print(f"{arch}: {len(cfg['shortconv_layers'])} short-conv layers + {cfg['kv_layers']} attention layers")
+    # LFM3 (llama.cpp src/models/lfm3.cpp) over LFM2: a kernel-7 short conv (shortconv.l_cache) and sandwich norms
+    # (post_attention_norm, post_ffw_norm) at the model's rms eps; its per-head gate and sliding-layer rope base are the
+    # generator's (attn_gate "per_head", rope_theta_swa).
+    if arch == "lfm3" and cfg["post_norms"]:
+        cfg["post_norm_eps"] = cfg["rms_eps"]
+if A("expert_count") and KIT == "lfm2moe":
+    cfg["moe"] = {"experts": A("expert_count"), "used": A("expert_used_count"), "ffn": A("expert_feed_forward_length"),
+                  "leading_dense": A("leading_dense_block_count", 0), "gating": A("expert_gating_func", 1),
+                  "norm_weights": bool(A("expert_weights_norm", arch in ("lfm2moe",))),
+                  "probs_bias": any(k.endswith("exp_probs_b.bias") for k in tensors)}
+    print("moe:", cfg["moe"])
+if A("expert_count") and KIT != "lfm2moe":
     d = MOE_DEFAULTS.get(arch, {})
     cfg["moe"] = {"experts": A("expert_count"), "used": A("expert_used_count"), "ffn": A("expert_feed_forward_length"),
                   "leading_dense": A("leading_dense_block_count", 0), "gating": A("expert_gating_func", d.get("gating", 1)),

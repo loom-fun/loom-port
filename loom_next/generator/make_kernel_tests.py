@@ -235,9 +235,12 @@ if KIT == "flint":
 seen = set(); todo = []
 VD = cfg["gdn"]["inner"] if cfg.get("gdn") else 0
 for li in range(cfg["layers"]):
-    for nm_, K in [("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]), ("attn_output", (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D), ("ffn_gate", H),
-                   ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD),
-                   ("ffn_gate_shexp", H), ("ffn_down_shexp", (cfg.get("moe") or {}).get("shared_ffn", 0))]:
+    for nm_, K in ([("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]), ("attn_output", (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D),
+                    ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD),
+                    ("shortconv.in_proj", H), ("shortconv.out_proj", H), ("ffn_gate", H)] if KIT == "lfm2moe" else
+                   [("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]), ("attn_output", (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D), ("ffn_gate", H),
+                    ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD),
+                    ("ffn_gate_shexp", H), ("ffn_down_shexp", (cfg.get("moe") or {}).get("shared_ffn", 0))]):
         name = f"blk.{li}.{nm_}.weight"
         if name not in T:
             continue
@@ -538,7 +541,7 @@ for pa, pb in (("attn_q", "attn_gate"), ("attn_k", "attn_v")):
 """)
 # 3. qk norm + rope on q (live = 0: no KV store)
 t = 4; pos = np.array([0, 1, 7, 300])
-A0 = next(i for i in range(cfg["layers"]) if i not in set(cfg.get("recurrent_layers", [])))
+A0 = next(i for i in range(cfg["layers"]) if i not in set(cfg.get("recurrent_layers", []) + cfg.get("shortconv_layers", [])))
 RD = cfg.get("rope_dims") or D
 qn = deq(f"blk.{A0}.attn_q_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
 kn = deq(f"blk.{A0}.attn_k_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
@@ -2973,11 +2976,112 @@ kernel.def export("test_copy_rows") @test_copy_rows(%rows: index) {
     cases += [invariance_case(s, st) for s in ((0, 1) if WIN else (0,)) for st in (5, 0, 'zero')]
     cases += [order_case(s) for s in ((0, 1) if WIN else (0,))]
 
+if KIT == "lfm2moe":
+    # 5. LFM2 short-conv chain: a 5-token span at position 3 continuing the reader slot's conv history
+    if cfg.get("shortconv_layers"):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from gen_sconv import sconv_geometry
+        G = sconv_geometry(cfg); K, LB = G["K"], G["layer_bytes"]
+        li = cfg["shortconv_layers"][0]; b = f"blk.{li}."
+        conv_w = deq(b + "shortconv.conv.weight").reshape(H, K).astype(np.float32)
+        t, p0 = 5, 3
+        bcx = rng.standard_normal((t, 3, H)).astype(np.float32); hist0 = rng.standard_normal((K - 1, H)).astype(np.float32)
+        bx = bcx[:, 0] * bcx[:, 2]
+        full = np.concatenate([hist0, bx], 0)
+        conv = np.stack([(full[i:i + K] * conv_w.T).sum(0) for i in range(t)])
+        y = bcx[:, 1] * conv; hist1 = full[-(K - 1):]
+        arena = np.zeros(2 * LB // 4, np.float32); arena[:(K - 1) * H] = hist0.reshape(-1)
+        expect = arena.copy(); expect[LB // 4:LB // 4 + (K - 1) * H] = hist1.reshape(-1)
+        meta = np.zeros(4 + 9, np.int32); meta[0] = 1; meta[4 + 0] = t; meta[4 + 1] = p0
+        origins = np.zeros(5, np.int64); origins[0] = 0; origins[1] = LB; origins[3] = p0
+        info = np.zeros((t, 4), np.int32); info[:, 1] = p0 + np.arange(t); info[:, 2] = 1
+        for n, a in [("s_meta", meta), ("s_orig", origins.view(np.int32)), ("s_info", info), ("s_arena", arena), ("s_expect", expect),
+                     ("s_bcx", bcx.reshape(t, 3 * H)), ("s_w", conv_w.reshape(-1)), ("s_y", y.astype(np.float32))]:
+            save(n, a)
+        AT = f"tensor<{2 * LB // 4}xf32>"
+        cases.append(f"""check.case public @shortconv_chain {{
+  %t = check.literal value({t}) : index
+  %spans = check.literal value(1) : index
+  %layer = check.literal value(0) : index
+  %meta = check.file.read.npy path("s_meta.npy") : tensor<13xi32>
+  %orig = check.file.read.npy path("s_orig.npy") : tensor<10xi32>
+  %info = check.file.read.npy path("s_info.npy") : tensor<{t}x4xi32>
+  %arena = check.file.read.npy path("s_arena.npy") : {AT}
+  %expect = check.file.read.npy path("s_expect.npy") : {AT}
+  %bcx = check.file.read.npy path("s_bcx.npy") : tensor<{t}x{3 * H}xf32>
+  %w = check.file.read.npy path("s_w.npy") : tensor<{H * K}xf32>
+  %ey = check.file.read.npy path("s_y.npy") : tensor<{t}x{H}xf32>
+  %y = check.generate.fill value(0.0) : tensor<{t}x{H}xf32>
+  kernel.launch @g_sc_conv[%t](%t, %spans, %layer, %meta, %info, %orig, %arena, %bcx, %w, %y) : [index](index, index, index, tensor<13xi32>, tensor<{t}x4xi32>, tensor<10xi32>, {AT}, tensor<{t}x{3 * H}xf32>, tensor<{H * K}xf32>, tensor<{t}x{H}xf32>)
+  kernel.launch @g_sc_commit[%spans](%t, %spans, %layer, %meta, %orig, %arena, %bcx) : [index](index, index, index, tensor<13xi32>, tensor<10xi32>, {AT}, tensor<{t}x{3 * H}xf32>)
+  check.expect.close actual(%y) expected(%ey) atol(1.0e-4) rtol(1.0e-3) nan(different) : tensor<{t}x{H}xf32>
+  check.expect.close actual(%arena) expected(%expect) atol(1.0e-5) rtol(1.0e-4) nan(different) : {AT}
+  check.return
+}}
+""")
+    # 6. MoE chain on real tensors (one Q4_K-down and one Q6_K-down layer): router -> top-k -> gate/up -> down -> combine
+    if cfg.get("moe"):
+        M = cfg["moe"]; E_, KU, FE = M["experts"], M["used"], M["ffn"]; R = int(os.environ.get("MOE_R", "8"))
+        def deq3(name):
+            tt = T[name]; return dequantize(np.asarray(tt.data), tt.tensor_type).reshape(E_, int(tt.shape[1]), int(tt.shape[0]))
+        done = set()
+        for li in range(M["leading_dense"], cfg["layers"]):
+            b = f"blk.{li}."; fd = T[b + "ffn_down_exps.weight"].tensor_type.name.lower(); fg = T[b + "ffn_gate_exps.weight"].tensor_type.name.lower()
+            if fd in done: continue
+            done.add(fd)
+            t = 3
+            hx = rng.standard_normal((t, H)).astype(np.float32)
+            Wr = np.asarray(T[b + "ffn_gate_inp.weight"].data, np.float32).reshape(E_, H); bias = np.asarray(T[b + "exp_probs_b.bias"].data, np.float32)
+            logit = hx.astype(np.float64) @ Wr.T.astype(np.float64); prob = 1 / (1 + np.exp(-logit)); sel = prob + bias
+            ids = np.argsort(-sel, -1, kind="stable")[:, :KU].astype(np.int32)
+            wts = np.take_along_axis(prob, ids, -1); wts = wts / np.maximum(wts.sum(-1, keepdims=True), 6.103515625e-05)
+            Wg, Wu, Wd = deq3(b + "ffn_gate_exps.weight"), deq3(b + "ffn_up_exps.weight"), deq3(b + "ffn_down_exps.weight")
+            yref = np.zeros((t, H))
+            for i in range(t):
+                for k in range(KU):
+                    e = ids[i, k]; g = Wg[e] @ hx[i]; u = Wu[e] @ hx[i]; a = g / (1 + np.exp(-g)) * u
+                    yref[i] += wts[i, k] * (Wd[e] @ a)
+            tag = f"m{li}"
+            for n, a in [(tag + "_h", hx), (tag + "_wr", Wr.reshape(-1)), (tag + "_b", bias), (tag + "_ids", ids), (tag + "_wts", wts.astype(np.float32)),
+                         (tag + "_wg", raw(b + "ffn_gate_exps.weight")), (tag + "_wu", raw(b + "ffn_up_exps.weight")), (tag + "_wd", raw(b + "ffn_down_exps.weight")),
+                         (tag + "_y", yref.astype(np.float32))]:
+                save(n, a)
+            print(f"moe test layer {li}: ids", ids.tolist(), "min score gap k/k+1", float(np.min(np.sort(sel, -1)[:, ::-1][:, KU - 1] - np.sort(sel, -1)[:, ::-1][:, KU])))
+            gt, dt_ = ty(raw(b + "ffn_gate_exps.weight")), ty(raw(b + "ffn_down_exps.weight"))
+            cases.append(f"""check.case public @moe_chain_{li} {{
+  %t = check.literal value({t}) : index
+  %ta = check.literal value({t * KU}) : index
+  %nFE = check.literal value({FE}) : index
+  %nH = check.literal value({H}) : index
+  %h = check.file.read.npy path("{tag}_h.npy") : tensor<{t}x{H}xf32>
+  %wr = check.file.read.npy path("{tag}_wr.npy") : tensor<{E_ * H}xf32>
+  %b = check.file.read.npy path("{tag}_b.npy") : tensor<{E_}xf32>
+  %eids = check.file.read.npy path("{tag}_ids.npy") : tensor<{t}x{KU}xi32>
+  %ewts = check.file.read.npy path("{tag}_wts.npy") : tensor<{t}x{KU}xf32>
+  %wg = check.file.read.npy path("{tag}_wg.npy") : {gt}
+  %wu = check.file.read.npy path("{tag}_wu.npy") : {gt}
+  %wd = check.file.read.npy path("{tag}_wd.npy") : {dt_}
+  %ey = check.file.read.npy path("{tag}_y.npy") : tensor<{t}x{H}xf32>
+  %ids = check.generate.fill value(0) : tensor<{t}x{KU}xi32>
+  %wts = check.generate.fill value(0.0) : tensor<{t}x{KU}xf32>
+  %act = check.generate.fill value(0.0) : tensor<{t * KU}x{FE}xf32>
+  %ys = check.generate.fill value(0.0) : tensor<{t * KU}x{H}xf32>
+  %y = check.generate.fill value(0.0) : tensor<{t}x{H}xf32>
+  kernel.launch @g_moe_route[%t](%t, %h, %wr, %b, %ids, %wts) : [index](index, tensor<{t}x{H}xf32>, tensor<{E_ * H}xf32>, tensor<{E_}xf32>, tensor<{t}x{KU}xi32>, tensor<{t}x{KU}xf32>)
+  kernel.launch @g_moe_gu_{fg}_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, %h, %wg, %wu, %act) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t}x{H}xf32>, {gt}, {gt}, tensor<{t * KU}x{FE}xf32>)
+  kernel.launch @g_moe_dn_{fd}_k{FE}_r{R}[%nH, %ta](%nH, %ta, %ids, %act, %wd, %ys) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t * KU}x{FE}xf32>, {dt_}, tensor<{t * KU}x{H}xf32>)
+  kernel.launch @g_moe_combine[%t](%t, %ys, %wts, %y) : [index](index, tensor<{t * KU}x{H}xf32>, tensor<{t}x{KU}xf32>, tensor<{t}x{H}xf32>)
+  check.expect.equal actual(%ids) expected(%eids) : tensor<{t}x{KU}xi32>
+  check.expect.close actual(%wts) expected(%ewts) atol(1.0e-5) rtol(1.0e-4) nan(different) : tensor<{t}x{KU}xf32>
+  check.expect.close actual(%y) expected(%ey) atol(2.0e-3) rtol(2.0e-3) nan(different) : tensor<{t}x{H}xf32>
+  check.return
+}}
+""")
 # 6. MoE (gen_moe.py) on real tensors, one layer per expert-down format: the decode chain (router -> top-k ->
 # gate/up -> down -> combine, plus the prefill router with padding tokens) and the prefill chain (prefill router ->
 # bucket by expert -> grouped WMMA gate/up GEMM -> tile row scale -> grouped down GEMM -> combine of the sorted rows),
 # both with the shared experts' output already in y (scaled by the Qwen shared-expert gate when the model has one).
-if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
+elif cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
     M = cfg["moe"]; E_, KU, FE = M["experts"], M["used"], M["ffn"]; R = int(os.environ["MOE_R"]) if os.environ.get("MOE_R") else 8   # gen_llm._moe_rows_per_workgroup's rule:
     while not os.environ.get("MOE_R") and R > 2 and KU * FE // R < 3000 and FE % (R // 2) == 0 and H % (R // 2) == 0:
         R //= 2

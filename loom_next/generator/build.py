@@ -140,7 +140,7 @@ if os.path.isfile((cfg.get("vision") or {}).get("mmproj") or ""):   # the image 
 sys.path.insert(0, HERE)
 from gen_gdn import gdn_geometry  # noqa: E402
 recurrent_bytes = gdn_geometry(cfg)["slot_bytes"] if cfg.get("recurrent_layers") else 0
-if cfg.get("shortconv_layers"):  # LFM2 short-conv history lives in the recurrent slots too (overlays/lfm2moe)
+if cfg.get("shortconv_layers"):  # LFM2 short-conv history lives in the recurrent slots too (gen_sconv.py)
     from gen_sconv import sconv_geometry  # noqa: E402
     recurrent_bytes += sconv_geometry(cfg)["slot_bytes"]
 def program_scratch(path, tokens, spans):

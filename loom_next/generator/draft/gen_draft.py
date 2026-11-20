@@ -966,7 +966,7 @@ def verify_program(program, g):
         body = body.replace(anchor, cap + anchor, 1)
         body = gdn_capture(body)
     # Generic recurrent replay (kits register it in gen_llm.MODEL_PARTS["replay"]; e.g. LFM2 short-conv,
-    # overlays/lfm2moe/gen_sconv.py): {"name", "match": prefix of the trunk launch that reads the
+    # gen_sconv.py): {"name", "match": prefix of the trunk launch that reads the
     # span's inputs, "buffers": [(ssa, f32 width per token)], "replay": f(layer) -> text}. The buffers are
     # captured before every matching launch; after acceptance they are restored and replay(layer) re-runs the
     # state update over the accepted inputs (the %replay packet). The kit's state commit must skip speculative

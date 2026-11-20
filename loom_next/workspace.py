@@ -18,8 +18,7 @@ GENERATOR = os.path.join(HERE, "generator")
 OVERLAYS = os.path.join(HERE, "overlays")
 CHOICES = os.path.join(HERE, "choices")
 _NOT_COPIED = ("README.md", "generator.patch")
-OVERLAY_OF = {"gemma4": "gemma4", "lfm2moe": "lfm2moe",
-              "lfm2": "lfm2moe", "lfm3": "lfm2moe", "qwen4exp": "qwen4exp"}
+OVERLAY_OF = {"gemma4": "gemma4", "qwen4exp": "qwen4exp"}
 
 
 def sh(cmd, cwd, env=None):
