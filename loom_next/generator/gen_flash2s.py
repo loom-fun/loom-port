@@ -35,40 +35,27 @@ LAYERS = _c["layers"] - 1
 assert D in (256, 512) and not _c.get("attn_sinks"), "gen_flash2s: head_dim 256 or 512 without attention sinks"
 # FLASH2_B=2 (gfx12 twin; opt-in): the key-split two-heads-per-wave loop of flash2_b2.py, at head_dim 512 with 8 query heads per KV head
 # (gemma4 E2B) or head_dim 256 with 6 (Qwen3.5-class 27B: three head pairs per KV head). Other shapes keep the plain twin.
-B_MODE = "2" if os.environ.get("FLASH2_B") in ("2", "3", "6") and os.environ.get("FLASH2_ARCH") == "rdna4" and (D, G) in ((512, 8), (256, 6)) else "0"
-# FLASH2_B=6 (gfx12 twin, head_dim 256 / 6 query heads per KV head): the whole-tile kernel is flash2_g6.py's one-head-per-wave loop (all six
-# heads of a KV head per workgroup, no workgroup memory); the partial-tile kernel keeps the key-split loop of FLASH2_B=2.
-G6 = B_MODE == "2" and os.environ.get("FLASH2_B") == "6" and (D, G) == (256, 6) and os.environ.get("FLASH2_ROLE") != "partial"
-B2_OPTS = json.loads(os.environ.get("FLASH2_B2_OPTS") or "{}")   # flash2_b2.py experiment options
-# FLASH2_B2_FM=1 (head_dim 256 / 6 heads per KV head, whole- and partial-tile kernels alike: cut invariance): the key-split loop with a fixed softmax reference (flash2_b2.py fmax:
+B_MODE = "2" if os.environ.get("FLASH2_B") == "2" and os.environ.get("FLASH2_ARCH") == "rdna4" and (D, G) in ((512, 8), (256, 6)) else "0"
+# FLASH2_B2_FM=1 (head_dim 256 / 6 heads per KV head, whole- and partial-tile kernels alike: cut invariance): the key-split loop with a fixed softmax reference (flash2_b2.py fm:
 # m0 from the first and the diagonal page; a lane with a later score above m0 + 15 reruns with its true max), V^T prefetch, exp2, an unmasked loop below the diagonal
-if os.environ.get("FLASH2_B2_FM") == "1" and (D, G) == (256, 6):
-    B2_OPTS = {"fmax": 1, "vpf": "top2", "e2": 1, "peel": 1, **B2_OPTS}
-# B2_OPTS wg = 3 (head_dim 256 / 6 heads per KV head): one workgroup of 12 waves holds the three head pairs of a KV head (the pairs share every
-# K / V line in lockstep: the same-quarter waves of the three pairs read the same keys / dims between the same barriers)
-WG3 = B_MODE == "2" and B2_OPTS.get("wg") == 3 and (D, G) == (256, 6)
-B_HEADS = 3 if os.environ.get("FLASH2_B") == "3" and (D, G) == (256, 6) else 2   # query heads per wave of the key-split loop (3: two head triples per KV head)
+B2_FM = os.environ.get("FLASH2_B2_FM") == "1" and (D, G) == (256, 6)
+B_HEADS = 2                       # query heads per wave of the key-split loop
 HALF = D // 4 if B_MODE == "2" else 128   # dims per wave (key-split loop: four waves share a head pair, each owns a quarter of the dims)
 NFH = HALF // 16                  # 16-dim fragments per wave (8)
 WPH = D // HALF                   # waves per query head (2, or 4 at head_dim 512)
 KT = 32 if D == 256 and B_MODE != "2" else 16   # keys per tile (head_dim 512: K and V^T of 32 keys exceed 64 KiB; the key-split loop reads K/V from the arena)
-if D == 256 and os.environ.get("FLASH2_KT256"):   # experiment: 16-key tiles at head_dim 256 (one workgroup can then hold all query heads of a KV head)
-    KT = int(os.environ["FLASH2_KT256"])
 KB = KT // 16                     # 16-key blocks per tile
 DP8 = D + 8                       # padded K row
 VTC = KT + 8                      # padded V^T row
 # Query-head groups per KV head: one workgroup per (tile, KV head, group) when the G heads' S partials don't fit
 # next to the K and V^T tiles in 64 KiB of workgroup memory (G = 8: 70 KiB; Qwen3.5/3.6 MoE). Each group stages
 # K/V itself (the staging is repeated per group; the score/softmax/output work is not).
-NG = (1 if WG3 else G // B_HEADS) if B_MODE == "2" else next(n for n in (1, 2, 4) if G % n == 0 and (KT * DP8 * 2 + D * VTC * 2 + (WPH * G // n) * KB * 16 * 16 * 4 <= 65536
-                                                                             or WPH * G // n == 8))   # key-split loop: a workgroup is the four waves of a head pair
-if D == 512 and os.environ.get("FLASH2_NG512"):   # experiment: query-head groups per KV head at head_dim 512 (more groups: fewer waves per workgroup, cheaper barriers)
-    NG = int(os.environ["FLASH2_NG512"])
-    assert G % NG == 0
+NG = G // B_HEADS if B_MODE == "2" else next(n for n in (1, 2, 4) if G % n == 0 and (KT * DP8 * 2 + D * VTC * 2 + (WPH * G // n) * KB * 16 * 16 * 4 <= 65536
+                                                                     or WPH * G // n == 8))   # key-split loop: a workgroup is the four waves of a head pair
 GW = G // NG                      # query heads per workgroup
 WAVES = WPH * GW
 if B_MODE == "2":   # two heads per wave: a workgroup is the four waves of a head pair
-    WAVES = WPH * (3 if WG3 else 1)
+    WAVES = WPH
 LANES = 32 * WAVES
 # Staging: lane = key (workitem % KT), workitem / KT = dim segment. 256 dims over 2G segments: G = 6 -> 12
 # segments of 21.3: use 16 segments of 16 dims on the first 16*32 = 512 lanes when there are that many, else 8
@@ -549,15 +536,8 @@ if R4:
     text = to_rdna4(text)
     if B_MODE == "2":
         from flash2_b2 import rewrite_b2
-        assert (GW == B_HEADS and WAVES == 4 or WG3 and WAVES == 12) and WPH == 4
-        text = rewrite_b2(text, KVH, D, PARTIAL, QH, B_HEADS, B2_OPTS)
-    if G6:
-        from flash2_g6 import g6_kernel
-        assert WINDOW >= 262144, "flash2_g6: no sliding window"
-        text = g6_kernel(KVH, G, D, QH, float(SCALE), GATE, GATE_SIG, LAYERS, POS_BYTES, json.loads(os.environ.get("FLASH2_G6_OPTS") or "{}"))
-    if not B_MODE == "2" and os.environ.get("FLASH2_ABL"):   # timing ablations (flash2_ablate.py), profiling only
-        from flash2_ablate import ablate
-        text = ablate(text, os.environ["FLASH2_ABL"])
+        assert GW == B_HEADS and WAVES == 4 and WPH == 4
+        text = rewrite_b2(text, KVH, D, PARTIAL, QH, B2_FM)
     if not B_MODE == "2" and os.environ.get("FLASH2_SX", os.environ.get("FLASH2_TRIM", "0")) == "1":   # S partials exchanged as the lanes' own vectors (flash2_trim.py); gfx12 twin only
         from flash2_trim import sx
         text = sx(text)
@@ -570,12 +550,6 @@ if R4:
     if not B_MODE == "2" and os.environ.get("FLASH2_VTF", os.environ.get("FLASH2_TRIM", "0")) == "1":   # flat-index V^T stores (flash2_trim.py); gfx12 twin only
         from flash2_trim import vtflat
         text = vtflat(text)
-    if not B_MODE == "2" and os.environ.get("FLASH2_VP", "0") == "1":   # two keys per staging lane: one 32-bit V^T store per dim pair (flash2_vpack.py); gfx12 twin only
-        from flash2_vpack import vpack
-        text = vpack(text)
-    if not B_MODE == "2" and os.environ.get("FLASH2_PF", "0") == "1":   # the next K/V tile's loads in flight during this tile's math (flash2_prefetch.py); gfx12 twin only
-        from flash2_prefetch import prefetch
-        text = prefetch(text)
 if os.environ.get("FLASH2_PEEL", "1") == "1" and not EDGE_ZERO and B_MODE != "2":   # the masked path only in the last key tile (flash2_peel.py)
     from flash2_peel import peel_last_tile
     _hot = None
@@ -583,10 +557,6 @@ if os.environ.get("FLASH2_PEEL", "1") == "1" and not EDGE_ZERO and B_MODE != "2"
         from flash2_trim import hot as _trim_hot
         _hot = lambda ls: _trim_hot(ls, D == 512)
     text = peel_last_tile(text, _hot)
-if os.environ.get("FLASH2_ENTRY") == "bcast" and os.environ.get("FLASH2_ROLE") != "partial":   # experiment: the listed entry broadcast from lane 0
-    _old = "  %entry32 = view.load %tiles_view[%entry_slot] : view<[%tokens]xi32> -> i32\n  %entry = index.cast %entry32 : i32 to index\n"
-    assert _old in text, "entry load not found"
-    text = text.replace(_old, "  %entry32r = view.load %tiles_view[%entry_slot] : view<[%tokens]xi32> -> i32\n  %lane0 = scalar.constant 0 : i32\n  %entry32 = kernel.subgroup.broadcast %entry32r from %lane0 : i32, i32\n  %entry = index.cast %entry32 : i32 to index\n")
 out_path = os.environ.get("FLASH2_OUT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "flash2.loom"))
 if not PARTIAL:
     subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gen_flash2s.py")], check=True,
