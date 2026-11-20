@@ -19,11 +19,7 @@ import chat_probe  # noqa: E402
 import formats  # noqa: E402
 import kits  # noqa: E402
 
-# A workspace with a catalog package (overlays/qwen4exp) serves hand-written programs: the generator's kernel coverage
-# warnings (architecture, head_dim, formats) don't apply to it.
-CATALOG = catalog.find() is not None
-# Architectures whose RoPE type and layout the generator was checked against (llama.cpp src/models/<arch>.cpp); an
-# overlay adds its own.
+# Architectures whose RoPE type and layout the generator was checked against (llama.cpp src/models/<arch>.cpp).
 KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3", "qwen3moe",
                "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3", "flint", "lfm2", "lfm2moe", "lfm3"}
 
@@ -47,6 +43,9 @@ def field(key, default=None):
 
 arch = field("general.architecture")
 KIT = kits.of(arch)
+# An architecture with a catalog package (catalogs/qwen4exp) serves hand-written programs: the generator's kernel coverage
+# warnings (architecture, head_dim, formats) don't apply to it.
+CATALOG = catalog.find(arch) is not None
 A = lambda k, d=None: field(f"{arch}.{k}", d)
 tensors = {}
 for t in ALL_TENSORS:

@@ -6,14 +6,14 @@ import tempfile
 from . import coverage, gguf_header, hf, support, workspace
 
 
-def inspect_dumps(dumps, gguf_name, overlay, work=None, blobs=gguf_header.CACHE):
+def inspect_dumps(dumps, gguf_name, work=None, blobs=gguf_header.CACHE):
     """inspect_gguf.py on header stubs of DUMPS -> (config or None, the generator's warnings). WORK keeps the workspace."""
     tmp = work is None
     work = work or tempfile.mkdtemp(prefix="loom-next-")
     try:
         for name, d in dumps.items():
             gguf_header.write_stub(d, os.path.join(work, name), blobs)
-        return workspace.inspect(workspace.make(work, overlay), work, gguf_name)
+        return workspace.inspect(work, gguf_name)
     finally:
         if tmp:
             shutil.rmtree(work, ignore_errors=True)
@@ -50,13 +50,13 @@ def triage(spec):
     for u in s["new_units"][:12]:
         print(f"           new  {u}")
 
-    overlay = workspace.OVERLAY_OF.get(arch)
-    cfg, warns = inspect_dumps(dumps, main_name, overlay, blobs=blobs)
+    kit = workspace.kit_of(arch)
+    cfg, warns = inspect_dumps(dumps, main_name, blobs=blobs)
     if cfg is None:
-        print(f"config  : inspect_gguf.py FAILED with overlay {overlay or 'none'}: {warns}")
+        print(f"config  : inspect_gguf.py FAILED (kit {kit or 'none'}): {warns}")
         print("verdict : LLM port (the generator cannot read this model)")
         return
-    print(f"config  : inspect_gguf.py (overlay {overlay or 'none'})")
+    print(f"config  : inspect_gguf.py (kit {kit or 'none'})")
     print(f"chat    : {'NEEDS WORK' if not cfg.get('chat') or any('chat' in w for w in warns) else 'derived from the template, every probe OK or unsupported by it'}")
     if (cfg.get("chat") or {}).get("tools_unsupported"):
         print(f"          chat-only, tool calling disabled: {cfg['chat']['tools_unsupported'][:160]}")

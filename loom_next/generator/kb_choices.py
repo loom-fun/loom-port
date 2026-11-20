@@ -12,8 +12,7 @@ the generators' own defaults make it.
       A registered variable already set by the caller wins over the resolution and, when it differs from what the resolution
       would have produced, is listed in "dirty": that build is not reproducible from the choices.
 
-Where the choices are: $LOOM_CHOICES, else choices_root of the workspace's PROVENANCE.json (provenance.py), else ../choices
-next to this file (the generator run in place). Standard library only.
+Where the choices are: $LOOM_CHOICES, else ../choices next to this file. Standard library only.
 """
 import importlib.util
 import json
@@ -21,14 +20,13 @@ import os
 import sys
 
 import kits
-import provenance
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OFF = ("0", "off", "no", "false")
 
 
-def find_kb_root(kit=HERE):
-    for c in (os.environ.get("LOOM_CHOICES"), provenance.read(kit).get("choices_root"), os.path.join(HERE, "..", "choices")):
+def find_kb_root():
+    for c in (os.environ.get("LOOM_CHOICES"), os.path.join(HERE, "..", "choices")):
         if c and os.path.isfile(os.path.join(c, "resolve.py")):
             return os.path.abspath(c)
     return None
@@ -42,9 +40,9 @@ def load_resolver(kb_root):
     return mod
 
 
-def apply(cfg, draft_kind, environ=None, kit=None, devices=None, kit_dir=HERE, slug=None):
+def apply(cfg, draft_kind, environ=None, kit=None, devices=None, slug=None):
     environ = os.environ if environ is None else environ
-    root = find_kb_root(kit_dir)
+    root = find_kb_root()
     if root is None:
         sys.exit("choices not found: set LOOM_CHOICES to loom_next/choices")
     rs = load_resolver(root)

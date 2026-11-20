@@ -65,7 +65,6 @@ def one(m, quant, out, timeout):
     text = open(log, encoding="utf-8", errors="replace").read()
     ok = rc == 0 and os.path.isdir(os.path.join(work, "pkg"))
     files = package_hashes(work) if ok else {}
-    shutil.rmtree(os.path.join(work, "kit"), ignore_errors=True)
     for f in os.listdir(work) if os.path.isdir(work) else []:
         if f.endswith(".gguf"):
             os.remove(os.path.join(work, f))
@@ -139,13 +138,12 @@ def quark(a):
     work = os.path.abspath(a.out)
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
-    kit = workspace.make(work)
-    rc, o = workspace.sh([sys.executable, os.path.join(kit, "inspect_safetensors.py"), q["repo"], "cfg.json", "--revision",
+    rc, o = workspace.sh([sys.executable, os.path.join(workspace.GENERATOR, "inspect_safetensors.py"), q["repo"], "cfg.json", "--revision",
                           q["revision"]], work)
     if rc:
         sys.exit("inspect_safetensors.py failed: " + o.strip()[-400:])
     shutil.copy(hf_hub_download(q["repo"], "tokenizer.json", revision=q["revision"]), os.path.join(work, "tokenizer.json"))
-    rc, o = workspace.sh([sys.executable, os.path.join(kit, "build.py"), "cfg.json", "pkg", "--tokenizer", "tokenizer.json",
+    rc, o = workspace.sh([sys.executable, os.path.join(workspace.GENERATOR, "build.py"), "cfg.json", "pkg", "--tokenizer", "tokenizer.json",
                           "--slug", q["slug"], "--model-id", q["model_id"]] + q["draft"], work, workspace.env())
     if rc:
         sys.exit("build.py failed: " + o.strip()[-600:])

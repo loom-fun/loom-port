@@ -24,7 +24,7 @@ CHOICE(key, type, legacy, env=..., kernels=[...], rows=[...], devices=None, per_
   from_pr     the PR (or file) the choice came from
   enc         ("true text", "false text") env spelling of a bool (default "1", "0"); None as false text: variable unset
   derive      f(cfg, values, ctx) -> the model's effective default (cfg-driven flags such as rdna4_f16_ffn, gemm_n_fastest)
-  kits        overlays that carry the knob (None: the generator alone and every overlay)
+  kits        the kits (generator/kits.py) whose code reads the knob (None: every model)
   kit_legacy  {kit example: default} where a reference kit's patched generator defaults differently
   dynamic     the generator computes its default (legacy None): the unset case is "whatever the generator picks"
   experiment  an A/B switch kept for experiments; a scope may set it but no model ships it by default

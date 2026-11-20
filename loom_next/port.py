@@ -1,7 +1,7 @@
 """`port ORG/REPO`: build the Loom package of a Hugging Face GGUF with the generator alone, no LLM. Stops when unsure.
 
 Every input is the model's own (its GGUF and mmproj headers, its tokenizer) or the generator's (loom_next/generator,
-overlays/, choices/, support.json, drafters.json): no published package is read. The build settings are build.py's
+catalogs/, choices/, support.json, drafters.json): no published package is read. The build settings are build.py's
 defaults for the model at the default device's memory budget (choices/device/.../device.json build_memory_gib), and
 the drafter is the one drafters.json records for the GGUF repo (else build.py's default)."""
 import json
@@ -78,17 +78,16 @@ def port(a):
     print(f"    {arch}: {100 * s['have']:.0f}% of kernels already validated, {100 * s['regen']:.0f}% re-specialized, "
           f"{100 * s['new']:.0f}% new {s['new_units']}")
 
-    overlay = workspace.OVERLAY_OF.get(arch)
-    cfg, warns = inspect_dumps(dumps, main_name, overlay, work)
+    kit = workspace.kit_of(arch)
+    cfg, warns = inspect_dumps(dumps, main_name, work)
     if cfg is None:
         if s["new_units"]:   # never validated: the generator can't read it, and port would stop for these anyway
             print(f"[2] inspect_gguf.py can't read this model ({warns[-1][-150:] if warns else 'no output'})"
                   + "".join(f"\n    stop: port op {u}" for u in s["new_units"]))
             sys.exit("    -> needs an LLM, stopping")
         sys.exit(f"[2] inspect_gguf.py failed: {warns}")
-    kit = os.path.join(work, "kit")
     todo = stops(cfg, warns, s["new_units"])
-    print(f"[2] config from inspect_gguf.py (overlay {overlay or 'none'})" + "".join(f"\n    stop: {t[:150]}" for t in todo))
+    print(f"[2] config from inspect_gguf.py (kit {kit or 'none'})" + "".join(f"\n    stop: {t[:150]}" for t in todo))
     if todo and not a.unvalidated:
         sys.exit("    -> needs an LLM, stopping")
     if todo:
@@ -112,7 +111,7 @@ def port(a):
         print(f"[3] tokenizer_min.json: {len(added)} added tokens from the GGUF vocabulary (serving needs a full tokenizer.json)")
 
     if mmproj_f:
-        cfg, note = workspace.vision(kit, work, cfg, a.repo, os.path.basename(mmproj_f))
+        cfg, note = workspace.vision(work, cfg, a.repo, os.path.basename(mmproj_f))
         print(f"[4] vision: {'yes, ' if 'vision' in cfg else 'no, '}{note}")
     cfg["model_id"] = model_id = a.repo.split("/")[-1].lower().removesuffix("-gguf")
     drafter = drafters.lookup(a.repo)
@@ -126,13 +125,13 @@ def port(a):
         print(f"[4] drafter: build.py's default ({'the GGUF MTP block' if cfg.get('mtp') else 'none'}), none measured for {a.repo}")
     print(f"[4] build settings: build.py's defaults at the {workspace.build_memory_gib()} GiB budget")
 
-    rc, o = workspace.build(kit, work, cfg, build_args(model_id, slug=slug))
+    rc, o = workspace.build(work, cfg, build_args(model_id, slug=slug))
     if rc:
         errs = [ln for ln in o.splitlines() if re.match(r"\w+(Error|Exception|Interrupt)\b", ln)]
         sys.exit("[5] build.py failed: " + (f"{errs[0]}\n" if errs else "") + o.strip()[-600:])
     b = sizing(o)
     json.dump({"repo": a.repo, "files": {os.path.basename(p): p for p in split + ([mmproj_f] if mmproj_f else [])},
-               "main": main_name, "arch": arch, "overlay": overlay, "model_id": model_id,
+               "main": main_name, "arch": arch, "kit": kit, "model_id": model_id,
                "drafter_files": [{"repo": repo, "file": f} for repo, f in drafter_files],
                "build": dict(b, memory_gib=workspace.build_memory_gib()), "stops": todo},
               open(os.path.join(work, "port.json"), "w", encoding="utf-8"), indent=1)

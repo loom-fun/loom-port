@@ -62,8 +62,8 @@ ap.add_argument("--model-id", default=None, help="model id clients send (visible
 a = ap.parse_args()
 
 cfg = json.load(open(a.config))
-import catalog  # noqa: E402  (a workspace with a catalog package: hand-written programs instead of generated ones)
-if (_cdir := catalog.find(HERE)):
+import catalog  # noqa: E402  (an architecture with a catalog package: hand-written programs instead of generated ones)
+if (_cdir := catalog.find(cfg.get("arch"))):
     catalog.build(a, cfg, _cdir, a.tokenizer)
     sys.exit(0)
 chat = cfg.get("chat")
@@ -624,9 +624,10 @@ json.dump(card, open(os.path.join(pkg, "model.json"), "w"), indent=1)
 bench = {k: v for k, v in cfg.items() if k != "tensors"}
 bench["model_id"] = card["model"]["id"]
 bench["draft"] = dict(DRAFT, gguf=os.path.basename(DRAFT["gguf"])) if DRAFT and DRAFT.get("gguf") else DRAFT
-# What generated the programs (provenance.py): the loom-next commit of the generator, its overlay and the Loom SDK.
+# What generated the programs (provenance.py): the loom-next commit of the generator, the architecture's kit and the Loom SDK.
+import kits  # noqa: E402
 from provenance import SDK_PIN, generator_stamp  # noqa: E402
-bench["generator"] = generator_stamp()
+bench["generator"] = generator_stamp(kits.of(cfg.get("arch")))
 bench["sdk"] = dict(SDK_PIN)   # the SDK these programs need (a pin-less package means 0.1.0)
 if RESOLVED["dirty"]:   # registered choices the caller set in the environment: not reproducible from the choices
     bench["generator"]["dirty_choices"] = RESOLVED["dirty"]
