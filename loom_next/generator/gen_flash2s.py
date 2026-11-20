@@ -417,11 +417,9 @@ A('''    %pos0_i32 = index.cast %pos0 : index to i32
     %iota16 = vector.iota %c0_i32 step %c1_i32m : vector<16xi32>''')
 # A block that starts past the tile's last position holds no visible key: its weights are exactly 0 and its V is staged as
 # zeros, so adding it changes nothing (the plain path does it at the cost of one set of MMAs; it never takes the masked path).
-# FLASH2_EDGE_ZERO=1: a sliding window's lower-edge block also takes the masked path (V zeroed per query column). Default off:
-# its masked keys are keys of the run whatever the cut (older than the window, written long before), so a token's output
-# cannot depend on how the scheduler cut the prefill.
-EDGE_ZERO = os.environ.get("FLASH2_EDGE_ZERO", "0") == "1"
-NEED_OP = ("scalar.ori", "%nb_edge") if EDGE_ZERO else ("scalar.andi", "%nb_live")
+# A sliding window's lower-edge block keeps the plain path: its masked keys are keys of the run whatever the cut (older
+# than the window, written long before), so a token's output cannot depend on how the scheduler cut the prefill.
+NEED_OP = ("scalar.andi", "%nb_live")
 for kb in range(KB):
     last = kb == KB - 1
     ins = [f"%os{d}" if kb == 0 else f"%on{d}_{kb - 1}" for d in range(NFH)]
@@ -551,7 +549,7 @@ if R4:
     if not B_MODE == "2" and os.environ.get("FLASH2_VTF", os.environ.get("FLASH2_TRIM", "0")) == "1":   # flat-index V^T stores (flash2_trim.py); gfx12 twin only
         from flash2_trim import vtflat
         text = vtflat(text)
-if os.environ.get("FLASH2_PEEL", "1") == "1" and not EDGE_ZERO and B_MODE != "2":   # the masked path only in the last key tile (flash2_peel.py)
+if os.environ.get("FLASH2_PEEL", "1") == "1" and B_MODE != "2":   # the masked path only in the last key tile (flash2_peel.py)
     from flash2_peel import peel_last_tile
     _hot = None
     if R4 and os.environ.get("FLASH2_HOT", os.environ.get("FLASH2_TRIM", "0")) == "1":   # gfx12 twin: the hot copy skips the validity / mask selects (flash2_trim.py)
