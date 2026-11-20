@@ -10,6 +10,8 @@
                                                what the generator is trusted to build (the validated models)
   python -m loom_next drafters [--import-corpus]
                                                the drafter each model decodes with (measured on hardware)
+  python -m loom_next regress run MODELS.json --out DIR | regress compare BASE NEW
+                                               port a model list (tests/models300.json) and compare package by package
 
 SPEC is ORG/REPO[:FILE.gguf] on Hugging Face, or a published package slug of corpus/ (judged as if it were new).
 """
@@ -47,8 +49,22 @@ def main():
     d = sub.add_parser("drafters")
     d.add_argument("--import-corpus", action="store_true",
                    help="re-read the drafters of the loom-fun packages of corpus/ into loom_next/drafters.json")
+    g = sub.add_parser("regress")
+    gs = g.add_subparsers(dest="regress_cmd", required=True)
+    gr = gs.add_parser("run")
+    gr.add_argument("models", help="a model list, e.g. tests/models300.json")
+    gr.add_argument("--out", required=True)
+    gr.add_argument("--ranks", default="", help="only these ranks of the list, comma-separated")
+    gr.add_argument("--jobs", type=int, default=10)
+    gr.add_argument("--timeout", type=int, default=900)
+    gc = gs.add_parser("compare")
+    gc.add_argument("base")
+    gc.add_argument("new")
     a = ap.parse_args()
-    if a.cmd == "triage":
+    if a.cmd == "regress":
+        from .regress import main as regress_main
+        regress_main(a)
+    elif a.cmd == "triage":
         from .triage import triage
         for spec in a.spec:
             triage(spec)
