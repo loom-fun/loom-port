@@ -14,7 +14,7 @@ real shapes of the model, not toy ones.
 import json, sys, os, numpy as np
 from gguf import GGUFReader
 from gguf.quants import dequantize
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "draft"))
 import kb_choices  # noqa: E402  the choices the model's kernels were generated with (resolved.env of the package, else resolved here)
 kb_choices.apply_for_tests(json.load(open(sys.argv[1])))
 from mv_rows import pick_r, iq_r, flash2_deep_from  # noqa: E402
@@ -1204,7 +1204,6 @@ if cfg.get("draft") and not cfg.get("attn_gate") and not cfg.get("attn_sinks"): 
     seg_case([i for i in range(cfg["layers"]) if i not in set(cfg.get("sliding_layers") or []) | set(cfg.get("recurrent_layers", []))][0])
 # 4. gated delta-net chain on one 5-token span at position 3 that continues the reader slot
 if cfg.get("recurrent_layers"):
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from gen_gdn import gdn_geometry
     G = gdn_geometry(cfg); HK, HV, DK, DV, K, C, VD = (G[k] for k in ("HK", "HV", "DK", "DV", "K", "C", "VD"))
     li = cfg["recurrent_layers"][0]; b = f"blk.{li}."
@@ -2437,7 +2436,6 @@ if _PH:
 # is prepared from its own source rows of the BF16 head (g_prep_bf16r_<fmt> at the piece's offsets, the ranges its policy entry stages) and
 # its _pc<LC> kernels write the whole head's chunks: logits and partials bit-identical to the whole copy's kernel (1 and 4 spans).
 for _pfx, _rows, _P, _n, _fmt, _suf, _root in HEAD_PIECE_SETS:
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "draft"))
     import prep_weights as _pw
     V_ = cfg["vocab"]
     _N, _base = (_PH[0], _PH[0] + _PH[1]) if (_root == "%w_phead" and _PH) else (V_, V_)
@@ -2662,7 +2660,6 @@ def dflash_attention_case():
     dg = (cfg.get("drafter") or {}).get("gguf")
     if (cfg.get("drafter") or {}).get("kind") != "dflash" or not dg or not os.path.exists(dg):
         return
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "draft"))
     import gen_dflash
     F = gen_dflash.config(dg)
     if not gen_dflash.split_enabled(F):
@@ -3186,7 +3183,6 @@ if KIT == "gemma4" and os.environ.get("FLASH_TESTS", "1") == "1" and cfg.get("he
 if KIT == "lfm2moe":
     # 5. LFM2 short-conv chain: a 5-token span at position 3 continuing the reader slot's conv history
     if cfg.get("shortconv_layers"):
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         from gen_sconv import sconv_geometry
         G = sconv_geometry(cfg); K, LB = G["K"], G["layer_bytes"]
         li = cfg["shortconv_layers"][0]; b = f"blk.{li}."

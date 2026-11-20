@@ -1,23 +1,27 @@
 """Resolves a model's generator choices from loom_next/choices (choices.py, resolve.py, scope.json nodes) and puts them into
 the environment the generators read.
 
-build.py calls apply() once per build, before gen_llm.py starts; make_kernel_tests.py calls it too, so the tests exercise the
-variants the model launches. With no scope.json setting anything for the model nothing is exported and every program is as
-the generators' own defaults make it.
+build.py calls resolve() once per build and exports the result before gen_llm.py starts; make_kernel_tests.py calls apply()
+too, so the tests exercise the variants the model launches. With no scope.json setting anything for the model nothing is
+exported and every program is as the generators' own defaults make it.
 
-  apply(cfg, draft_kind, environ=os.environ, kit=None, devices=None, slug=None)   (slug: the package slug, matched by model nodes)
-      resolves, exports into ENVIRON every choice whose environment spelling differs from the model's default, and returns the
-      block build.py records in the package's llm_config.json["resolved"]:
+  resolve(cfg, draft_kind, environ=os.environ, kit=None, devices=None, slug=None)   (slug: the package slug, matched by model nodes)
+      a frozen Choices: .env, every choice whose environment spelling differs from the model's default, and .block, the
+      record build.py writes to the package's llm_config.json["resolved"]:
         {"scopes", "choices": {key: {"value", "from", "evidence"}}, "devices", "facets", "env": {NAME: value}, "dirty": [keys]}
       A registered variable already set by the caller wins over the resolution and, when it differs from what the resolution
       would have produced, is listed in "dirty": that build is not reproducible from the choices.
+  Choices.export(environ)   sets .env into ENVIRON (the caller's values win)
+  apply(...)                resolve() + export(); returns the block
 
 Where the choices are: $LOOM_CHOICES, else ../choices next to this file. Standard library only.
 """
+import dataclasses
 import importlib.util
 import json
 import os
 import sys
+import types
 
 import kits
 
@@ -40,7 +44,26 @@ def load_resolver(kb_root):
     return mod
 
 
-def apply(cfg, draft_kind, environ=None, kit=None, devices=None, slug=None):
+@dataclasses.dataclass(frozen=True)
+class Choices:
+    """A model's resolved choices. block: the llm_config.json "resolved" record; env: the exported spelling of each
+    choice that differs from the generators' default (None: the variable must be unset)."""
+    block: types.MappingProxyType
+    env: types.MappingProxyType
+
+    def export(self, environ):
+        """Sets env into ENVIRON; a variable the caller already set keeps its value (block["dirty"] lists it)."""
+        for env, val in self.env.items():
+            if env in environ:
+                continue
+            if val is None:
+                environ.pop(env, None)
+            else:
+                environ[env] = val
+
+
+def resolve(cfg, draft_kind, environ=None, kit=None, devices=None, slug=None):
+    """The Choices of a model; reads ENVIRON (LOOM_RDNA4 and the caller's overrides, for "dirty") but does not change it."""
     environ = os.environ if environ is None else environ
     root = find_kb_root()
     if root is None:
@@ -64,16 +87,17 @@ def apply(cfg, draft_kind, environ=None, kit=None, devices=None, slug=None):
     for env in [e for e in environ if e.endswith("__RDNA4") and e[:-7] in ch.BY_ENV]:   # a per-target twin value set by the caller
         if environ[env] != res["env"].get(env, environ.get(env[:-7], "")):
             dirty.append(ch.BY_ENV[env[:-7]].key)
-    for env, val in res["env"].items():
-        if env in environ:
-            continue   # the caller's value wins (and is listed in dirty when it differs)
-        if val is None:
-            environ.pop(env, None)
-        else:
-            environ[env] = val
     block = rs.resolved_block(res)
     block["dirty"] = sorted(dirty)
-    return block
+    return Choices(types.MappingProxyType(block), types.MappingProxyType(dict(res["env"])))
+
+
+def apply(cfg, draft_kind, environ=None, kit=None, devices=None, slug=None):
+    """resolve() and export into ENVIRON; returns the "resolved" block."""
+    environ = os.environ if environ is None else environ
+    choices = resolve(cfg, draft_kind, environ, kit, devices, slug)
+    choices.export(environ)
+    return dict(choices.block)
 
 
 def apply_for_tests(cfg, environ=None):

@@ -13,7 +13,6 @@ import sys
 import gguf
 import jinja2
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import catalog  # noqa: E402
 import chat_probe  # noqa: E402
 import formats  # noqa: E402

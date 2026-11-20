@@ -38,7 +38,6 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CATALOGS = os.path.join(os.path.dirname(HERE), "catalogs")
-sys.path.insert(0, HERE)
 from formats import memory_cap, split_parts  # noqa: E402
 
 KEEP_OUT = ("catalog.json", "BUILD.bazel", "test", "__pycache__", "model.json.lock")

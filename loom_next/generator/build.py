@@ -17,7 +17,7 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path[1:1] = [os.path.join(HERE, "draft"), os.path.join(HERE, "vision")]
 ap = argparse.ArgumentParser()
 ap.add_argument("config")
 ap.add_argument("package")
@@ -88,14 +88,15 @@ _tuned = cfg.get("drafter") or {}
 _depth = a.draft_depth or (_tuned.get("depth") if _tuned.get("kind") == a.draft else None) or 3   # the tuned depth
 DRAFT = {"kind": a.draft, "depth": max(1, min(7, _depth))} if a.draft != "none" else None
 # The model's generator choices (loom_next/choices: registry defaults, scope.json rules, llm_config "choices"): resolved once, exported
-# as the environment gen_llm.py and its subprocesses read. A registered variable the caller set wins and marks the build dirty.
+# as the environment gen_llm.py and the emitters read. A registered variable the caller set wins and marks the build dirty.
 import kb_choices  # noqa: E402
-RESOLVED = kb_choices.apply(cfg, DRAFT["kind"] if DRAFT else None, slug=a.slug)
+CHOICES = kb_choices.resolve(cfg, DRAFT["kind"] if DRAFT else None, slug=a.slug)
+CHOICES.export(os.environ)
+RESOLVED = dict(CHOICES.block)
 if a.prefill is None:
     _prune_shared = RESOLVED["choices"].get("prefill.prune_shared", {}).get("value", False)
     a.prefill = cfg.get("prefill_capacity") or (4096 if cfg.get("moe") else 2048 if cfg.get("arch") == "gemma4" and cfg.get("kv_shared_from") and _prune_shared else 1024)
 if DRAFT and DRAFT["kind"] == "dflash":
-    sys.path.insert(0, os.path.join(HERE, "draft"))
     import gen_dflash  # noqa: E402
     _d = gen_dflash.config(a.drafter)
     DRAFT.update(gguf=os.path.abspath(a.drafter), layers=_d["layers"], kv_heads=_d["kv_heads"], head_dim=_d["head_dim"],
@@ -122,7 +123,6 @@ if DRAFT and DRAFT["kind"] == "assist":   # the Gemma-4 assistant reads the targ
         sys.exit("--draft assist needs cfg.json assistant.gguf (find_drafter.py records it for gemma4 targets)")
     DRAFT["gguf"] = os.path.abspath(cfg["assistant"]["gguf"])
     kv_per_position += 4
-sys.path.insert(0, HERE)
 from formats import memory_cap, split_parts  # noqa: E402
 SAFETENSORS = (cfg.get("weights") or {}).get("format") == "safetensors" or bool(cfg.get("source", {}).get("kind") == "safetensors")
 if SAFETENSORS:   # an HF safetensors checkpoint (inspect_safetensors.py): the files are parameter files, tensors by HF key
@@ -136,7 +136,6 @@ if DRAFT and DRAFT["kind"] in ("dflash", "assist"):
 if os.path.isfile((cfg.get("vision") or {}).get("mmproj") or ""):   # the image component's projector, while it encodes
     weights_bytes += os.path.getsize(cfg["vision"]["mmproj"])
 # Hybrid models keep one recurrent slot (all gated delta-net layer states) per resident row, x2 for forks.
-sys.path.insert(0, HERE)
 from gen_gdn import gdn_geometry  # noqa: E402
 recurrent_bytes = gdn_geometry(cfg)["slot_bytes"] if cfg.get("recurrent_layers") else 0
 if cfg.get("shortconv_layers"):  # LFM2 short-conv history lives in the recurrent slots too (gen_sconv.py)
@@ -189,7 +188,6 @@ os.makedirs(os.path.join(pkg, "parameter"), exist_ok=True)
 gen = os.path.join(pkg, "gen")
 env = dict(os.environ, LLM_CONFIG=os.path.abspath(a.config), LLM_OUT=gen, LLM_TOKENIZER=os.path.abspath(a.tokenizer),
            LLM_DRAFT=json.dumps(DRAFT))
-sys.path.insert(0, os.path.join(HERE, "draft"))
 import build_draft  # noqa: E402
 if DRAFT and cfg.get("recurrent_layers") and env.get("GDN_FOLD", "").strip().lower() not in ("", "0", "false", "no", "off"):
     from gen_gdn import FOLD_SPANS  # noqa: E402
@@ -466,11 +464,9 @@ for name in ("prepare", "control", "storage", "service"):
     if name == "control":
         text = re.sub(r"@@HEX_CHAT:(\w+)@@", lambda m: hx(chat.get(m.group(1), "")), text)
     if name == "storage" and (cfg.get("vision") or {}).get("mrope"):   # M-RoPE span offsets after the plan
-        sys.path.insert(0, os.path.join(HERE, "vision"))
         import build_vision
         text = build_vision.mrope_storage(text)
     if name == "control" and cfg.get("vision"):   # image input (vision/README.md)
-        sys.path.insert(0, os.path.join(HERE, "vision"))
         import build_vision, encoder as vision_encoder
         vision_cfg = vision_encoder.config_st(cfg["vision"]) if cfg["vision"].get("source") == "safetensors" else vision_encoder.config(cfg["vision"]["mmproj"])
         text = build_vision.patch_control(text, custom_chat, cfg["vision"], vision_cfg)
@@ -489,9 +485,7 @@ open(os.path.join(pkg, "weights.loom"), "w", encoding="utf-8", newline="\n").wri
     open(_policy if os.path.exists(_policy) else os.path.join(HERE, "templates", "weights.loom"), encoding="utf-8").read())
 VISION_POLICY = []
 if (cfg.get("vision") or {}).get("source") == "safetensors":   # the tower's bf16 biases / norms / positions are converted to f32 at load (vision/st_source.py)
-    sys.path.insert(0, os.path.join(HERE, "vision"))
     import st_source
-    sys.path.insert(0, os.path.join(HERE, "draft"))
     import prep_weights
     _entries = {k_: ("bf16e", "f32_copy", n_) for k_, n_ in st_source.prepared(cfg["vision"]).items()}
     if _entries:

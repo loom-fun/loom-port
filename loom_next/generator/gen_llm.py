@@ -14,7 +14,6 @@
 # (cfg logit_softcap / logit_scale) is applied to the sampling logits (argmax unaffected).
 import json, math, os, sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_gdn import gdn_geometry, gdn_kernels, recurrence_pf, split_qgate, chunk_mode, fused_mode  # noqa: E402
 from formats import SPLIT, SCALE_DIV  # noqa: E402
 from attention_masks import full_blocks  # noqa: E402
