@@ -125,8 +125,41 @@ def compare(a):
     return 1 if changed else 0
 
 
+QUARK = {"repo": "amd/Qwen3.8-27B-Quark-AWQ-MXFP4", "revision": "93245f7c00f1a8964b66a97c6e02e2fd09080be4",
+         "slug": "amd-Qwen3.8-27B-Quark-AWQ-MXFP4-loom", "model_id": "qwen3.8-27b-mxfp4", "draft": ["--draft", "mtp", "--draft-depth", "3"]}
+
+
+def quark(a):
+    """The published safetensors package (hub/<slug>): inspect_safetensors.py on the checkpoint's headers, build.py with its slug
+    (its choices: MXFP4 fp8 GEMMs, the gfx12 key-split flash twin, the gated delta-net fold, the pieced heads) -> identical kernels?"""
+    from huggingface_hub import hf_hub_download
+    from . import loom_ir, workspace
+    from .corpus import HUB
+    q = QUARK
+    work = os.path.abspath(a.out)
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    kit = workspace.make(work)
+    rc, o = workspace.sh([sys.executable, os.path.join(kit, "inspect_safetensors.py"), q["repo"], "cfg.json", "--revision",
+                          q["revision"]], work)
+    if rc:
+        sys.exit("inspect_safetensors.py failed: " + o.strip()[-400:])
+    shutil.copy(hf_hub_download(q["repo"], "tokenizer.json", revision=q["revision"]), os.path.join(work, "tokenizer.json"))
+    rc, o = workspace.sh([sys.executable, os.path.join(kit, "build.py"), "cfg.json", "pkg", "--tokenizer", "tokenizer.json",
+                          "--slug", q["slug"], "--model-id", q["model_id"]] + q["draft"], work, workspace.env())
+    if rc:
+        sys.exit("build.py failed: " + o.strip()[-600:])
+    got, want = loom_ir.l0set(os.path.join(work, "pkg", "program")), loom_ir.l0set(os.path.join(HUB, q["slug"], "program"))
+    missing = sorted({want[h][0] for h in set(want) - set(got)})
+    print(f"{q['slug']}: {len(set(got) & set(want))}/{len(want)} published kernels and programs, {len(set(got) - set(want))} not published"
+          + (f"; missing {missing[:10]}" if missing else ""))
+    return 0 if set(got) == set(want) else 1
+
+
 def main(a):
     if a.regress_cmd == "run":
         run(a)
+    elif a.regress_cmd == "quark":
+        sys.exit(quark(a))
     else:
         sys.exit(compare(a))
