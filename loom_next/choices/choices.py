@@ -362,7 +362,7 @@ CHOICE("prefill.gemm.min_tokens", "int", 64, "GEMM_MIN_TOKENS", kits=["lfm2moe"]
        doc="lfm2moe kit: epoch tokens from which the GEMM path is taken.")
 
 # ======================================================================================================================
-# MoE (gen_moe.py, gen_llm.py; lfm2moe and flint-moe reference kits)
+# MoE (gen_moe.py, gen_llm.py; the lfm2moe kit's gen_moe_lfm.py)
 # ======================================================================================================================
 _MO = dict(kernels=["g_moe_*"], rows=ROWS_DECODE + ROWS_PREFILL + ROWS_STREAMS)
 CHOICE("moe.decode.rows_per_wg", "int", None, "MOE_R", dynamic=True, kit_legacy={"lfm2moe": 8},
@@ -382,10 +382,6 @@ CHOICE("moe.prefill.n_fastest_modes", "str", "gu,dn", "MOE_N_FASTEST_MODES", kit
        "applies to.", **_MO)
 CHOICE("moe.route.par", "bool", True, "MOE_ROUTE_PAR", kits=["lfm2moe"], doc="lfm2moe kit: parallel router.", **_MO)
 CHOICE("moe.route.waves", "int", 32, "MOE_ROUTE_WAVES", kits=["lfm2moe"], doc="lfm2moe kit: router waves.", **_MO)
-CHOICE("moe.flint.fmt", "str", "q4_k", "FLINT_MOE_FMT", kits=["flint-moe"], doc="flint-moe variant: expert format.", **_MO)
-CHOICE("moe.flint.tile", "int", 32, "MOE_TILE", kits=["flint-moe"], doc="flint-moe example: rows per tile.", **_MO)
-CHOICE("moe.flint.down_groups", "int", 8, "DOWN_GROUPS", kits=["flint-moe"], doc="flint-moe example: down-projection groups.", **_MO)
-
 # ======================================================================================================================
 # Hybrid gated delta-net (gen_gdn.py)
 # ======================================================================================================================
