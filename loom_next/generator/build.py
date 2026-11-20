@@ -402,14 +402,14 @@ def chat_variants(text, fields=None):
 
 B = lambda v: "true" if v else "false"
 CALL_FORMATS = {"none": 0, "hermes": 1, "qwen_xml": 2, "glm": 3, "pythonic": 4, "json": 5}   # none: chat-only; json: templates/control_json.loom
-# A chat format the generic control functions can't express (Glimmer's ATEM channels, Gemma 4): the kit
-# ships chat/<call_format>.loom, whose public chat functions replace the generic ones (renamed
+# A chat format the generic control functions can't express (Glimmer's ATEM channels, harmony, Gemma 4):
+# chat/<call_format>.loom, whose public chat functions replace the generic ones (renamed
 # @generic_<fn>, still callable), and optionally chat/<call_format>_rodata.py (a rodata() returning its
 # string constants). In it, @@HEX_CHAT:<key>@@ is the hex of chat[<key>]; chat.base_call_format (default
-# hermes) is the tool-call format the generic functions use underneath. See overlays/glimmer.
+# hermes) is the tool-call format the generic functions use underneath. See chat/atem.loom.
 # Its lines may hold variants for what the derived chat block says (chat_variants: // @@IF_CHAT:KEY@@ markers).
 # A channel format (Glimmer's ATEM, harmony) builds on templates/control_channels.loom (output_next, parse_tools and
-# helpers over the kit's @ch_ hooks), appended when the kit uses it.
+# helpers over the format's @ch_ hooks), appended when the format uses it.
 custom_chat = os.path.join(HERE, "chat", chat["call_format"] + ".loom")
 custom_chat = custom_chat if chat["call_format"] not in CALL_FORMATS and os.path.exists(custom_chat) else None
 subs = {

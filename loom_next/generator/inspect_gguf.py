@@ -139,7 +139,7 @@ elif cfg["sliding_window"] and arch in SWA_PERIOD:
 elif cfg["sliding_window"]:
     print(f"WARNING: sliding_window {cfg['sliding_window']} but no per-layer pattern in the GGUF: fill "
           "sliding_layers (and nope_layers) by hand from llama.cpp's src/models/<arch>.cpp or llama_trace.py")
-# muse-glimmer (overlays/glimmer): a weightless RMS norm on the token embeddings, and the full-attention
+# muse-glimmer (glimmer kit): a weightless RMS norm on the token embeddings, and the full-attention
 # layers (every 4th, from the sliding pattern) use no rope.
 if arch == "muse-glimmer" and cfg["sliding_layers"]:
     cfg["embed_norm"] = True
@@ -388,7 +388,17 @@ def generation_block(tpl):
     return tpl[i:i + 300] if i >= 0 else ""
 
 
-if template:
+# muse-glimmer's ATEM channel format is beyond derive(): the hand-written block (chat/atem.json), verified like a derived one.
+if KIT == "glimmer" and template:
+    _bos = tokens[field("tokenizer.ggml.bos_token_id")] if field("tokenizer.ggml.bos_token_id") is not None else ""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat", "atem.json"), encoding="utf-8") as _f:
+        cfg["chat"] = json.load(_f)
+    _results = chat_probe.verify(template, cfg["chat"], _bos)
+    for name, ok, detail in _results:
+        print("chat", "OK  " if ok else "SKIP" if ok is None else "FAIL", name, "-", detail)
+    if any(ok is False for _, ok, _ in _results):
+        print("WARNING: chat/atem.json does not reproduce the template (FAIL above); fix it by hand")
+elif template:
     try:
         bos_text = tokens[field("tokenizer.ggml.bos_token_id")] if field("tokenizer.ggml.bos_token_id") is not None else ""
         chat, notes = chat_probe.derive(template, bos_text, eos_text)
@@ -408,6 +418,9 @@ if template:
         for name, ok, detail in results:
             print("chat", "OK  " if ok else "SKIP" if ok is None else "FAIL", name, "-", detail)
         cfg["chat"] = chat
+        if chat["call_format"] == "harmony":   # generation also ends at <|call|> (llama.cpp's harmony EOG ids)
+            cfg["extra_eos_ids"] = sorted(set(cfg["extra_eos_ids"]) | {tokens.index(s) for s in ("<|call|>", "<|return|>")
+                                                                       if s in tokens and tokens.index(s) != eos})
         if chat["call_format"] == "json" and "<|python_tag|>" in tokens:
             # Llama 3.1 opens a call with <|python_tag|> (the template never prints it). Kept in the decoded text
             # (nonspecial) so complete_text stores the turn as generated: the KV row then matches the canonical

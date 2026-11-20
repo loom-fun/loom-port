@@ -254,6 +254,30 @@ for name, K in todo:
         kern = f"g_mv_{fmt}_k{K}" + ("_t4" if tg == 4 else "")
         _R = pick_r(n, K, tg)   # the variant the model launches (gen_llm uses the same rule)
         if _R != 16: kern += f"_r{_R}"
+        if KIT == "glimmer":   # mixed-format matvecs: the kernels the program launches (KTEST_LLM), a swiglu pair fused
+            _lib = os.environ.get("KTEST_LLM", "pkg/program/llm.loom")
+            if os.path.exists(_lib) and ("@" + kern + "[") not in open(_lib).read() and ("@" + kern + "(") not in open(_lib).read():
+                skern = kern.replace(f"_k{K}", f"_k{K}_swiglu"); wt = ty(raw(name))
+                if nm_ := ("ffn_gate" if ".ffn_gate." in name else None):
+                    upn = name.replace("ffn_gate", "ffn_up"); Wu = deq(upn)
+                    g = xs @ W.T.astype(np.float64); u = xs @ Wu.T.astype(np.float64); ys = (g / (1 + np.exp(-g))) * u
+                    save(tag + "_wu", raw(upn)); save(tag + "_ys", ys.astype(np.float32))
+                    cases.append(f"""check.case public @mvswiglu_{tag} {{
+  %n = check.literal value({n}) : index
+  %t = check.literal value({tg}) : index
+  %acc = check.literal value(0) : i32
+  %w = check.file.read.npy path("{tag}_w.npy") : {wt}
+  %wu = check.file.read.npy path("{tag}_wu.npy") : {ty(raw(upn))}
+  %x = check.file.read.npy path("{tag}_x.npy") : tensor<{tg}x{K}xf32>
+  %e = check.file.read.npy path("{tag}_ys.npy") : tensor<{tg}x{n}xf32>
+  %y = check.generate.fill value(0.0) : tensor<{tg}x{n}xf32>
+  kernel.launch @{skern}[%n, %t](%n, %t, %acc, %x, %w, %wu, %y) : [index, index](index, index, i32, tensor<{tg}x{K}xf32>, {wt}, {ty(raw(upn))}, tensor<{tg}x{n}xf32>)
+  check.expect.close actual(%y) expected(%e) atol(2.0e-3) rtol(2.0e-3) nan(different) : tensor<{tg}x{n}xf32>
+  check.return
+}}
+""")
+                    print("swiglu case:", skern); continue
+                print("skip (kernel not emitted):", kern); continue
         wt = ty(raw(name))
         sd, sa, st = split_w(name, tag)
         cases.append(f"""check.case public @mv_{tag} {{

@@ -375,6 +375,8 @@ def role_suffixes(T, chat, r, gap, up, single, kw0, notes):
 
 
 def derive(template_text, bos="", eos=""):
+    if is_harmony(template_text):
+        return harmony_chat(), ["OpenAI harmony channel format: chat/harmony.loom renders the conversation (no 'Current date' line)"]
     T = Template(template_text, bos, eos)
     notes = []
     chat = {}
@@ -853,6 +855,10 @@ def tools_block(T, chat, notes, bos, kw0):
 
 def simulate(chat, messages, tools=None, gen=False, enable_thinking=None, reasoning_effort=None):
     """Python model of control.loom's rendering (chat_begin + chat_message + chat_end)."""
+    if chat.get("call_format") == "harmony":
+        return harmony_simulate(chat, messages, tools, gen, enable_thinking, reasoning_effort)
+    if chat.get("call_format") == "atem":
+        return atem_simulate(chat, messages, tools, gen, enable_thinking)
     tools = None if chat.get("call_format") == "none" else tools   # a chat-only block ignores tools, as its template does
     trim = (lambda s: s.strip()) if chat["trim_content"] else (lambda s: s)
     out = chat.get("bos", "")
@@ -948,6 +954,10 @@ def simulate(chat, messages, tools=None, gen=False, enable_thinking=None, reason
 
 def render_calls(chat, tool_calls):
     """All of an assistant turn's calls as control.loom prints them (render_tool per call + CALLS_CLOSE)."""
+    if chat.get("call_format") == "harmony":
+        return harmony_render_calls(tool_calls)
+    if chat.get("call_format") == "atem":
+        return atem_render_calls(tool_calls)
     calls = "".join((chat["call_separator"] if j else "") + render_call(chat, c["function"]) for j, c in enumerate(tool_calls))
     if calls and chat.get("calls_open"):
         calls = chat["calls_open"] + calls + chat["calls_close"]
@@ -1050,6 +1060,10 @@ REASONING_HISTORY = ("reasoning in history", [{"role": "user", "content": "One"}
 
 def verify(template_text, chat, bos="", eos=""):
     """Returns [(name, ok, detail)]: template render vs simulate() for each conversation."""
+    if chat.get("call_format") == "harmony":
+        return harmony_verify(template_text, chat, bos, eos)
+    if chat.get("call_format") == "atem":
+        return atem_verify(template_text, chat, bos, eos)
     T = Template(template_text, bos, eos)
     results = []
     extra = [("typed arguments", [{"role": "user", "content": "Typed"}, calls_msg("", [TYPED_CALL, CALL2], reasoning="R"),
@@ -1100,6 +1114,10 @@ def raw_alternatives(chat, message, finished, thinking=None, prompt=None):
     """Benchmark hook (agent_golden.py): every raw text consistent with a parsed reply, the default first. A model
     may write chat.call_prefix_token (Llama 3.1: <|python_tag|>) before its JSON call; the reply's channels don't
     say whether it did, so both spellings are offered. [] when there is no such ambiguity."""
+    if chat.get("call_format") == "harmony":
+        return harmony_raw_alternatives(chat, message, finished, thinking, prompt)
+    if chat.get("call_format") == "atem":
+        return atem_raw_alternatives(chat, message, finished, thinking, prompt)
     calls = render_calls(chat, message.get("tool_calls") or [])
     if not (calls and chat.get("call_prefix_token")):
         return []
@@ -1121,6 +1139,473 @@ def thinking_never(chat):
     chat.update(thinking="never", thinking_default=False, starts_in_reasoning=False,
                 generation_prompt=prompt, generation_prompt_plain=prompt)
     return chat
+
+
+# ---- OpenAI harmony channel format (call_format "harmony", gpt-oss) ----------------------------
+# Template: the gpt-oss GGUF's chat template (unsloth/ggml-org/OpenAI). control.loom renders the whole
+# conversation in chat_begin (chat/harmony.loom): the developer block holds the first system message and
+# the tools as a TypeScript namespace, an assistant turn's rendering depends on later messages (the
+# analysis before a call is dropped once a later final answer exists), and a tool result is framed with
+# the name of the last call. reasoning_content plays the template's `thinking` (llama.cpp's gpt-oss
+# handler copies it there and drops the content of call turns). This model mirrors chat/harmony.loom.
+# Deliberate deviation: the system block's "Current date: <strftime_now>" line is never rendered (the
+# control program has no clock; verify() renders the template without it).
+# Tool schemas: properties of type string (enum, nullable), number/integer, boolean, a type list, arrays of
+# those, objects of those (one level), anything else "any"; descriptions and defaults as the template
+# prints them. Deeper schemas and oneOf render here (and in control.loom) as "any" / one level only.
+HARMONY_SYSTEM = ("You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\n\n"
+                  "Reasoning: {effort}\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.")
+HARMONY_TOOLS_NOTE = "\nCalls to these tools must go to the commentary channel: 'functions'."
+HARMONY_GENERATION = "<|start|>assistant"
+HARMONY_EFFORTS = ("low", "medium", "high")
+HARMONY_NESTED = "\n" + " " * 16   # the template's whitespace before a nested object's member types
+
+
+def is_harmony(template_text):
+    return all(s in template_text for s in ("<|channel|>analysis<|message|>", "<|call|>", "render_tool_namespace"))
+
+
+def harmony_chat():
+    """The chat block of the harmony format: chat/harmony.loom renders and parses everything; the generic fields
+    describe it for the benchmark scripts and the card (and drive gen_llm's stop-token restore)."""
+    return {
+        "bos": "", "system_prefix": "<|start|>system<|message|>", "suffix": "<|end|>", "user_prefix": "<|start|>user<|message|>",
+        "assistant_prefix": "<|start|>assistant<|channel|>final<|message|>",
+        "default_system": HARMONY_SYSTEM.format(effort="medium"), "trim_content": False,
+        "think_open": "<|channel|>analysis<|message|>", "think_close": "<|end|>",
+        "history_think": "nonempty", "history_think_scope": "all",
+        "generation_prompt": HARMONY_GENERATION, "generation_prompt_plain": HARMONY_GENERATION,
+        "thinking": "always", "thinking_default": True, "starts_in_reasoning": False, "think_end": "<|end|>",
+        "reasoning_instructions": {e: e for e in HARMONY_EFFORTS}, "reasoning_effort_default": "medium", "reasoning_separator": "",
+        "terminal": "<|return|>",
+        "nonspecial_tokens": ["<|start|>", "<|channel|>", "<|message|>", "<|constrain|>", "<|end|>"],
+        "tools_function_only": True, "tools_prefix": "", "tools_suffix": "", "tools_after_system": True,
+        "tools_system_separator": "\n\n", "tool_line_prefix": "\n",
+        "call_format": "harmony", "base_call_format": "hermes",
+        "tool_turn_prefix": "", "tool_item_prefix": "<|call|><|start|>functions.", "tool_item_suffix": "<|end|>", "tool_turn_suffix": "",
+        "content_call_separator": "", "call_separator": "", "call_marker": " to=functions.",
+        "stop_after_calls": "<|call|>", "stop_after_answer": "<|end|>",
+        "_note": "OpenAI harmony channel format: control.loom renders the whole conversation in chat_begin (chat/harmony.loom); "
+                 "the generic fields are informational. No 'Current date' line (deliberate).",
+    }
+
+
+def _h_text(c):
+    if c is None:
+        return ""
+    if isinstance(c, str):
+        return c
+    return "".join(p.get("text", "") for p in c if isinstance(p, dict) and p.get("type") == "text")
+
+
+_H_PRIM = {"string": "string", "number": "number", "integer": "number", "boolean": "boolean"}
+
+
+def _h_prim(spec):
+    """A property type the template renders without recursion (control.loom's @h_prim)."""
+    t = spec.get("type")
+    if isinstance(t, list) and t:
+        return " | ".join(str(x) for x in t) if len(t) > 1 else str(t[0])
+    if spec.get("oneOf"):
+        return "any"
+    if t == "array":
+        it = spec.get("items")
+        if not it:
+            return "any[]" + (" | null" if spec.get("nullable") else "")
+        it_t = it.get("type") if isinstance(it, dict) else None
+        base = (_H_PRIM[it_t] + "[]") if it_t in _H_PRIM else "any[]"
+        return base + (" | null" if spec.get("nullable") else "")
+    if t == "string":
+        if spec.get("enum"):
+            return '"' + '" | "'.join(spec["enum"]) + '"'
+        return "string" + (" | null" if spec.get("nullable") else "")
+    if t in _H_PRIM:
+        return _H_PRIM[t]
+    if t == "object":
+        return "object"
+    return "any"
+
+
+def _h_type(spec):
+    """render_typescript_type for a top-level parameter (control.loom's @h_type): objects one level deep."""
+    if spec.get("type") == "object" and not isinstance(spec.get("type"), list):
+        props = spec.get("properties")
+        if not props:
+            return "object"
+        req = spec.get("required") or []
+        return "{\n" + ", ".join(n + ("" if n in req else "?") + ": " + HARMONY_NESTED + _h_prim(p) for n, p in props.items()) + "}"
+    return _h_prim(spec)
+
+
+def _h_tools(tools):
+    out = "## functions\n\nnamespace functions {\n\n"
+    for t in tools:
+        fn = t.get("function", t)
+        out += "// " + (fn.get("description") or "") + "\n" + "type " + fn["name"] + " = "
+        params = fn.get("parameters") or {}
+        props = params.get("properties") or {}
+        if props:
+            req = params.get("required") or []
+            out += "(_: {\n"
+            for n, p in props.items():
+                if p.get("description"):
+                    out += "// " + p["description"] + "\n"
+                out += n + ("" if n in req else "?") + ": " + _h_type(p)
+                if "default" in p:
+                    if p.get("enum"):
+                        out += ", // default: " + str(p["default"])
+                    elif p.get("oneOf"):
+                        out += "// default: " + str(p["default"])
+                    else:
+                        out += ", // default: " + json.dumps(p["default"], ensure_ascii=False)
+                out += ",\n"
+            out += "}) => any;\n\n"
+        else:
+            out += "() => any;\n\n"
+    return out + "} // namespace functions"
+
+
+def _h_args(args):
+    return args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
+
+
+def harmony_simulate(chat, messages, tools=None, gen=False, enable_thinking=None, reasoning_effort=None):
+    effort = reasoning_effort if reasoning_effort in HARMONY_EFFORTS else chat.get("reasoning_effort_default", "medium")
+    out = "<|start|>system<|message|>" + HARMONY_SYSTEM.format(effort=effort) + (HARMONY_TOOLS_NOTE if tools else "") + "<|end|>"
+    loop = messages
+    dev = ""
+    if messages and messages[0]["role"] in ("system", "developer"):
+        dev, loop = _h_text(messages[0].get("content")), messages[1:]
+    if dev or tools:
+        out += "<|start|>developer<|message|>" + ("# Instructions\n\n" + dev if dev else "")
+        if tools:
+            out += ("\n\n" if dev else "") + "# Tools\n\n" + _h_tools(tools)
+        out += "<|end|>"
+    last_call = None
+    for i, m in enumerate(loop):
+        role = m["role"]
+        thinking = m.get("reasoning_content") if isinstance(m.get("reasoning_content"), str) else None
+        if role == "assistant":
+            calls = m.get("tool_calls") or []
+            if calls:
+                future_final = any(f["role"] == "assistant" and not f.get("tool_calls") for f in loop[i + 1:])
+                content = None if thinking is not None else _h_text(m.get("content"))   # llama.cpp drops it
+                if content and not future_final:
+                    out += "<|start|>assistant<|channel|>analysis<|message|>" + content + "<|end|>"
+                elif thinking and not future_final:
+                    out += "<|start|>assistant<|channel|>analysis<|message|>" + thinking + "<|end|>"
+                fn = calls[0].get("function", calls[0])
+                out += ("<|start|>assistant to=functions." + fn["name"] + "<|channel|>commentary json<|message|>"
+                        + _h_args(fn["arguments"]) + "<|call|>")
+                last_call = fn["name"]
+            elif thinking is not None:   # the template renders such a turn's content in the analysis channel
+                out += "<|start|>assistant<|channel|>analysis<|message|>" + _h_text(m.get("content")) + "<|end|>"
+                last_call = None
+            else:
+                out += "<|start|>assistant<|channel|>final<|message|>" + _h_text(m.get("content")) + "<|end|>"
+                last_call = None
+        elif role == "tool":
+            c = m.get("content")
+            out += ("<|start|>functions." + (last_call or "") + " to=assistant<|channel|>commentary<|message|>"
+                    + (c if isinstance(c, str) else json.dumps(c, ensure_ascii=False)) + "<|end|>")
+        elif role == "user":
+            out += "<|start|>user<|message|>" + _h_text(m.get("content")) + "<|end|>"
+    if gen:
+        out += HARMONY_GENERATION
+    return out
+
+
+def harmony_render_calls(tool_calls):
+    """A call turn's calls as the model writes them (after the generation prompt): the first call only, as the
+    template renders it (the model emits one call per turn and stops at <|call|>)."""
+    if not tool_calls:
+        return ""
+    fn = tool_calls[0].get("function", tool_calls[0])
+    return "<|channel|>commentary to=functions." + fn["name"] + " <|constrain|>json<|message|>" + _h_args(fn["arguments"])
+
+
+def _harmony_raw(chat, message, finished, thinking=None, prompt=None):
+    """The model's raw output after "<|start|>assistant" rebuilt from the parsed channels (greedy llama.cpp
+    output shape: analysis, then the final answer or a commentary call)."""
+    reasoning = message.get("reasoning_content")
+    content = message.get("content") or ""
+    calls = message.get("tool_calls") or []
+    text = "<|channel|>analysis<|message|>" + reasoning if reasoning is not None else ""
+    if calls:
+        return text + ("<|end|><|start|>assistant" if reasoning is not None else "") + harmony_render_calls(calls)
+    if content or finished:
+        text += ("<|end|><|start|>assistant" if reasoning is not None else "") + "<|channel|>final<|message|>" + content
+    return text
+
+
+def harmony_raw_alternatives(chat, message, finished, thinking=None, prompt=None):
+    """Every raw text consistent with the parsed channels: a call header may carry the recipient before the
+    channel (the template's spelling), and without <|constrain|>."""
+    raw = _harmony_raw(chat, message, finished, thinking, prompt)
+    calls = message.get("tool_calls") or []
+    if not calls:
+        return [raw]
+    fn = calls[0].get("function", calls[0])
+    a = f"<|channel|>commentary to=functions.{fn['name']} <|constrain|>json<|message|>"
+    alts = [raw.replace(a, f" to=functions.{fn['name']}<|channel|>commentary <|constrain|>json<|message|>"),
+            raw.replace(a, f" to=functions.{fn['name']}<|channel|>commentary json<|message|>"),
+            raw.replace(a, f"<|channel|>commentary to=functions.{fn['name']}<|message|>")]
+    return [raw] + [x for x in alts if x != raw]
+
+
+HARMONY_SCHEMA_TOOLS = [
+    {"type": "function", "function": {"name": "lookup", "description": "Typed parameters.", "parameters": {"type": "object", "properties": {
+        "q": {"type": "string", "description": "The query"}, "n": {"type": "integer", "default": 3},
+        "mode": {"type": "string", "enum": ["fast", "exact"], "default": "fast"}, "tags": {"type": "array", "items": {"type": "string"}},
+        "opts": {"type": "object", "properties": {"limit": {"type": "number"}, "deep": {"type": "boolean"}}, "required": ["limit"]},
+        "note": {"type": "string", "nullable": True}, "either": {"type": ["string", "number"]}, "free": {},
+        "flag": {"type": "boolean", "default": False}, "ratio": {"type": "number", "default": 0.5}}, "required": ["q"]}}},
+    {"type": "function", "function": {"name": "ping", "description": "No parameters.", "parameters": {"type": "object", "properties": {}}}},
+]
+HARMONY_CONVERSATIONS = [
+    ("system + reasoning history", [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "One"},
+                                    {"role": "assistant", "content": "Two", "reasoning_content": "Think."},
+                                    {"role": "user", "content": "Three"}], None),
+    ("content parts", [{"role": "user", "content": [{"type": "text", "text": "Hi "}, {"type": "text", "text": "there"}]}], None),
+    ("schema types", [{"role": "user", "content": "x"}], HARMONY_SCHEMA_TOOLS),
+    ("full agent turn", [{"role": "system", "content": "You are an agent."}, {"role": "user", "content": "Weather in Paris?"},
+                         calls_msg("", [{"name": "get_weather", "arguments": json.dumps({"city": "Paris"})}], reasoning="Need the tool."),
+                         {"role": "tool", "tool_call_id": "call_0", "content": "{\"temp\": 18}"},
+                         {"role": "assistant", "content": "It is 18.", "reasoning_content": "Answer."},
+                         {"role": "user", "content": "Thanks"}], TOOLS),
+    ("call with content, no reasoning", [{"role": "user", "content": "Weather?"},
+                                         calls_msg("Let me check.", [CALL1]), {"role": "tool", "tool_call_id": "call_0", "content": "ok"}], TOOLS),
+]
+
+
+def _h_template_messages(msgs):
+    """The messages as llama.cpp's gpt-oss handler hands them to the template: reasoning_content -> thinking,
+    a call turn with reasoning loses its content; text parts joined (the template concatenates strings)."""
+    out = []
+    for m in msgs:
+        m = dict(m)
+        if isinstance(m.get("content"), list):
+            m["content"] = _h_text(m["content"])
+        if isinstance(m.get("reasoning_content"), str):
+            m["thinking"] = m.pop("reasoning_content")
+            if m.get("tool_calls"):
+                m.pop("content", None)
+        out.append(m)
+    return out
+
+
+def harmony_verify(template_text, chat, bos="", eos=""):
+    T = Template(template_text, bos, eos)
+    T.t.environment.globals["strftime_now"] = lambda fmt: "@@DATE@@"
+    results = []
+    for name, msgs, tools in CONVERSATIONS + HARMONY_CONVERSATIONS:
+        for effort in (None,) + tuple(e for e in HARMONY_EFFORTS if e != chat.get("reasoning_effort_default")):
+            label = name + (f" (reasoning_effort={effort})" if effort else "")
+            try:
+                kw = {"reasoning_effort": effort} if effort else {}
+                ref = T.render(_h_template_messages(msgs), tools=tools, gen=True, **kw).replace("Current date: @@DATE@@\n", "")
+            except ProbeError as e:
+                results.append((label, None, f"template refuses: {e}"))
+                continue
+            got = simulate(chat, msgs, tools, gen=True, reasoning_effort=effort)
+            if got == ref:
+                results.append((label, True, "exact (no 'Current date' line)"))
+            else:
+                k = next((i for i, (a, b) in enumerate(zip(got, ref)) if a != b), min(len(got), len(ref)))
+                results.append((label, False, f"differs at byte {k}: loom {got[max(0, k - 40):k + 60]!r} vs template {ref[max(0, k - 40):k + 60]!r}"))
+    return results
+
+
+# ---- Muse Glimmer ATEM channel format (call_format "atem") -------------------------------
+# Template: chat_template.jinja of unsloth/Muse-Glimmer-30B. control.loom renders the whole
+# conversation in chat_begin (a tool result needs the name of the call it answers, found by
+# tool_call_id in an earlier message), so this model mirrors chat_begin + chat_end.
+# Deliberate deviation: the template's optional "Current date: <strftime_now>" line in the
+# default system block is never rendered (verify() renders the template without strftime_now).
+ATEM_TOOL_HEAD = ("In this environment you have access to a set of tools you can use to answer the user's question.\n\n"
+                  'You can invoke a function by writing a "<atem:function_calls>" block like the following:\n'
+                  '<atem:function_calls>\n<atem:invoke name="$FUNCTION_NAME">\n<atem:parameter name="$PARAMETER_NAME">$PARAMETER_VALUE</atem:parameter>\n...\n</atem:invoke>\n</atem:function_calls>\n\n'
+                  "String and scalar parameters should be specified as is, while lists and objects should use JSON format. Note that spaces for string values are not stripped. The output is not expected to be valid XML and is parsed with regular expressions.\n"
+                  "Here are the functions available in JSONSchema format:\n// Tool metadata\n")
+ATEM_TOOL_TAIL = ("\n\nHere's an example of how to call a function in the tool set:\n"
+                  "(If the tool namespace is not specified, invoke the function directly as `example_function_name` rather than `example_tool_name.example_function_name`)\n\n"
+                  "to=example_tool_name.example_function_name\n\n"
+                  '<atem:function_calls>\n<atem:invoke name="example_tool_name.example_function_name">\n'
+                  '<atem:parameter name="example_parameter_1">value_1</atem:parameter>\n'
+                  '<atem:parameter name="example_parameter_2">This is the value for the second parameter\nthat can span\n"multiple" lines\n</atem:parameter>\n'
+                  "</atem:invoke>\n</atem:function_calls>")
+ATEM_DEFAULT_SYSTEM = "You are a helpful AI assistant.\nKnowledge cutoff: 2026-01-04."
+ATEM_REASONING = "\n\nReasoning strength: high."
+ATEM_GENERATION = "<|start|>assistant"
+
+
+def _atem_content(c):
+    if c is None:
+        return ""
+    if isinstance(c, str):
+        return c
+    return "".join(p.get("text", "") for p in c if p.get("type") == "text")
+
+
+def _atem_namespaces(tools):
+    seen = []
+    for t in tools or []:
+        ns = t.get("function", t)["name"].split(".")[0]
+        if ns not in seen:
+            seen.append(ns)
+    return seen
+
+
+def _atem_system_meta(tools):
+    out = ATEM_REASONING
+    if tools:
+        out += "\n\n" + ATEM_TOOL_HEAD
+        out += "".join('{"name": ' + json.dumps(ns, ensure_ascii=False) + ', "description": ""}\n' for ns in _atem_namespaces(tools))
+        out += "// Function schemas"
+        for t in tools:
+            fn = t.get("function", t)
+            out += ("\n{\"name\": " + json.dumps(fn["name"], ensure_ascii=False) + ", \"description\": "
+                    + json.dumps(fn.get("description"), ensure_ascii=False) + ", \"parameters\": "
+                    + json.dumps(fn.get("parameters"), ensure_ascii=False) + "}")
+        out += ATEM_TOOL_TAIL
+    rec = ['"self"'] + ['"' + ns + '.*"' for ns in _atem_namespaces(tools)] + ['"user"']
+    return out + "\n\n# Valid recipients: " + ", ".join(rec) + ".<|eot|>"
+
+
+def _atem_value(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if v is None:
+        return "null"
+    if isinstance(v, (dict, list)):
+        return json.dumps(v, ensure_ascii=False)
+    return str(v)
+
+
+def atem_call(name, args):
+    args = json.loads(args) if isinstance(args, str) else args
+    return ('<atem:function_calls>\n<atem:invoke name="' + name + '">\n'
+            + "".join('<atem:parameter name="' + k + '">' + _atem_value(v) + "</atem:parameter>\n" for k, v in args.items())
+            + "</atem:invoke>\n</atem:function_calls>")
+
+
+def atem_simulate(chat, messages, tools=None, gen=False, enable_thinking=None):
+    out = chat.get("bos", "")
+    if not any(m["role"] == "system" for m in messages):
+        out += "<|start|>system<|message|>" + ATEM_DEFAULT_SYSTEM + _atem_system_meta(tools)
+    for i, m in enumerate(messages):
+        role = m["role"]
+        nxt = messages[i + 1]["role"] if i + 1 < len(messages) else None
+        if role == "system":
+            out += "<|start|>system<|message|>" + _atem_content(m.get("content")) + _atem_system_meta(tools)
+        elif role == "user":
+            out += "<|start|>user<|message|>" + _atem_content(m.get("content")) + "<|eot|>"
+        elif role == "tool":
+            name = m.get("name")
+            if not name:
+                tcid = m.get("tool_call_id")
+                name = tcid or ""
+                for o in messages:
+                    for tc in o.get("tool_calls") or []:
+                        if tcid is not None and tc.get("id") == tcid:
+                            name = tc["function"]["name"]
+            out += ("<|start|>tool " + name + '<|message|><tool_output name="' + name + '">\n'
+                    + _atem_content(m.get("content")) + "\n</tool_output><|eot|>")
+        elif role == "assistant":
+            if m.get("reasoning_content"):
+                out += "<|start|>assistant to=self<|message|>" + m["reasoning_content"] + "<|eom|>"
+            calls = m.get("tool_calls") or []
+            if calls:
+                out += render_calls(chat, calls) + ("<|eom|>" if nxt == "assistant" else "<|eot|>")
+            else:
+                out += "<|start|>assistant to=user<|message|>" + _atem_content(m.get("content")) + "<|eot|>"
+    if gen:
+        out += ATEM_GENERATION
+    return out
+
+
+def atem_render_calls(tool_calls):
+    return "".join(("<|eom|>" if j else "") + "<|start|>assistant to=" + c["function"]["name"] + "<|message|>"
+                   + atem_call(c["function"]["name"], c["function"]["arguments"]) for j, c in enumerate(tool_calls))
+
+
+def atem_raw_from_chat(chat, message, finished, thinking=None, prompt=None):
+    """The model's raw output after the generation prompt "<|start|>assistant", rebuilt from the
+    parsed channels. Ambiguity: the model closes reasoning with "<|eom|>" before a tool call but
+    starts the to=user answer header directly (no <|eom|>), as greedy llama.cpp output shows."""
+    reasoning = message.get("reasoning_content")
+    content = message.get("content") or ""
+    calls = atem_render_calls(message.get("tool_calls") or [])
+    if reasoning is None:
+        return calls[len(ATEM_GENERATION):] if calls else " to=user<|message|>" + content
+    text = " to=self<|message|>" + reasoning
+    if calls:
+        return text + "<|eom|>" + calls
+    if content or finished:
+        text += "<|start|>assistant to=user<|message|>" + content
+    return text
+
+
+def atem_raw_alternatives(chat, message, finished, thinking=None, prompt=None):
+    """Every raw text consistent with the parsed channels: the model may or may not write <|eom|>
+    between its reasoning and the to=user answer header (both occur in greedy llama.cpp output)."""
+    raw = atem_raw_from_chat(chat, message, finished, thinking, prompt)
+    alt = raw.replace("<|start|>assistant to=user<|message|>", "<|eom|><|start|>assistant to=user<|message|>", 1)
+    return [raw] + ([alt] if alt != raw else [])
+
+
+ATEM_CONVERSATIONS = [
+    ("system + reasoning history", [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "One"},
+                                    {"role": "assistant", "content": "Two", "reasoning_content": "Think."},
+                                    {"role": "user", "content": "Three"}], None),
+    ("tool name field + content parts", [{"role": "user", "content": [{"type": "text", "text": "Hi "}, {"type": "text", "text": "there"}]},
+                                         calls_msg("", [CALL1]), {"role": "tool", "name": "get_weather", "content": "ok"}], TOOLS),
+    ("typed arguments", [{"role": "user", "content": "Typed"}, calls_msg("", [TYPED_CALL, CALL2], reasoning="R"),
+                         {"role": "tool", "tool_call_id": "call_0", "content": "ok"},
+                         {"role": "tool", "tool_call_id": "call_1", "content": "ok2"}], TOOLS),
+    ("namespaced tools", [{"role": "user", "content": "x"}], [
+        {"type": "function", "function": {"name": "web.search", "description": "S", "parameters": {"type": "object", "properties": {}}}},
+        {"type": "function", "function": {"name": "web.open", "description": "O", "parameters": {"type": "object", "properties": {}}}},
+        TOOLS[0]]),
+    ("full agent turn", [{"role": "system", "content": "You are an agent."}, {"role": "user", "content": "Weather in Paris?"},
+                         calls_msg("", [{"name": "get_weather", "arguments": json.dumps({"city": "Paris"})}], reasoning="Need the tool."),
+                         {"role": "tool", "tool_call_id": "call_0", "content": "{\"temp\": 18}"},
+                         {"role": "assistant", "content": "It is 18.", "reasoning_content": "Answer."},
+                         {"role": "user", "content": "Thanks"}], TOOLS),
+]
+
+
+def atem_verify(template_text, chat, bos="", eos=""):
+    T = Template(template_text, bos, eos)
+    T.t.environment.globals.pop("strftime_now", None)   # no "Current date" line (deliberate)
+    results = []
+    for name, msgs, tools in CONVERSATIONS + ATEM_CONVERSATIONS:
+        try:
+            # the template wants dict arguments; Loom gets OpenAI JSON strings (simulate accepts both)
+            tm = [dict(m, tool_calls=[dict(tc, function=dict(tc["function"], arguments=json.loads(tc["function"]["arguments"])
+                   if isinstance(tc["function"]["arguments"], str) else tc["function"]["arguments"])) for tc in m["tool_calls"]])
+                  if m.get("tool_calls") else m for m in msgs]
+            ref = T.render(tm, tools=tools, gen=True)
+        except ProbeError as e:
+            results.append((name, None, f"template refuses: {e}"))
+            continue
+        got = simulate(chat, msgs, tools, gen=True)
+        if got == ref:
+            results.append((name, True, "exact"))
+        else:
+            k = next((i for i, (a, b) in enumerate(zip(got, ref)) if a != b), min(len(got), len(ref)))
+            results.append((name, False, f"differs at byte {k}: loom {got[max(0, k - 40):k + 60]!r} vs template {ref[max(0, k - 40):k + 60]!r}"))
+    return results
+
+
+def raw_from_chat(chat, message, finished, thinking=None, prompt=None):
+    """Benchmark hook (agent_golden.py): the model's raw output rebuilt from a parsed reply, for the channel formats
+    (harmony, atem) whose raw text the generic parts don't spell."""
+    if chat.get("call_format") == "harmony":
+        return _harmony_raw(chat, message, finished, thinking, prompt)
+    if chat.get("call_format") == "atem":
+        return atem_raw_from_chat(chat, message, finished, thinking, prompt)
+    raise TypeError("raw_from_chat is for the harmony and atem formats")
 
 
 def main():
