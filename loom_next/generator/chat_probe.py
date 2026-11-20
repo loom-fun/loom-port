@@ -18,6 +18,7 @@ usage: python chat_probe.py TEMPLATE_SOURCE [OUT.json]
 """
 import datetime
 import json
+import re
 import sys
 
 import jinja2
@@ -378,6 +379,8 @@ def derive(template_text, bos="", eos=""):
     if is_harmony(template_text):
         return harmony_chat(), ["OpenAI harmony channel format: chat/harmony.loom renders the conversation (no 'Current date' line)"]
     T = Template(template_text, bos, eos)
+    if "<|turn>" in template_text and "<|tool_call>call:" in template_text:
+        return derive_gemma4(T, bos)
     notes = []
     chat = {}
     # BOS: emitted by the control program at the very start when the template prints it.
@@ -855,6 +858,8 @@ def tools_block(T, chat, notes, bos, kw0):
 
 def simulate(chat, messages, tools=None, gen=False, enable_thinking=None, reasoning_effort=None):
     """Python model of control.loom's rendering (chat_begin + chat_message + chat_end)."""
+    if chat.get("format") == "gemma4":
+        return simulate_gemma4(chat, messages, tools, gen, enable_thinking)
     if chat.get("call_format") == "harmony":
         return harmony_simulate(chat, messages, tools, gen, enable_thinking, reasoning_effort)
     if chat.get("call_format") == "atem":
@@ -965,6 +970,8 @@ def render_calls(chat, tool_calls):
 
 
 def render_call(chat, call):
+    if chat["call_format"] == "gemma4":
+        return g4_call(call)
     args = call["arguments"]
     if chat["call_format"] == "hermes":
         a = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
@@ -1058,6 +1065,315 @@ REASONING_HISTORY = ("reasoning in history", [{"role": "user", "content": "One"}
                                               {"role": "user", "content": "Three"}], None)
 
 
+# Gemma 4 look-ahead cases: a multi-step tool loop inside one model turn, a tool result followed by a
+# user turn, calls with no result yet, content parts, nested/typed tool schemas and arguments.
+RICH_TOOLS = [
+    {"type": "function", "function": {"name": "book", "description": "Book a table.", "parameters": {
+        "type": "object", "required": ["where", "when"], "properties": {
+            "where": {"type": "string", "description": "Restaurant", "enum": ["Chez A", "B's"]},
+            "when": {"type": "object", "description": "Time slot", "properties": {
+                "day": {"type": "string"}, "hour": {"type": "integer", "nullable": True}}, "required": ["day"]},
+            "Party": {"type": "number"}, "vegan": {"type": "boolean"},
+            "notes": {"type": "array", "items": {"type": "string"}},
+            "guests": {"type": "array", "description": "People", "items": {"type": "object", "properties": {
+                "name": {"type": "string"}}, "required": ["name"]}}}}}},
+    {"type": "function", "function": {"name": "now", "description": "Current time.", "parameters": {"type": "object", "properties": {}}}},
+]
+GEMMA4_CONVERSATIONS = [
+    ("tool loop, two steps", [{"role": "user", "content": "Weather in Paris then search"},
+                              calls_msg("", [CALL1], reasoning="First weather."),
+                              {"role": "tool", "tool_call_id": "call_0", "content": "{\"temp\": 18}"},
+                              calls_msg("Now searching.", [CALL2], reasoning="Then search."),
+                              {"role": "tool", "tool_call_id": "call_0", "content": "9-18"}], TOOLS),
+    ("tool loop, answered, next query", [{"role": "system", "content": " Sys. "}, {"role": "user", "content": "Weather?"},
+                                         calls_msg("", [CALL1], reasoning="r1"),
+                                         {"role": "tool", "tool_call_id": "call_0", "content": " sunny\n"},
+                                         {"role": "assistant", "content": "It is sunny.", "reasoning_content": "r2"},
+                                         {"role": "user", "content": "Thanks"}], TOOLS),
+    ("tool result then user", [{"role": "user", "content": "A"}, calls_msg("x", [CALL2]),
+                               {"role": "tool", "tool_call_id": "zzz", "name": "search", "content": "r"},
+                               {"role": "user", "content": "B"}], TOOLS),
+    ("call without result", [{"role": "user", "content": "A"}, calls_msg("", [CALL1])], TOOLS),
+    ("content and call without result", [{"role": "user", "content": "A"}, calls_msg("Checking.", [CALL1], reasoning="R")], TOOLS),
+    ("unnamed tool result", [{"role": "user", "content": "A"}, calls_msg("", [CALL1]),
+                             {"role": "tool", "tool_call_id": "nope", "content": "r"}], TOOLS),
+    ("content parts", [{"role": "user", "content": [{"type": "text", "text": " Hi "}, {"type": "text", "text": "there "}]},
+                       {"role": "assistant", "content": "Yo"}, {"role": "user", "content": "Q"}], None),
+    ("rich schema + nested args", [{"role": "user", "content": "Book"},
+                                   calls_msg("", [{"name": "book", "arguments": {"where": "B's", "when": {"hour": 19, "day": "Fri"},
+                                                   "Party": 2.5, "vegan": True, "notes": ["a \"q\"", None],
+                                                   "guests": [{"name": "Al"}]}}, {"name": "now", "arguments": {}}]),
+                                   {"role": "tool", "tool_call_id": "call_0", "content": "ok"},
+                                   {"role": "tool", "tool_call_id": "call_1", "content": "12:00"}], RICH_TOOLS),
+]
+
+
+# ---- Gemma 4 (`<|turn>role\n...<turn|>\n`, model role, `<|channel>thought` reasoning, `<|tool_call>call:NAME{...}`) ----
+# The template has look-ahead (an assistant turn's close depends on what follows; tool responses are
+# rendered inside the model turn, named by the matching call id) and a custom, non-JSON tool
+# declaration syntax. simulate_gemma4() renders the way control.loom does: one message at a time, the
+# previous assistant turn's close deferred to the next non-tool message or the generation prompt.
+G4_Q = '<|"|>'
+
+
+def g4_items(d):
+    """Jinja dictsort (case-insensitive by key)."""
+    return sorted(d.items(), key=lambda kv: kv[0].lower() if isinstance(kv[0], str) else kv[0])
+
+
+def g4_arg(a, escape_keys=True):
+    """format_argument macro."""
+    if a is None:
+        return "null"
+    if isinstance(a, str):
+        return G4_Q + a + G4_Q
+    if isinstance(a, bool):
+        return "true" if a else "false"
+    if isinstance(a, dict):
+        return "{" + ",".join(((G4_Q + k + G4_Q) if escape_keys else k) + ":" + g4_arg(v, escape_keys)
+                              for k, v in g4_items(a)) + "}"
+    if isinstance(a, (list, tuple)):
+        return "[" + ",".join(g4_arg(v, escape_keys) for v in a) + "]"
+    return str(a)
+
+
+def g4_upper(v):
+    return v.upper() if isinstance(v, str) else ""
+
+
+def g4_params(properties, required, filter_keys=False):
+    """format_parameters macro."""
+    standard = ["description", "type", "properties", "required", "nullable"]
+    out, first = "", True
+    for key, value in g4_items(properties):
+        if filter_keys and key in standard:
+            continue
+        if not first:
+            out += ","
+        first = False
+        value = value if isinstance(value, dict) else {}
+        out += key + ":{"
+        comma = False
+
+        def sep():
+            nonlocal comma
+            s = "," if comma else ""
+            comma = True
+            return s
+        if value.get("description"):
+            out += "description:" + G4_Q + str(value["description"]) + G4_Q
+            comma = True
+        t = g4_upper(value.get("type"))
+        if t == "STRING":
+            if value.get("enum"):
+                out += sep() + "enum:" + g4_arg(value["enum"])
+        elif t == "ARRAY":
+            items = value.get("items")
+            if isinstance(items, dict) and items:
+                out += sep() + "items:{"
+                f2 = True
+                for ik, iv in g4_items(items):
+                    if iv is None:
+                        continue
+                    if not f2:
+                        out += ","
+                    f2 = False
+                    if ik == "properties":
+                        out += "properties:{" + (g4_params(iv, items.get("required") or []) if isinstance(iv, dict) else "") + "}"
+                    elif ik == "required":
+                        out += "required:[" + ",".join(G4_Q + str(r) + G4_Q for r in iv) + "]"
+                    elif ik == "type":
+                        out += "type:" + (g4_arg(iv.upper()) if isinstance(iv, str) else g4_arg([str(x).upper() for x in iv]))
+                    else:
+                        out += ik + ":" + g4_arg(iv)
+                out += "}"
+        if value.get("nullable"):
+            out += sep() + "nullable:true"
+        if t == "OBJECT":
+            if isinstance(value.get("properties"), dict):
+                out += sep() + "properties:{" + g4_params(value["properties"], value.get("required") or []) + "}"
+            else:
+                out += sep() + "properties:{" + g4_params(value, value.get("required") or [], filter_keys=True) + "}"
+            if value.get("required"):
+                out += sep() + "required:[" + ",".join(G4_Q + str(r) + G4_Q for r in value["required"]) + "]"
+        out += sep() + "type:" + G4_Q + t + G4_Q + "}"
+    return out
+
+
+def g4_declaration(tool):
+    """format_function_declaration macro (| trim)."""
+    f = tool["function"]
+    s = "declaration:" + f["name"] + "{description:" + G4_Q + str(f.get("description") or "") + G4_Q
+    p = f.get("parameters")
+    if p:
+        s += ",parameters:{"
+        if p.get("properties"):
+            s += "properties:{" + g4_params(p["properties"], p.get("required")) + "},"
+        if p.get("required"):
+            s += "required:[" + ",".join(G4_Q + str(r) + G4_Q for r in p["required"]) + "],"
+        if p.get("type"):
+            s += "type:" + G4_Q + g4_upper(p["type"]) + G4_Q + "}"
+    if "response" in f:
+        r = f["response"]
+        s += ",response:{"
+        if r.get("description"):
+            s += "description:" + G4_Q + r["description"] + G4_Q + ","
+        if g4_upper(r.get("type")) == "OBJECT":
+            s += "type:" + G4_Q + "OBJECT" + G4_Q + "}"
+    return (s + "}").strip()
+
+
+def g4_call(call):
+    args = call.get("arguments")
+    args = json.loads(args) if isinstance(args, str) else (args or {})
+    return ("<|tool_call>call:" + call["name"] + "{"
+            + ",".join(k + ":" + g4_arg(v, escape_keys=False) for k, v in g4_items(args)) + "}<tool_call|>")
+
+
+def g4_text(content, trim=False):
+    """Message text; content parts are trimmed one by one (user/model) or joined as is (tool results)."""
+    if isinstance(content, list):
+        return "".join((p.get("text", "").strip() if trim else p.get("text", "")) for p in content if p.get("type") == "text")
+    return (content or "").strip() if trim else (content or "")
+
+
+def g4_close(c, pending, next_role):
+    """How the template closes an assistant turn, given the next non-tool role (None: end)."""
+    if pending["calls"] and not pending["responses"]:
+        return c["tool_response_open"]
+    if next_role == "assistant":
+        return ""
+    if pending["responses"] and not pending["content"] and next_role is None:
+        return ""
+    return c["suffix"]
+
+
+def simulate_gemma4(c, messages, tools=None, gen=False, enable_thinking=None):
+    on = c["thinking_default"] if enable_thinking is None or c["thinking"] != "toggle" else enable_thinking
+    out = c.get("bos", "")
+    first_system = bool(messages) and messages[0]["role"] == "system"
+    if on or tools or first_system:
+        out += c["system_prefix"] + (c["think_flag"] if on else "")
+        if first_system:
+            sys_content = messages[0]["content"]
+            out += sys_content.strip() if isinstance(sys_content, str) else "".join(
+                p.get("text", "").strip() + " " for p in sys_content)
+        out += "".join(c["tool_decl_open"] + g4_declaration(t) + c["tool_decl_close"] for t in tools or [])
+        out += c["suffix"]
+    msgs = messages[1:] if first_system else messages
+    last_user = max([i for i, m in enumerate(msgs) if m["role"] == "user"], default=-1)
+    pending, prior, calls = None, None, []
+    for i, m in enumerate(msgs):
+        role = m["role"]
+        if role == "tool":
+            if pending and pending["calls"]:   # tool messages outside a call chain are not rendered
+                name = next((x["function"]["name"] for x in calls if x.get("id") == m.get("tool_call_id")), None) \
+                    or m.get("name") or "unknown"
+                out += c["tool_item_prefix"] + name + c["tool_value_open"] + g4_arg(g4_text(m.get("content")), False) \
+                    + c["tool_item_suffix"]
+                pending["responses"] = True
+            continue
+        if pending:
+            out += pending["later"] + g4_close(c, pending, role)
+        pending = None
+        if role == "assistant":
+            if prior != "assistant":
+                out += c["assistant_prefix"]
+            thought = m.get("reasoning_content") or m.get("reasoning")
+            if thought and i > last_user:
+                out += c["think_open"] + thought + c["think_close"]
+            text = g4_text(m.get("content"), trim=True)
+            calls = m.get("tool_calls") or []
+            # The content before the calls, or (content_after_calls) after the calls and their results.
+            later = text if c.get("content_after_calls") else ""
+            out += text[len(later):] + "".join(g4_call(x["function"]) for x in calls)
+            pending = {"calls": bool(calls), "responses": False, "content": bool(text), "later": later}
+        else:
+            out += (c["user_prefix"] if role == "user" else c["system_prefix"]) + g4_text(m.get("content"), trim=True) + c["suffix"]
+        prior = role
+    after = None
+    if pending:
+        out += pending["later"] + g4_close(c, pending, None)
+        if pending["calls"]:
+            after = "response" if pending["responses"] else "call"
+    if gen:
+        if after is None:
+            out += c["generation_prompt"] if on else c["generation_prompt_plain"]
+        elif after == "response" and on:
+            out += c["think_open"]
+    return out
+
+
+def derive_gemma4(T, bos):
+    """Cuts the Gemma 4 strings out of the template and checks the fixed syntax control.loom implements."""
+    c = {"format": "gemma4", "call_format": "gemma4"}
+    c["bos"] = bos if bos and T.render([{"role": "user", "content": "USERPROBE1"}]).startswith(bos) else ""
+    strip = lambda s: s[len(c["bos"]):] if c["bos"] and s.startswith(c["bos"]) else s
+    r = strip(T.render([{"role": "system", "content": "SYSPROBE"}, {"role": "user", "content": "USERPROBE1"},
+                        {"role": "assistant", "content": "ASSTPROBE1"}, {"role": "user", "content": "USERPROBE2"}]))
+    c["system_prefix"] = r[:r.index("SYSPROBE")]
+    single = strip(T.render([{"role": "user", "content": "USERPROBE1"}]))
+    c["user_prefix"] = single[:single.index("USERPROBE1")]
+    c["suffix"] = single[single.index("USERPROBE1") + len("USERPROBE1"):]
+    gap = between(r, "USERPROBE1", "ASSTPROBE1")
+    c["assistant_prefix"] = gap[len(c["suffix"]):]
+    c["default_system"] = ""
+    c["trim_content"] = True
+    # Generation prompts with thinking on and off (Gemma 4 12B/26B: an empty thought channel only with thinking off).
+    user1 = [{"role": "user", "content": "USERPROBE1"}]
+    gen = lambda on: T.render(user1, gen=True, enable_thinking=on)[len(T.render(user1, enable_thinking=on)):]
+    c["generation_prompt"], c["generation_prompt_plain"] = gen(True), gen(False)
+    on = strip(T.render([{"role": "user", "content": "USERPROBE1"}], enable_thinking=True))
+    if not on.endswith(single) or not on.startswith(c["system_prefix"]):
+        raise ProbeError("enable_thinking does not add a system turn")
+    c["think_flag"] = on[len(c["system_prefix"]):len(on) - len(single) - len(c["suffix"])]
+    c["thinking"], c["thinking_default"] = "toggle", "<|think|>" in strip(T.render([{"role": "user", "content": "U"}], gen=True))
+    agent = T.render([{"role": "user", "content": "USERPROBE1"}, calls_msg("ASSTPROBE1", [CALL1], reasoning="REASONPROBE"),
+                      {"role": "tool", "tool_call_id": "call_0", "content": "TOOLPROBE1"}], tools=TOOLS)
+    mid = between(agent, "USERPROBE1", "ASSTPROBE1")
+    pre = mid[:mid.index("REASONPROBE")]
+    c["think_open"] = pre[pre.index(c["assistant_prefix"]) + len(c["assistant_prefix"]):]
+    # The thought channel's close ends where the turn's content or calls start: Gemma 4's own templates render the
+    # calls and their results first and the content after them (content_after_calls), some fine-tunes' the content first.
+    c["think_close"] = mid[mid.index("REASONPROBE") + len("REASONPROBE"):].split("<|tool_call>")[0]
+    content_after = agent.index("ASSTPROBE1") > agent.index("<|tool_call>")
+    if content_after:
+        c["content_after_calls"] = True
+    c["think_end"] = c["think_close"].strip()
+    c["history_think"], c["history_think_scope"] = "nonempty", "after_last_query"
+    c["starts_in_reasoning"] = False  # the model opens the thought channel itself (output state 3 detects it)
+    c["tool_decl_open"], c["tool_decl_close"] = "<|tool>", "<tool|>"
+    c["call_marker"] = "<|tool_call>"
+    c["tool_response_open"] = "<|tool_response>"
+    c["tool_item_prefix"], c["tool_value_open"], c["tool_item_suffix"] = "<|tool_response>response:", "{value:", "}<tool_response|>"
+    # Unused generic fields (build.py substitutes them).
+    for k in ("tools_prefix", "tools_suffix", "tool_line_prefix", "tool_separator", "tools_system_separator",
+              "tool_turn_prefix", "tool_turn_suffix", "content_call_separator", "call_separator"):
+        c[k] = ""
+    c["tools_after_system"], c["tools_function_only"] = True, True
+    c["terminal"] = c["suffix"].strip()
+    # Structural tokens control.loom must see in the decoded output (loom-serve strips special tokens).
+    c["nonspecial_tokens"] = ["<|channel>", "<channel|>", "<|tool_call>", "<tool_call|>", '<|"|>']
+    expect = {"tool declaration": T.render([{"role": "user", "content": "U"}], tools=TOOLS[:1]),
+              "tool call": agent}
+    answered = g4_call(CALL1) + c["tool_item_prefix"] + "get_weather{value:" + G4_Q + "TOOLPROBE1" + G4_Q + c["tool_item_suffix"]
+    want = {"tool declaration": "<|tool>" + g4_declaration(TOOLS[0]) + "<tool|>",
+            "tool call": answered + "ASSTPROBE1" if content_after else "ASSTPROBE1" + answered}
+    for k, v in want.items():
+        if v not in expect[k]:
+            raise ProbeError(f"gemma4 {k} syntax differs from the template: {v!r} not in {expect[k]!r}")
+    return c, ["gemma4 format: look-ahead turn closes, tool responses inside the model turn, custom tool syntax"]
+
+
+def g4_none_spelling(T, chat, msgs, tools, kw):
+    """True when the render differs from simulate() only in null argument values: Gemma 4 templates before
+    format_argument's `argument is none` case print None the way the Jinja runtime stringifies it."""
+    ref = T.render(msgs, tools=tools, gen=True, **kw)
+    got = simulate(chat, msgs, tools, gen=True, enable_thinking=kw.get("enable_thinking"))
+    got = re.sub(r"(?<=[:\[,])null(?=[,\]}])", "None", got)
+    return "None" in ref and got in (ref, ref + chat["think_open"])
+
+
 def verify(template_text, chat, bos="", eos=""):
     """Returns [(name, ok, detail)]: template render vs simulate() for each conversation."""
     if chat.get("call_format") == "harmony":
@@ -1076,11 +1392,15 @@ def verify(template_text, chat, bos="", eos=""):
         extra.append(("typed tool declarations", [{"role": "user", "content": "Edit it"}], TYPED_TOOLS))
     if chat["think_open"]:
         extra.append(REASONING_HISTORY)
-    for name, msgs, tools in CONVERSATIONS + extra:
+    for name, msgs, tools in CONVERSATIONS + extra + (GEMMA4_CONVERSATIONS if chat.get("format") == "gemma4" else []):
         for kw in ({},) if chat["thinking"] != "toggle" else ({"enable_thinking": True}, {"enable_thinking": False}):
             label = name + (f" (enable_thinking={kw['enable_thinking']})" if kw else "")
             try:
-                results.append(compare(T, chat, label, msgs, tools, kw))
+                r = compare(T, chat, label, msgs, tools, kw)
+                if r[1] is False and chat.get("format") == "gemma4" and g4_none_spelling(T, chat, msgs, tools, kw):
+                    r = (label, None, "the template prints a null argument as its runtime's None (jinja2 'None', "
+                                      "llama.cpp ''); Loom writes null, as the current Gemma 4 templates do")
+                results.append(r)
             except ProbeError as e:
                 results.append((label, None, f"template refuses: {e}"))
         # Every other reasoning effort the template's instructions support (the default is covered above).
@@ -1650,3 +1970,21 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def raw_from_chat(chat, message, finished, thinking=None, prompt=None):
+    """The benchmark scripts' hook (LOOM_KIT=this dir): rebuild Gemma 4's raw output from Loom's channels.
+    The model opens <|channel>thought\\n itself, except after tool results with thinking on, where the
+    prompt ends with it. It closes reasoning with a bare <channel|> (the template re-renders it as
+    "\\n<channel|>"); Loom's reasoning keeps every byte before it."""
+    reasoning = message.get("reasoning_content") or ""
+    content = message.get("content") or ""
+    calls = "".join(render_call(chat, t["function"]) for t in message.get("tool_calls") or [])
+    answer = content + calls
+    resumed = bool(prompt) and prompt.endswith(chat["think_open"])
+    if not reasoning and not resumed:
+        return answer
+    text = ("" if resumed else chat["think_open"]) + reasoning
+    if answer or finished:
+        text += chat["think_end"] + answer
+    return text

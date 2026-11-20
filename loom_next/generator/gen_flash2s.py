@@ -26,6 +26,7 @@ import sys
 
 _c = json.load(open(os.environ["LLM_CONFIG"]))
 P = "g"
+KVFN = os.environ.get("FLASH2_KV_FN") or f"{P}_kv_offset"   # KV offset function of this layer kind (gen_llm: narrow kinds pack densely)
 KVH, G, D = _c["kv_heads"], _c["heads"] // _c["kv_heads"], _c["head_dim"]
 QH = KVH * G
 WINDOW = _c.get("sliding_window") or 262144
@@ -324,7 +325,7 @@ A(f'''  %m_final, %l_final, {", ".join(f"%o{d}" for d in range(NFH))} = scf.for 
       %key_valid = index.cmp ule, %key_pos, {"%pos_hi" if PARTIAL else "%pos_last"} : index
       %kvals, %vvals = scf.if %key_valid -> (vector<{SEG_W}xf16>, vector<{SEG_W}xf16>) {{
         %kp = index.assume %key_pos [range(%key_pos, 0, 262143)] : index
-        %k_offset = func.call @{P}_kv_offset(%origins, %row, %kp, %blocks, %k_plane, %pool) : (buffer, index, index, index, index, index) -> (offset)
+        %k_offset = func.call @{KVFN}(%origins, %row, %kp, %blocks, %k_plane, %pool) : (buffer, index, index, index, index, index) -> (offset)
         %v_offset = index.add %k_offset, %v_plane_delta : offset
         %k_cache = buffer.view %arena[%k_offset] : buffer -> view<{KVH}x{D}xf16>
         %v_cache = buffer.view %arena[%v_offset] : buffer -> view<{KVH}x{D}xf16>

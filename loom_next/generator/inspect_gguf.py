@@ -184,7 +184,7 @@ if ("blk.0.ffn_norm.weight" not in tensors and "blk.0.post_attention_norm.weight
         and "blk.0.post_ffw_norm.weight" not in tensors and not A("ssm.inner_size")):
     cfg["post_norms"] = False
     cfg["ffn_norm_tensor"] = "post_attention_norm"
-# Gemma 3n/4 geometry (overlays/gemma4's gen_llm.py keys), from this GGUF: a reference package of another size
+# Gemma 3n/4 geometry (gen_llm.py's KIT == "gemma4" keys), from this GGUF: a reference package of another size
 # (find_reference.py apply fills keys inspect leaves out) has other KV-sharing, per-layer-embedding and rope values.
 if arch == "gemma4":
     import math
@@ -476,7 +476,7 @@ print(f"{cfg['name']}: arch={arch} L={L} H={H} heads={heads}/{cfg['kv_heads']} d
 unsupported = [f for f in fmts if f not in formats.DECODES]   # what gen_llm.py decodes (formats.py)
 if unsupported and not CATALOG:
     print("WARNING: no kernels for", unsupported, "- add dequant helpers")
-# Gemma 4's global layers (head_dim 512) take overlays/gemma4's attention.
+# Gemma 4's global layers (head_dim 512) take gen_llm.py's gemma4 attention (gen_flash2s.py at head_dim 512).
 if head_dim not in (64, 128, 256) and not (arch == "gemma4" and head_dim == 512) and not CATALOG:
     print("WARNING: head_dim", head_dim, "is not 64, 128 or 256: the attention kernels support only those")
 if (H % 32 or H > 8192) and not CATALOG:

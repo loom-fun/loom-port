@@ -44,6 +44,9 @@ else:
         "flint": dict(prefix="flint", kvh=4, group=8, sinks=True, window=513, kv_f32=False, gate=False, layers=48),
     }[T]
 P, KVH, G = CFG["prefix"], CFG["kvh"], CFG["group"]
+import kits  # noqa: E402
+KIT = kits.of(_c.get("arch")) if T == "llm" else None
+KVFN = os.environ.get("FLASH2_KV_FN") or f"{P}_kv_offset"   # KV offset function of this layer kind (gen_llm: narrow kinds pack densely)
 D = CFG.get("dim", 128)          # head_dim: 64, 128 or 256
 NF = D // 16                     # 16-dim MMA fragments per head
 DP8 = D + 8                      # padded K-tile row (f16 elements)
@@ -66,24 +69,35 @@ PARTIAL = ROLE == "partial"
 DEEP = flash2_deep_from(_c) if T == "llm" and (ROLE or TS == 1) and not PARTIAL else 0
 W = G * TS                       # waves per workgroup
 LANES = 32 * W
-# K/V staging tiles head_dim over 32*GP slots (GP: W rounded down to a power of two). With a power-of-two wave
-# count every lane stages one slot; otherwise (Qwen3.8: 6 heads per KV head, 12 waves) staging is sized for the
-# power of two below and the extra lanes skip it.
-POW2 = W & (W - 1) == 0
-GP = W if POW2 else 1 << (W.bit_length() - 1)   # non-power-of-two: stage like the power of two below W
-DPT = D * 32 // (32 * GP)        # staged dims per thread per key tile
-TPK = D // DPT                   # threads per key
-SLOTS = 32 * TPK
-PASSES = -(-SLOTS // LANES)      # 1: lanes beyond SLOTS skip staging
-assert D in (64, 128, 256) and DPT >= 1 and TPK * DPT == D, (
-    f"flash2 needs head_dim 64/128/256 and a power-of-two query heads per KV head (got D={D}, G={G}): "
-    "generalize the staging (32*G lanes tile head_dim) before porting this model")
 KT = int(os.environ.get("FLASH2_KT", "32"))   # keys per tile
-# The K staging loop runs KT // 32 passes of 32 keys: KT=16 generated a kernel that stores nothing
-# (empty output for prompts >= 64 tokens). To cut registers, split the output dims instead.
-assert KT % 32 == 0, f"FLASH2_KT={KT}: must be a multiple of 32"
+if KIT == "gemma4":   # one staging pass of KT keys (head_dim 512, 16-key tiles)
+    POW2, SLOTS = True, LANES
+    DPT = D * KT // LANES            # staged dims per thread per key tile (one key per TPK threads)
+    TPK = D // DPT                   # threads per key
+    assert D in (128, 256, 512) and DPT >= 1 and TPK * DPT == D
+else:
+    # K/V staging tiles head_dim over 32*GP slots (GP: W rounded down to a power of two). With a power-of-two wave
+    # count every lane stages one slot; otherwise (Qwen3.8: 6 heads per KV head, 12 waves) staging is sized for the
+    # power of two below and the extra lanes skip it.
+    POW2 = W & (W - 1) == 0
+    GP = W if POW2 else 1 << (W.bit_length() - 1)   # non-power-of-two: stage like the power of two below W
+    DPT = D * 32 // (32 * GP)        # staged dims per thread per key tile
+    TPK = D // DPT                   # threads per key
+    SLOTS = 32 * TPK
+    assert D in (64, 128, 256) and DPT >= 1 and TPK * DPT == D, (
+        f"flash2 needs head_dim 64/128/256 and a power-of-two query heads per KV head (got D={D}, G={G}): "
+        "generalize the staging (32*G lanes tile head_dim) before porting this model")
+    # The K staging loop runs KT // 32 passes of 32 keys: KT=16 generated a kernel that stores nothing
+    # (empty output for prompts >= 64 tokens). To cut registers, split the output dims instead.
+    assert KT % 32 == 0, f"FLASH2_KT={KT}: must be a multiple of 32"
+SPASSES = -(-SLOTS // LANES)     # 1: lanes beyond SLOTS skip staging
+# FLASH2_DO < D: the output dims are split into D/DO passes (workgroup z); each pass recomputes
+# S = K Q^T over all D dims but accumulates only O[:, pass*DO : (pass+1)*DO] (gemma4 head_dim 512).
+DO = int(os.environ.get("FLASH2_DO", D))
+NFO = DO // 16
+PASSES = D // DO
 KB = KT // 16
-VTC, KBYTES, VTBYTES, KT_LESS = KT + 8, KT * (D + 8) * 2, D * (KT + 8) * 2, KT - 1
+VTC, KBYTES, VTBYTES, KT_LESS = KT + 8, KT * (D + 8) * 2, DO * (KT + 8) * 2, KT - 1
 
 # One workgroup per listed tile. The epoch's tile list (g_attention_fallback_list) holds the first token of every
 # 16-token tile inside one span that starts at a position multiple of 16 (tiles[0]: their count, tiles[1 + i]: the
@@ -98,6 +112,17 @@ if PARTIAL:   # at most 2 partial tiles per run of 9 or more tokens: tokens / 4 
   %tiles_count = index.mul %tiles_div, %c4 : index
   kernel.launch.config workgroups(%tiles_count, %ckv, %c1) workgroup_size(%clanes, %c1, %c1) : index
 '''
+if KIT == "gemma4":
+    LAUNCH = LAUNCH.replace("  kernel.launch.config workgroups(%tiles_count, %ckv, %c1)",
+                            "  %cpasses = index.constant {PASSES} : index\n  kernel.launch.config workgroups(%tiles_count, %ckv, %cpasses)")
+PASS_IDS = """  %pass_id = kernel.workgroup.id<z> : index
+  %pass = index.assume %pass_id [range(%pass_id, 0, {PASSES - 1})] : index
+  %cdo = index.constant {DO} : index
+  %doff = index.mul %pass, %cdo : index
+""" if KIT == "gemma4" else ""
+# the output's first column: this pass's dims of the head
+HEAD_COL = ("  %head_col0 = index.mul %head, %cdim : index\n  %head_col = index.add %head_col0, %doff : index\n" if KIT == "gemma4"
+            else "  %head_col = index.mul %head, %cdim : index\n")
 POSHI = """  // The last live position of the block: keys past it are not written yet (stale memory, possibly NaN), so they are
   // staged as zeros, which the causal mask already gives zero weight.
   %hi_c16_i32 = scalar.constant 16 : i32
@@ -194,7 +219,7 @@ if TS == 1:
   %last_slot = index.sub %tokens, %c1 : index
   %kv_id = kernel.workgroup.id<y> : index
   %kv = index.assume %kv_id [range(%kv_id, 0, {KVH - 1})] : index
-''' + LISTED + OWN + '''  %workitem_id = kernel.workitem.id<x> : index
+''' + PASS_IDS + LISTED + OWN + '''  %workitem_id = kernel.workitem.id<x> : index
   %workitem = index.assume %workitem_id [range(%workitem_id, 0, {LANES - 1})] : index
   %wave_id = kernel.subgroup.id : index
   %wave = index.assume %wave_id [range(%wave_id, 0, {G - 1})] : index
@@ -231,7 +256,7 @@ else:
   %tile = index.assume %tile_id [lt(%tile_id, %tile_count)] : index
   %kv_id = kernel.workgroup.id<y> : index
   %kv = index.assume %kv_id [range(%kv_id, 0, {KVH - 1})] : index
-''' + LISTED + '''  %workitem_id = kernel.workitem.id<x> : index
+''' + PASS_IDS + LISTED + '''  %workitem_id = kernel.workitem.id<x> : index
   %workitem = index.assume %workitem_id [range(%workitem_id, 0, {LANES - 1})] : index
   %wave_id = kernel.subgroup.id : index
   %wave = index.assume %wave_id [range(%wave_id, 0, {W - 1})] : index
@@ -286,7 +311,7 @@ A('''kernel.def export("{P}_attention_flash2") @{P}_attention_flash2(%tokens: in
   %k_view = buffer.view %k_tile[%origin] : buffer -> view<{KT}x{DP8}xf16>
   %vt_bytes = index.constant {VTBYTES} : offset
   %vt_tile = buffer.alloca<workgroup> align(16) %vt_bytes : buffer
-  %vt_view = buffer.view %vt_tile[%origin] : buffer -> view<{D}x{VTC}xf16>
+  %vt_view = buffer.view %vt_tile[%origin] : buffer -> view<{DO}x{VTC}xf16>
 
   // Q^T as MMA rhs: lane column = token lane%16, 16 dims per fragment.
   %q_view = buffer.view %q[%origin] : buffer -> view<[%tokens]x{QH}x{NF}x16xf32>
@@ -394,7 +419,7 @@ A('''  %zero8 = vector.splatf 0.0 : vector<8xf32>
 @@STAGING_SLOTS@@
   %kz = vector.splatf 0.0 : vector<{DPT}xf16>
 ''')
-acc = ", ".join(f"%a{d} = %init : vector<8xf32>" for d in range(NF))
+acc = ", ".join(f"%a{d} = %init : vector<8xf32>" for d in range(NFO))
 if CFG["kv_f32"]:
     KV_LOAD = f"""      %k_cache = buffer.view %arena[%k_offset] : buffer -> view<{KVH}x{D}xf32>
       %v_cache = buffer.view %arena[%v_offset] : buffer -> view<{KVH}x{D}xf32>
@@ -415,34 +440,42 @@ if CFG["sinks"]:
 LMAX = "\n".join(["    %lmax_c0 = scalar.addf %lmax0, %zero_f : f32"] + [f"    %lmax_c{kb} = scalar.maxnumf %lmax_c{kb - 1}, %lmax{kb} : f32" for kb in range(1, KB)] + [f"    %lmax = scalar.addf %lmax_c{KB - 1}, %zero_f : f32"])
 LSUM = "\n".join(["    %lsum_c0 = scalar.addf %ls0, %zero_f : f32"] + [f"    %lsum_c{kb} = scalar.addf %lsum_c{kb - 1}, %ls{kb} : f32" for kb in range(1, KB)] + [f"    %lsum = scalar.addf %lsum_c{KB - 1}, %zero_f : f32"])
 KEYMAX = "%pos_hi" if PARTIAL else "%pos_last"   # a partial tile stages no key past its last live position
+# V^T holds the pass's DO dims: a thread stages its V dims only when they fall in [doff, doff + DO)
+V_PASS = """    %v_lo = index.cmp uge, %st_dim, %doff : index
+    %v_end = index.add %doff, %cdo : index
+    %v_hi = index.cmp ult, %st_dim, %v_end : index
+    %v_in = scalar.andi %v_lo, %v_hi : i1
+    scf.if %v_in {
+    %st_rel = index.sub %st_dim, %doff : index
+""" if KIT == "gemma4" else ""
 STAGE = f"""    %key_pos = index.add %tile_first, %st_key : index
     %key_valid = index.cmp ule, %key_pos, {KEYMAX} : index
     %kvals, %vvals = scf.if %key_valid -> (vector<{DPT}xf16>, vector<{DPT}xf16>) {{
       %kp = index.assume %key_pos [range(%key_pos, 0, 262143)] : index
-      %k_offset = func.call @{P}_kv_offset(%origins, %row, %kp, %blocks, %k_plane, %pool) : (buffer, index, index, index, index, index) -> (offset)
-      %v_offset = func.call @{P}_kv_offset(%origins, %row, %kp, %blocks, %v_plane, %pool) : (buffer, index, index, index, index, index) -> (offset)
+      %k_offset = func.call @{KVFN}(%origins, %row, %kp, %blocks, %k_plane, %pool) : (buffer, index, index, index, index, index) -> (offset)
+      %v_offset = func.call @{KVFN}(%origins, %row, %kp, %blocks, %v_plane, %pool) : (buffer, index, index, index, index, index) -> (offset)
 {KV_LOAD}
       scf.yield %kh, %vh : vector<{DPT}xf16>, vector<{DPT}xf16>
     }} else {{
       scf.yield %kz, %kz : vector<{DPT}xf16>, vector<{DPT}xf16>
     }}
     vector.store %kvals, %k_view[%st_key, %st_dim] : vector<{DPT}xf16>, view<{KT}x{DP8}xf16>
-    scf.for %j = [%c0 to %cdpt step %c1] unroll {{
+{V_PASS}    scf.for %j = [%c0 to %cdpt step %c1] unroll {{
       %vj = vector.extract %vvals[%j] : vector<{DPT}xf16> -> f16
-      %vt_row_value = index.add %st_dim, %j : index
-      %vt_row = index.assume %vt_row_value [range(%vt_row_value, 0, {D - 1})] : index
-      view.store %vj, %vt_view[%vt_row, %st_key] : f16, view<{D}x{VTC}xf16>
+      %vt_row_value = index.add {"%st_rel" if KIT == "gemma4" else "%st_dim"}, %j : index
+      %vt_row = index.assume %vt_row_value [range(%vt_row_value, 0, {DO - 1})] : index
+      view.store %vj, %vt_view[%vt_row, %st_key] : f16, view<{DO}x{VTC}xf16>
     }}
-"""
+{"    }" + chr(10) if KIT == "gemma4" else ""}"""
 def staging_slots():
     if POW2:
         return f'''  %st_key_value = index.div %workitem, %ctpk : index
-  %st_key = index.assume %st_key_value [range(%st_key_value, 0, 31)] : index
+  %st_key = index.assume %st_key_value [range(%st_key_value, 0, {KT_LESS if KIT == "gemma4" else 31})] : index
   %st_seg = index.rem %workitem, %ctpk : index
   %st_dim_value = index.mul %st_seg, %cdpt : index
   %st_dim = index.assume %st_dim_value [range(%st_dim_value, 0, {D - DPT})] : index'''
     out = [f"  %c_slots = index.constant {SLOTS} : index\n  %c_slots_less = index.constant {SLOTS - 1} : index"]
-    for p in range(PASSES):
+    for p in range(SPASSES):
         out.append(f'''  %st_add_p{p} = index.constant {p * LANES} : index
   %st_slot_p{p} = index.add %workitem, %st_add_p{p} : index
   %st_live_p{p} = index.cmp ult, %st_slot_p{p}, %c_slots : index
@@ -455,28 +488,33 @@ def staging_slots():
     return "\n".join(out)
 
 
-A(f'''  %m_final, %l_final, {", ".join(f"%o{d}" for d in range(NF))} = scf.for %kt = [%c0 to %key_tiles step %c1](%m = {M_INIT} : f32, %l = {L_INIT} : f32, {acc}) -> (f32, f32, {", ".join(["vector<8xf32>"] * NF)}) {{
+A(f'''  %m_final, %l_final, {", ".join(f"%o{d}" for d in range(NFO))} = scf.for %kt = [%c0 to %key_tiles step %c1](%m = {M_INIT} : f32, %l = {L_INIT} : f32, {acc}) -> (f32, f32, {", ".join(["vector<8xf32>"] * NFO)}) {{
     %tile_first = index.madd %kt, %ckt, %key_low : index
 ''')
 assert POW2 or KT == 32, "guarded staging is generated for 32-key tiles"
-for p in range(0 if POW2 else PASSES):   # non-power-of-two group: guarded staging passes
+for p in range(0 if POW2 else SPASSES):   # non-power-of-two group: guarded staging passes
     t = STAGE.replace("%st_key", f"%st_key_p{p}").replace("%st_dim", f"%st_dim_p{p}")
     for name in ("%key_pos", "%key_valid", "%kvals", "%vvals", "%k_offset", "%v_offset", "%k_cache", "%v_cache", "%kh", "%vh", "%kf", "%vf", "%vj", "%vt_row"):
         t = t.replace(name, f"{name}_p{p}")
     t = t.replace("%kp ", f"%kp_p{p} ").replace("%kp,", f"%kp_p{p},").replace("%j ", f"%j_p{p} ").replace("%j]", f"%j_p{p}]").replace("%j :", f"%j_p{p} :")
     A(f"    scf.if %st_live_p{p} {{\n" + t.replace("\n    ", "\n      ") + "    }")
-for sp in range(KT // 32 if POW2 else 0):
+for sp in range(1 if KIT == "gemma4" else KT // 32 if POW2 else 0):
     A(f'''    %spo{sp} = index.constant {sp * 32} : index
     %st_key{sp} = index.add %st_key, %spo{sp} : index
 ''' + STAGE.replace("%st_key", f"%st_key{sp}").replace("%key_pos", f"%key_pos{sp}").replace("%key_valid", f"%key_valid{sp}").replace("%kvals", f"%kvals{sp}").replace("%vvals", f"%vvals{sp}").replace("%kp ", f"%kp{sp} ").replace("%kp,", f"%kp{sp},").replace("%k_offset", f"%k_offset{sp}").replace("%v_offset", f"%v_offset{sp}").replace("%k_cache", f"%k_cache{sp}").replace("%v_cache", f"%v_cache{sp}").replace("%kh", f"%kh{sp}").replace("%vh", f"%vh{sp}").replace("%kf", f"%kf{sp}").replace("%vf", f"%vf{sp}").replace("%vj", f"%vj{sp}").replace("%vt_row", f"%vt_row{sp}").replace("%j ", f"%j{sp} ").replace("%j]", f"%j{sp}]").replace("%j :", f"%j{sp} :"))
 A(f'''    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
     %tf32 = index.cast %tile_first : index to i32''')
-if Q_IN_LOOP:
+if Q_IN_LOOP and KIT != "gemma4":
     A("\n".join("  " + line for line in QLOAD.split("\n")))
 VALID = "    %valid{kb} = vector.andi %causal{kb}, %winok{kb} : vector<8xi1>"
 for kb in range(KB):
     acc_name = "%init"
     for c in range(NF):
+        if Q_IN_LOOP and kb == 0 and KIT == "gemma4":   # each Q fragment loaded right before its first MMA
+            A("\n".join("  " + l for l in f'''%qc{c} = index.constant {c} : index
+%qraw{c} = vector.load %q_view[%q_token, %head, %qc{c}, %c0] : view<[%tokens]x{QH}x{NF}x16xf32> -> vector<16xf32>
+%qh{c} = vector.fptrunc %qraw{c} : vector<16xf32> to vector<16xf16>
+%qf{c} = vector.fragment<rhs> %qh{c} shape [%c16, %c16] : vector<16xf16>'''.split("\n")))
         A(f'''    %kl{kb}_{c} = vector.fragment.load<lhs> %k_view[%kb{kb}_row, %d{c}] shape [%c16, %c16] : view<{KT}x{DP8}xf16> -> vector<16xf16>
     %s{kb}_{c} = vector.mma %kl{kb}_{c}, %qf{c}, {acc_name} : vector<16xf16>, vector<16xf16>, vector<8xf32>''')
         acc_name = f"%s{kb}_{c}"
@@ -523,7 +561,7 @@ A(LSUM + '''
 # block with masked keys (the diagonal block; the window's lower edge) runs once per query column with V zeroed at that
 # column's masked keys, keeping that column's result. A token's output then depends on its own keys only, whatever
 # tile it sits in and whatever the memory past the keys holds.
-for d in range(NF):
+for d in range(NFO):
     A(f"    %os{d} = vector.mulf %a{d}, %alpha_v : vector<8xf32>")
 A("""    %pos0_i32 = index.cast %pos0 : index to i32
     %pos15_i32 = scalar.addi %pos0_i32, %c15_i32m : i32
@@ -540,8 +578,8 @@ EDGE_ZERO = os.environ.get("FLASH2_EDGE_ZERO", "0") == "1"
 NEED_OP = ("scalar.ori", "%nb_edge") if EDGE_ZERO else ("scalar.andi", "%nb_live")
 for kb in range(KB):
     last = kb == KB - 1
-    ins = [f"%os{d}" if kb == 0 else f"%on{d}_{kb - 1}" for d in range(NF)]
-    outs = [f"%on{d}" if last else f"%on{d}_{kb}" for d in range(NF)]
+    ins = [f"%os{d}" if kb == 0 else f"%on{d}_{kb - 1}" for d in range(NFO)]
+    outs = [f"%on{d}" if last else f"%on{d}_{kb}" for d in range(NFO)]
     A(f"""    %nb_last{kb} = scalar.addi %base{kb}, %c15_i32m : i32
     %nb_diag{kb} = scalar.cmpi sgt, %nb_last{kb}, %pos0_i32 : i32
     %nb_win{kb} = scalar.cmpi slt, %base{kb}, %win_lo15 : i32
@@ -551,8 +589,8 @@ for kb in range(KB):
     %nb_diag_live{kb} = scalar.andi %nb_diag{kb}, %nb_live{kb} : i1
     %nb_edge{kb} = scalar.andi %nb_wins{kb}, %nb_live{kb} : i1
     %need{kb} = {NEED_OP[0]} %nb_diag_live{kb}, {NEED_OP[1]}{kb} : i1
-    {", ".join(outs)} = scf.if %need{kb} -> ({", ".join(["vector<8xf32>"] * NF)}) {{""")
-    for d in range(NF):   # one loop over the 16 query columns per dim fragment keeps the registers of one fragment live
+    {", ".join(outs)} = scf.if %need{kb} -> ({", ".join(["vector<8xf32>"] * NFO)}) {{""")
+    for d in range(NFO):   # one loop over the 16 query columns per dim fragment keeps the registers of one fragment live
         A(f"""      %ac{d}_{kb} = scf.for %mc_{d}_{kb} = [%c0 to %c16 step %c1](%acc{d}_{kb} = {ins[d]} : vector<8xf32>) -> (vector<8xf32>) {{
         %mci{d}_{kb} = index.cast %mc_{d}_{kb} : index to i32
         %qc{d}_{kb} = scalar.addi %pos0_i32, %mci{d}_{kb} : i32
@@ -565,21 +603,21 @@ for kb in range(KB):
         %mlo{d}_{kb} = vector.cmpi sge, %iota16, %lo_v{d}_{kb} : vector<16xi32> -> vector<16xi1>
         %m{d}_{kb} = vector.andi %mhi{d}_{kb}, %mlo{d}_{kb} : vector<16xi1>
         %isc{d}_{kb} = scalar.cmpi eq, %lane_col32m, %mci{d}_{kb} : i32
-        %vl{d}_{kb} = vector.fragment.load<lhs> %vt_view[%d{d * 16 if d else 0}r, %kb{kb}_row] shape [%c16, %c16] : view<{D}x{{VTC}}xf16> -> vector<16xf16>
+        %vl{d}_{kb} = vector.fragment.load<lhs> %vt_view[%d{d * 16 if d else 0}r, %kb{kb}_row] shape [%c16, %c16] : view<{DO}x{{VTC}}xf16> -> vector<16xf16>
         %vs{d}_{kb} = vector.select %m{d}_{kb}, %vl{d}_{kb}, %zero16h : vector<16xf16>
         %vm{d}_{kb} = vector.fragment<lhs> %vs{d}_{kb} shape [%c16, %c16] : vector<16xf16>
         %rm{d}_{kb} = vector.mma %vm{d}_{kb}, %pt{kb}, {ins[d]} : vector<16xf16>, vector<16xf16>, vector<8xf32>
         %acn{d}_{kb} = scf.select %isc{d}_{kb}, %rm{d}_{kb}, %acc{d}_{kb} : vector<8xf32>
         scf.yield %acn{d}_{kb} : vector<8xf32>
       }}""")
-    yv = ", ".join(f"%ac{d}_{kb}" for d in range(NF)); vt = ", ".join(["vector<8xf32>"] * NF)
+    yv = ", ".join(f"%ac{d}_{kb}" for d in range(NFO)); vt = ", ".join(["vector<8xf32>"] * NFO)
     A(f"      scf.yield {yv} : {vt}" + chr(10) + "    } else {")
-    for d in range(NF):
-        A(f"      %vl{d}_{kb} = vector.fragment.load<lhs> %vt_view[%d{d * 16 if d else 0}r, %kb{kb}_row] shape [%c16, %c16] : view<{D}x{{VTC}}xf16> -> vector<16xf16>\n      %pl{d}_{kb} = vector.mma %vl{d}_{kb}, %pt{kb}, {ins[d]} : vector<16xf16>, vector<16xf16>, vector<8xf32>")
-    yp = ", ".join(f"%pl{d}_{kb}" for d in range(NF))
+    for d in range(NFO):
+        A(f"      %vl{d}_{kb} = vector.fragment.load<lhs> %vt_view[%d{d * 16 if d else 0}r, %kb{kb}_row] shape [%c16, %c16] : view<{DO}x{{VTC}}xf16> -> vector<16xf16>\n      %pl{d}_{kb} = vector.mma %vl{d}_{kb}, %pt{kb}, {ins[d]} : vector<16xf16>, vector<16xf16>, vector<8xf32>")
+    yp = ", ".join(f"%pl{d}_{kb}" for d in range(NFO))
     A(f"      scf.yield {yp} : {vt}" + chr(10) + "    }")
 A('''    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-    scf.yield %m_new, %l_new, ''' + ", ".join(f"%on{d}" for d in range(NF)) + " : f32, f32, " + ", ".join(["vector<8xf32>"] * NF) + '''
+    scf.yield %m_new, %l_new, ''' + ", ".join(f"%on{d}" for d in range(NFO)) + " : f32, f32, " + ", ".join(["vector<8xf32>"] * NFO) + '''
   }
 @@MINE@@  // O^T / l (lane-uniform), gate, and store through a transposed strided view:
   // element (dim row, token column) -> out[first_token + col, head*128 + row].
@@ -590,21 +628,20 @@ A('''    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
   %out_layout = encoding.layout.strided [%c1, %c4096] : encoding<layout>
   %out_first_a = index.mul %first_token, %c4096 : index
   %cdim = index.constant {D} : index
-  %head_col = index.mul %head, %cdim : index
-  %out_first = index.add %out_first_a, %head_col : index
+''' + HEAD_COL + '''  %out_first = index.add %out_first_a, %head_col : index
   %four = index.constant 4 : offset
   %out_offset = index.scale %out_first, %four : index, offset -> offset
-  %out_view = buffer.view %out[%out_offset] : buffer -> view<{D}x16xf32, %out_layout>''' + ("\n  %gate_view = buffer.view %gate[%out_offset] : buffer -> view<{D}x16xf32, %out_layout>" if CFG["gate"] else ""))
-for d in range(NF):
+  %out_view = buffer.view %out[%out_offset] : buffer -> view<{DO}x16xf32, %out_layout>''' + ("\n  %gate_view = buffer.view %gate[%out_offset] : buffer -> view<{DO}x16xf32, %out_layout>" if CFG["gate"] else ""))
+for d in range(NFO):
     r = f"%d{d * 16 if d else 0}r"
     act = (f"\n  %gs{d} = vector.logisticf<afn> %gf{d} : vector<8xf32>" if CFG.get("gate_act", "sigmoid") == "sigmoid"
            else f"\n  %gs{d} = vector.addf %gf{d}, %zero_v8 : vector<8xf32>")   # softplus: the gate holds the value
     gate_txt = f"""
-  %gf{d} = vector.fragment.load<result> %gate_view[{r}, %c0] shape [%c16, %c16] : view<{D}x16xf32, %out_layout> -> vector<8xf32>{act}
+  %gf{d} = vector.fragment.load<result> %gate_view[{r}, %c0] shape [%c16, %c16] : view<{DO}x16xf32, %out_layout> -> vector<8xf32>{act}
   %of{d} = vector.mulf %ou{d}, %gs{d} : vector<8xf32>""" if CFG["gate"] else f"""
   %of{d} = vector.addf %ou{d}, %zero_v8 : vector<8xf32>"""
     A(f'''  %ou{d} = vector.mulf %o{d}, %inv_v : vector<8xf32>{gate_txt}
-  vector.fragment.store<result> %of{d}, %out_view[{r}, %c0] shape [%c16, %c16] : vector<8xf32>, view<{D}x16xf32, %out_layout>''')
+  vector.fragment.store<result> %of{d}, %out_view[{r}, %c0] shape [%c16, %c16] : vector<8xf32>, view<{DO}x16xf32, %out_layout>''')
 A("  }\n" * (2 if TS > 1 else 1) + "  kernel.return\n}\n")
 QTOKEN = """%q_token_value = index.add %first_token, %lane_col : index
   %q_token = index.assume %q_token_value [lt(%q_token_value, %tokens)] : index"""
@@ -649,8 +686,8 @@ consts += "".join(f"  %d{i}i = index.constant {i} : index\n" for i in range(8))
 consts += "  %c15_i32m = scalar.constant 15 : i32\n  %c1_i32m = scalar.constant 1 : i32\n  %far_below = scalar.constant -1000000 : i32\n"
 consts += "".join(f"  %kb{kb}_row = index.constant {kb * 16} : index\n  %kbo{kb} = scalar.constant {kb * 16} : i32\n" for kb in range(KB))
 text = text.replace("  %tile_count = index.div %tokens, %c16 : index\n", consts + "  %tile_count = index.div %tokens, %c16 : index\n", 1)
-for key, value in {"{KT_LESS}": KT - 1, "{KT}": KT, "{KBYTES}": KT * (D + 8) * 2, "{VTBYTES}": D * (KT + 8) * 2,
-                   "{DP8}": D + 8, "{D}": D, "{NF}": NF, "{D - DPT}": D - DPT, "{D - 1}": D - 1, "{QH * D}": QH * D, "{SCALE}": repr(D ** -0.5), "{VTC}": KT + 8, "{P}": P, "{KVH}": KVH, "{LANES}": LANES, "{G}": G, "{W - 1}": W - 1, "{TS}": TS, "{TS - 1}": TS - 1, "{TPK}": TPK, "{DPT}": DPT,
+for key, value in {"{KT_LESS}": KT - 1, "{KT}": KT, "{KBYTES}": KT * (D + 8) * 2, "{VTBYTES}": DO * (KT + 8) * 2, "{DO - 1}": DO - 1,
+                   "{DP8}": D + 8, "{DO}": DO, "{PASSES}": PASSES, "{PASSES - 1}": PASSES - 1, "{D}": D, "{NF}": NF, "{D - DPT}": D - DPT, "{D - 1}": D - 1, "{QH * D}": QH * D, "{SCALE}": os.environ.get("FLASH2_SCALE") or repr(D ** -0.5), "{VTC}": KT + 8, "{P}": P, "{KVFN}": KVFN, "{KVH}": KVH, "{LANES}": LANES, "{G}": G, "{W - 1}": W - 1, "{TS}": TS, "{TS - 1}": TS - 1, "{TPK}": TPK, "{DPT}": DPT,
                    '{CFG["layers"]}': CFG["layers"], '{CFG["window"]}': CFG["window"], '{CFG["window"] - 1}': CFG["window"] - 1,
                    "{G - 1}": G - 1, "{QH}": QH, "{QH - 1}": QH - 1, "{QH * 128}": QH * 128, "{KVH - 1}": KVH - 1, "{LANES - 1}": LANES - 1, "{128 - DPT}": 128 - DPT,
                    '{"%sinks" if CFG["sinks"] else "%gate"}': "%sinks" if CFG["sinks"] else "%gate"}.items():
@@ -665,10 +702,9 @@ if PARTIAL:
   %cqd = index.constant """ + str(QH * D) + """ : index
   %out_flat = buffer.view %out[%origin] : buffer -> view<[%tokens]x""" + str(QH * D) + """xf32>
 """ + ("  %gate_flat = buffer.view %gate[%origin] : buffer -> view<[%tokens]x" + str(QH * D) + "xf32>\n" if CFG["gate"] else "") + """  %cdim = index.constant """ + str(D) + """ : index
-  %head_col = index.mul %head, %cdim : index
-  %col_base = index.add %head_col, %lane_half : index
+""" + HEAD_COL + """  %col_base = index.add %head_col, %lane_half : index
   scf.if %slot_ok {"""]
-    for d in range(NF):
+    for d in range(NFO):
         E.append(f"    %ou{d} = vector.mulf %o{d}, %inv_v : vector<8xf32>")
         if CFG["gate"]:
             for i in range(8):
@@ -744,6 +780,8 @@ func.def inline @{P}_pair_deep(%info: buffer, %tokens: index, %first: index) -> 
 }}
 """) + open(out_path + ".deep").read()
     os.remove(out_path + ".deep")
+if os.environ.get("FLASH2_NAME"):
+    text = text.replace(f"{P}_attention_flash2", os.environ["FLASH2_NAME"])
 if R4 and not ROLE:
     text = twin_names(text)
 elif not R4 and not ROLE and os.environ.get("LOOM_RDNA4", "1") != "0":   # the gfx12 twins K_rdna4 (flash2_rdna4.py) follow the kernels
