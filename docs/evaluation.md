@@ -78,7 +78,7 @@ With every published input given back, six packages are identical in every kerne
 * **The two Ornith-1.5 MoE models (`mtp`):** their GGUFs do have MTP layers, which the generator records. The published
   packages draft with DFlash instead, which `drafters.json` records.
 * **Qwen3.8-Flash-Next (`catalog`, `serve`, `mtp`, `mrope`):** a hand-written catalog package. `catalog.py` writes these
-  keys from the overlay's `catalog/catalog.json` during the build.
+  keys from `loom_next/catalogs/qwen4exp/catalog/catalog.json` during the build.
 
 ### The per-GPU presets
 
@@ -110,7 +110,7 @@ No published package. Its inputs:
 
 * **The model's files:** the GGUF header (and the mmproj header) read over HTTP, and a `tokenizer.json` from the base
   model's repo whose added tokens match the GGUF vocabulary.
-* **The generator:** `loom_next/generator/`, the architecture's overlay, `loom_next/choices/` (rules per architecture,
+* **The generator:** `loom_next/generator/` (with the architecture's kit code), `loom_next/catalogs/`, `loom_next/choices/` (rules per architecture,
   facet and device; a model node only applies to the model whose slug it names), `loom_next/support.json`, the
   record of what was validated on hardware, and `loom_next/drafters.json`, the drafter measured for each GGUF repo.
   The support record is how `port` decides to stop; it holds requirement units (architectures, tensor roles, weight
@@ -133,7 +133,7 @@ Those corrections are now part of the generator itself:
 | Flint: the turn openers end a reply | 1 | the flint kit (`generator/kits.py`) |
 | Muse-Glimmer's ATEM chat block | 1 | `generator/chat/atem.json` (glimmer kit, verified against the template) |
 | the speed settings of gemma-4-E2B and Muse-Glimmer | 2 | `loom_next/choices/model/<slug>/` |
-| the RoPE type of qwen2vl, qwen3vl, muse-glimmer, lfm2moe and lfm3, and Gemma 4's head_dim 512 | 14 | `inspect_gguf.py` and the overlays no longer warn about them |
+| the RoPE type of qwen2vl, qwen3vl, muse-glimmer, lfm2moe and lfm3, and Gemma 4's head_dim 512 | 14 | `inspect_gguf.py` no longer warns about them |
 
 Before this, loom-next learned the corrections from the published configs and replayed them. Each model was hidden in
 turn, with the rules learned from the other 51: 46/52 came out identical, and the other 6 were flagged before building.

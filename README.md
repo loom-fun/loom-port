@@ -1,7 +1,7 @@
 # loom-next
 
 **`port` reads no published package.** Its inputs are the model's own files (GGUF and mmproj headers, tokenizer)
-and the generator's (`loom_next/generator/`, `overlays/`, `choices/`, `support.json`, `drafters.json`). It runs with
+and the generator's (`loom_next/generator/`, `catalogs/`, `choices/`, `support.json`, `drafters.json`). It runs with
 `corpus/` and `hub/` deleted.
 
 **Built exactly as `port` builds them, 43 of the 52 GGUF models published on
@@ -51,16 +51,16 @@ header:
    sizing; the 16 GB class and the Radeon 890M take the context measured on those GPUs
    (`loom_next/choices/device/<family>/<device>/results.json`), so a model never measured there gets none.
 
-When a new model needs something the generator doesn't do yet, the fix goes into the generator (or an architecture's
-overlay, or the choices in `loom_next/choices/`), and `evaluate --use all` checks that the 52 published models still
-come out identical.
+When a new model needs something the generator doesn't do yet, the fix goes into the generator (code only one
+architecture needs is gated on its kit, `KIT == "<kit>"`, see `generator/kits.py`) or the choices in
+`loom_next/choices/`, and `evaluate --use all` checks that the 52 published models still come out identical.
 
 Example triage output:
 
 ```
 == unsloth/Qwen3-32B-GGUF  (arch qwen3)
 kernels : 79% already validated, 21% re-specialized by the generator, 0% new
-config  : inspect_gguf.py (overlay none)
+config  : inspect_gguf.py (kit none)
 chat    : derived from the template, every probe OK or unsupported by it
 verdict : NO LLM - build, then the golden/e2e check (every kernel has a validated twin)
 ```
@@ -161,14 +161,14 @@ inputs. See [docs/evaluation.md](docs/evaluation.md).
 | `loom_next/triage.py`, `port.py`, `evaluate.py`, `record.py` | one module per command; `triage.stops` decides when `port` stops |
 | `loom_next/coverage.py`, `support.py`, `support.json` | the "N% already validated" estimate, the kernels no validated model has, and the record of the validated models (loom-fun's and loom-next's, with their evidence) |
 | `loom_next/drafters.py`, `drafters.json` | the drafter measured on hardware for each GGUF repo (imported from the loom-fun packages) |
-| `loom_next/workspace.py` | sets up a build workspace (generator + overlay + patch) and runs it |
+| `loom_next/workspace.py` | runs the generator in place on header stubs in a work directory |
 | `loom_next/corpus.py`, `gguf_header.py`, `hf.py`, `loom_ir.py` | reading the corpus (for `evaluate`), GGUF headers, Hugging Face repos and `.loom` kernels |
-| `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets (`presets.py`) |
-| `loom_next/overlays/` | per-architecture additions to the generator (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `lfm2moe`, `qwen4exp`) |
+| `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets (`presets.py`); per-architecture code gated on the kits of `kits.py` (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `lfm2moe`) |
+| `loom_next/catalogs/` | hand-written catalog packages served instead of generated programs (`qwen4exp`) |
 | `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves, and the devices (memory, build budget, preset source, measured results) |
 | `corpus/` | the test set of `evaluate`, not an input of `port`: every published model's header dumps, published config and tokenizer (`headers/`), build settings (`models.json`) |
 | `hub/` | the published loom-fun packages (Loom 0.2.0), without weights: what `evaluate` compares with |
 
-The generator, overlays and choices started as a copy of [loom-skills](https://github.com/loom-fun/loom-skills) at tag
+The generator and choices started as a copy of [loom-skills](https://github.com/loom-fun/loom-skills) at tag
 `sdk0.2.0-u5` (commit `33c407da`, MIT, see `LICENSE-loom-skills` and `THIRD_PARTY_NOTICES.md`). loom-next doesn't depend
 on loom-skills; all changes are made here.
