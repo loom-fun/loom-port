@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import catalog  # noqa: E402
 import chat_probe  # noqa: E402
 import formats  # noqa: E402
+import kits  # noqa: E402
 
 # A workspace with a catalog package (overlays/qwen4exp) serves hand-written programs: the generator's kernel coverage
 # warnings (architecture, head_dim, formats) don't apply to it.
@@ -24,7 +25,7 @@ CATALOG = catalog.find() is not None
 # Architectures whose RoPE type and layout the generator was checked against (llama.cpp src/models/<arch>.cpp); an
 # overlay adds its own.
 KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3", "qwen3moe",
-               "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3"}
+               "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3", "flint"}
 
 path, out = sys.argv[1], sys.argv[2]
 r = gguf.GGUFReader(path)
@@ -45,6 +46,7 @@ def field(key, default=None):
 
 
 arch = field("general.architecture")
+KIT = kits.of(arch)
 A = lambda k, d=None: field(f"{arch}.{k}", d)
 tensors = {}
 for t in ALL_TENSORS:
@@ -325,6 +327,11 @@ if _other or len(set(_qkv.values())) > 1 or (any(_qkv.values()) and cfg["attn_ga
 elif _attn and _qkv[_attn[0]]:
     cfg["attn_bias"] = list(_qkv[_attn[0]])
     print(f"attention biases: {cfg['attn_bias']} (added by g_qk_rope_store)")
+# Per-layer RoPE pattern (flint: false = NoPE on the full-attention layers).
+if KIT == "flint":
+    rpat = A("attention.rope_pattern", A("rope_pattern"))
+    if isinstance(rpat, list) and len(rpat) == L:
+        cfg["nope_layers"] = [i for i, r in enumerate(rpat) if not r]
 # Attention sinks (one learned logit per query head, added to the softmax denominator).
 cfg["attn_sinks"] = "blk.0.attn_sinks.weight" in tensors
 # MoE FFN (gen_moe.py) after the leading dense layers: router (f32/bf16), top-k, optional selection bias, shared
@@ -416,6 +423,20 @@ if template:
             print("WARNING: the derived chat block does not reproduce the template (FAIL above); fix it by hand")
     except (chat_probe.ProbeError, ValueError, KeyError, TypeError, jinja2.TemplateError) as e:
         print("WARNING: chat template not derivable automatically:", e)
+if KIT == "flint":
+    # End-of-generation ids from the GGUF (<|end_of_text|>, <|user|>, <|observation|>, <|developer|>).
+    eog = field("tokenizer.ggml.eog_token_ids")
+    if isinstance(eog, list):
+        cfg["extra_eos_ids"] = sorted(set(cfg["extra_eos_ids"]) | {int(i) for i in eog if int(i) != eos})
+    # Flint's turns have no closing token: a reply ends where the next turn opens (a GGUF without eog_token_ids leaves
+    # them out). After tool calls that is the tool-result opener, after an answer the user turn.
+    cfg["extra_eos_ids"] = sorted(set(cfg["extra_eos_ids"]) | {tokens.index(t) for t in ("<|user|>", "<|observation|>", "<|developer|>")
+                                                                 if t in tokens} - {eos})
+    if cfg["chat"] is not None:
+        cfg["chat"].update(stop_after_calls="<|observation|>", stop_after_answer="<|user|>")
+    # A chat format without a message suffix needs a terminal marker: the EOS token text.
+    if cfg["chat"] is not None and not cfg["chat"].get("terminal") and eos is not None:
+        cfg["chat"]["terminal"] = tokens[eos]
 fmts = sorted({v["type"] for k, v in tensors.items() if k.endswith(".weight") and len(v["shape"]) == 2})
 print(f"{cfg['name']}: arch={arch} L={L} H={H} heads={heads}/{cfg['kv_heads']} d={head_dim} ffn={cfg['ffn']} vocab={vocab} formats={fmts}")
 unsupported = [f for f in fmts if f not in formats.DECODES]   # what gen_llm.py decodes (formats.py)

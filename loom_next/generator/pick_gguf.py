@@ -13,8 +13,8 @@ Q8_0 because every Q4 file used formats the kit lacked). Within the tier:
      downloaded but the same quant of the same model is cached under another repo (bartowski/ next to unsloth/),
      STOP and name that repo: port it instead of downloading. Then
   2. files whose tensor formats the generator decodes (formats.py: F32/F16/BF16 + Q4_K/Q5_K/Q6_K/Q8_0/Q4_0/Q5_0/IQ4_NL/IQ4_XS/Q3_K/IQ3_S;
-     read from the local file, or from the header by HTTP range request), plus what the overlay for the file's
-     architecture decodes (overlays/*/formats.json, e.g. gemma4: BF16), then the preference order;
+     read from the local file, or from the header by HTTP range request), plus what the kit for the file's
+     architecture decodes (kits.FORMATS, e.g. gemma4: BF16), then the preference order;
   and the file must FIT: 2 x file + 8 GiB <= min(GTT, 60 % of RAM) - LOOM_RESERVED_GIB.
 No supported file in the tier: STOP (exit 1) naming the missing formats (add them to formats.py and the generators).
 Same-tier files of this model cached under other repos (e.g. bartowski/ next to unsloth/) are listed as a NOTE.
@@ -31,6 +31,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import formats  # noqa: E402
+import kits  # noqa: E402
 
 SUPPORTED = {f.upper() for f in formats.DECODES}   # GGUF type names gen_llm.py decodes (formats.py)
 PREF = ["Q4_K_M", "Q4_K_S", "Q5_K_M", "Q5_K_S", "Q6_K", "Q8_0",
@@ -66,19 +67,10 @@ def _arch(reader):
 
 
 def example_formats():
-    """{arch: {"decodes", "lacks", "hint"}} from overlays/*/formats.json: a model with an overlay is generated with
-    it, and the overlay decodes some formats the base generator doesn't (gemma4: BF16) and lacks some in its own kernels
-    (gemma4: IQ4_NL per-layer embeddings)."""
-    out = {}
-    ref = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "overlays")
-    for f in glob.glob(os.path.join(ref, "*", "formats.json")):
-        try:
-            d = json.load(open(f))
-            out[d["arch"]] = {"decodes": set(d.get("decodes", [])), "lacks": set(d.get("lacks", [])),
-                              "hint": d.get("hint", "")}
-        except (OSError, ValueError, KeyError):
-            pass
-    return out
+    """{arch: {"decodes", "lacks", "hint"}} from kits.FORMATS: a kit decodes some formats the base generator doesn't
+    (gemma4: BF16) and lacks some in its own kernels (gemma4: IQ4_NL per-layer embeddings)."""
+    return {a: {"decodes": set(d.get("decodes", [])), "lacks": set(d.get("lacks", [])), "hint": d.get("hint", "")}
+            for a, d in kits.FORMATS.items()}
 
 
 def header_stub(repo, path, size, f):

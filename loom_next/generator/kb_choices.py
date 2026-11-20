@@ -20,6 +20,7 @@ import json
 import os
 import sys
 
+import kits
 import provenance
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,11 +42,6 @@ def load_resolver(kb_root):
     return mod
 
 
-def kit_example(kit=HERE):
-    """The overlay (gemma4, lfm2moe, ...) a workspace was made with (PROVENANCE.json), else None."""
-    return provenance.read(kit).get("overlay")
-
-
 def apply(cfg, draft_kind, environ=None, kit=None, devices=None, kit_dir=HERE, slug=None):
     environ = os.environ if environ is None else environ
     root = find_kb_root(kit_dir)
@@ -53,7 +49,7 @@ def apply(cfg, draft_kind, environ=None, kit=None, devices=None, kit_dir=HERE, s
         sys.exit("choices not found: set LOOM_CHOICES to loom_next/choices")
     rs = load_resolver(root)
     ch = rs.choices_module(root)
-    kit = kit if kit is not None else kit_example(kit_dir)
+    kit = kit if kit is not None else kits.of(cfg.get("arch"))
     if devices is None:
         devices = ("rdna3",) if environ.get("LOOM_RDNA4", "1").strip().lower() in OFF else ("rdna3", "rdna4")
     try:

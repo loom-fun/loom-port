@@ -130,7 +130,7 @@ Those corrections are now part of the generator itself:
 |---|---|---|
 | multimodal RoPE (`mrope`) from `rope.dimension_sections` | 17 | `inspect_gguf.py` (interleaved except for qwen2vl, as in llama.cpp) |
 | Qwen3-Instruct-2507: thinking never | 2 | `inspect_gguf.py`, from the GGUF's `general.finetune` |
-| Flint: the turn openers end a reply | 1 | the flint overlay |
+| Flint: the turn openers end a reply | 1 | the flint kit (`generator/kits.py`) |
 | Muse-Glimmer's ATEM chat block | 1 | the glimmer overlay (`chat/atem.json`, verified against the template) |
 | the speed settings of gemma-4-E2B and Muse-Glimmer | 2 | `loom_next/choices/model/<slug>/` |
 | the RoPE type of qwen2vl, qwen3vl, muse-glimmer, lfm2moe and lfm3, and Gemma 4's head_dim 512 | 14 | `inspect_gguf.py` and the overlays no longer warn about them |

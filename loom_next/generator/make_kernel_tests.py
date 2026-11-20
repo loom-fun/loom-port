@@ -36,6 +36,8 @@ def q8_ref(xs):
 
 
 cfg = json.load(open(sys.argv[1])); out = sys.argv[2]; os.makedirs(out, exist_ok=True)
+import kits  # noqa: E402
+KIT = kits.of(cfg.get("arch"))
 from formats import split_parts, SPLIT  # noqa: E402
 if (cfg.get("source") or {}).get("kind") == "safetensors":   # an HF checkpoint (inspect_safetensors.py): its own bytes, numpy references
     import st_tensors
@@ -195,6 +197,35 @@ if VIS:   # a media epoch: 8-word records, token 1 carries a feature row (copied
   %x = check.generate.fill value(0.0) : tensor<{t}x{H}xf32>
   %h = check.generate.fill value(0.0) : tensor<{t}x{H}xf32>
   kernel.launch @g_embed[%t](%t, %pk, %meta, %tinfo, %tab, %w, %x, %h) : [index](index, {ty(packet)}, tensor<4xi32>, tensor<{t}x4xi32>, {ty(tab)}, tensor<{H}xf32>, tensor<{t}x{H}xf32>, tensor<{t}x{H}xf32>)
+  check.expect.close actual(%x) expected(%ex) atol(1.0e-4) rtol(1.0e-3) nan(different) : tensor<{t}x{H}xf32>
+  check.expect.close actual(%h) expected(%eh) atol(1.0e-3) rtol(1.0e-3) nan(different) : tensor<{t}x{H}xf32>
+  check.return
+}}
+""")
+# 1b. stop-token restore in g_embed (gen_llm.stop_restore; needs LLM_TOKENIZER like build.py passes):
+# a fed service terminal becomes stop_after_calls before a tool-result opener, else stop_after_answer.
+if KIT == "flint":
+    _ch = cfg.get("chat") or {}
+    if os.environ.get("LLM_TOKENIZER") and _ch.get("stop_after_calls") and _ch.get("stop_after_answer") and cfg.get("extra_eos_ids"):
+        _added = {a["content"]: a["id"] for a in json.load(open(os.environ["LLM_TOKENIZER"], encoding="utf-8"))["added_tokens"]}
+        _rest = _ch.get("tool_item_prefix", "")[len(_ch["stop_after_calls"]):]
+        _fo = max((a for a in _added if _rest.startswith(a)), key=len, default=None)
+        if _fo and _ch["stop_after_calls"] in _added and _ch["stop_after_answer"] in _added:
+            _e, _sc, _sa, _f = cfg["eos_id"], _added[_ch["stop_after_calls"]], _added[_ch["stop_after_answer"]], _added[_fo]
+            ids = np.array([_e, _f, 1000, _e, 1000, _e], dtype=np.int32); t = len(ids)
+            want = np.array([_sc, _f, 1000, _sa, 1000, _sa], dtype=np.int32)
+            x = E[want]; h = x / np.sqrt((x * x).mean(-1, keepdims=True) + eps) * w
+            for n, a in [("sr_ids", ids), ("sr_x", x.astype(np.float32)), ("sr_h", h.astype(np.float32))]: save(n, a)
+            cases.append(f"""check.case public @embed_stop_restore {{
+  %t = check.literal value({t}) : index
+  %ids = check.file.read.npy path("sr_ids.npy") : {ty(ids)}
+  %tab = check.file.read.npy path("e_tab.npy") : {ty(tab)}
+  %w = check.file.read.npy path("e_w.npy") : tensor<{H}xf32>
+  %ex = check.file.read.npy path("sr_x.npy") : tensor<{t}x{H}xf32>
+  %eh = check.file.read.npy path("sr_h.npy") : tensor<{t}x{H}xf32>
+  %x = check.generate.fill value(0.0) : tensor<{t}x{H}xf32>
+  %h = check.generate.fill value(0.0) : tensor<{t}x{H}xf32>
+  kernel.launch @g_embed[%t](%t, %ids, %tab, %w, %x, %h) : [index](index, {ty(ids)}, {ty(tab)}, tensor<{H}xf32>, tensor<{t}x{H}xf32>, tensor<{t}x{H}xf32>)
   check.expect.close actual(%x) expected(%ex) atol(1.0e-4) rtol(1.0e-3) nan(different) : tensor<{t}x{H}xf32>
   check.expect.close actual(%h) expected(%eh) atol(1.0e-3) rtol(1.0e-3) nan(different) : tensor<{t}x{H}xf32>
   check.return
