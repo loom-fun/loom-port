@@ -483,5 +483,7 @@ if cfg["chat"] is None:
     print("WARNING: no chat block; fill it by hand from tokenizer.chat_template (fields: see chat_probe.py)")
 if CATALOG:
     print("NOTE: ported from a catalog package (catalog/): the generator's kernel coverage was not checked")
+import model_config  # noqa: E402
+model_config.check(cfg, out)
 json.dump(cfg, open(out, "w"), indent=1)
 print("wrote", out)

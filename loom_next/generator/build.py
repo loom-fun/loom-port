@@ -61,6 +61,11 @@ ap.add_argument("--model-id", default=None, help="model id clients send (visible
 a = ap.parse_args()
 
 cfg = json.load(open(a.config))
+import model_config  # noqa: E402
+try:
+    MODEL = model_config.check(cfg, a.config)
+except model_config.ConfigError as e:
+    sys.exit(str(e))
 import catalog  # noqa: E402  (an architecture with a catalog package: hand-written programs instead of generated ones)
 if (_cdir := catalog.find(cfg.get("arch"))):
     catalog.build(a, cfg, _cdir, a.tokenizer)
