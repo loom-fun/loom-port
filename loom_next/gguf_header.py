@@ -27,7 +27,6 @@ import os
 import struct
 import threading
 import sys
-import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BLOBS = os.path.abspath(os.path.join(HERE, "..", "corpus", "blobs"))
@@ -48,7 +47,6 @@ def _gguf_file():
 
 
 gguf_file = _gguf_file()
-fetcher = gguf_file.fetcher
 _PARSED = {}   # header_sha256 -> the GGUF dump() parsed it from, for parsed()
 
 
@@ -87,7 +85,7 @@ def dump(source, blobs=BLOBS):
     for t in g.tensors:
         if t.name in KEEP_DATA:
             assert t.tensor_type == F32, f"{t.name}: type {t.tensor_type}"
-            data[t.name] = {"offset": t.offset, "b64": base64.b64encode(fetcher_range(source, t.data_offset, t.n_bytes)).decode()}
+            data[t.name] = {"offset": t.offset, "b64": base64.b64encode(g.fetch(t.data_offset, t.n_bytes)).decode()}
     return {"version": g.version, "alignment": g.alignment, "size": g.size, "data_start": g.data_start, "header_sha256": header_sha,
             "kv": kvs, "tensors": tensors, "data": data}
 
@@ -98,15 +96,6 @@ def parsed(d, blobs=BLOBS):
     if g is None:
         g = _PARSED[d["header_sha256"]] = gguf_file.parse(header_bytes(d, blobs), size=d["size"])
     return g
-
-
-def fetcher_range(source, lo, n):
-    if os.path.exists(source):
-        with open(source, "rb") as fh:
-            fh.seek(lo)
-            return fh.read(n)
-    req = urllib.request.Request(source, headers={"Range": f"bytes={lo}-{lo + n - 1}"})
-    return urllib.request.urlopen(req, timeout=600).read()
 
 
 def header_bytes(d, blobs=BLOBS):
