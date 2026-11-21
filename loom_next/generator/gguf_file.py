@@ -98,33 +98,43 @@ _U64 = struct.Struct("<Q").unpack_from
 
 
 def fetcher(source):
-    """(fetch, size): fetch(n) returns the first n bytes of a local file or of a URL (HTTP range read), or fewer at EOF."""
+    """(fetch, size): fetch(lo, n) returns the n bytes at offset lo (fewer at EOF) of a local file or of a URL. A URL's
+    first FIRST bytes and its size come from one range request, whose redirect (Hugging Face's CDN) the later range
+    requests go to directly."""
     if os.path.exists(source):
-        def f(n):
+        def f(lo, n):
             with open(source, "rb") as fh:
+                fh.seek(lo)
                 return fh.read(n)
         return f, os.path.getsize(source)
+    r = urllib.request.urlopen(urllib.request.Request(source, headers={"Range": f"bytes=0-{FIRST - 1}"}), timeout=600)
+    head, url, size = r.read(), r.geturl(), int(r.headers["Content-Range"].split("/")[1])
 
-    def f(n):
-        req = urllib.request.Request(source, headers={"Range": f"bytes=0-{n - 1}"})
+    def f(lo, n):
+        if lo + n <= len(head) or len(head) >= size or lo >= size:
+            return head[lo:lo + n]
+        req = urllib.request.Request(url, headers={"Range": f"bytes={lo}-{lo + n - 1}"})
         return urllib.request.urlopen(req, timeout=600).read()
-    r = urllib.request.urlopen(urllib.request.Request(source, headers={"Range": "bytes=0-0"}), timeout=120)
-    return f, int(r.headers["Content-Range"].split("/")[1])
+    return f, size
 
 
 class Cursor:
-    """Sequential little-endian reader over a growing prefix: `fetch(n)` returns the first n bytes (or fewer at EOF)."""
+    """Sequential little-endian reader over a growing prefix: `fetch(lo, n)` returns the n bytes at lo (fewer at EOF).
+    The prefix at least doubles each time it grows."""
 
     def __init__(self, fetch, first=FIRST):
-        self.fetch, self.n, self.pos = fetch, first, 0
-        self.buf = fetch(first)
+        self.fetch, self.pos = fetch, 0
+        self.buf = fetch(0, first)
+        self.eof = len(self.buf) < first
 
     def need(self, end):
         while end > len(self.buf):
-            if len(self.buf) < self.n:
+            if self.eof:
                 raise EOFError("truncated GGUF")
-            self.n *= 2
-            self.buf = self.fetch(self.n)
+            n = max(len(self.buf), end - len(self.buf))
+            chunk = self.fetch(len(self.buf), n)
+            self.eof = len(chunk) < n
+            self.buf += chunk
 
     def take(self, k):
         self.need(self.pos + k)
@@ -247,10 +257,11 @@ class Tensor:
 
 class GGUF:
     """One parsed header. kv: {key: Field} in file order; tensors: [Tensor] in file order; end: the end of the tensor
-    infos; data_start: end rounded up to the alignment; header: the file's first `end` bytes."""
+    infos; data_start: end rounded up to the alignment; header: the file's first `end` bytes; fetch(lo, n): more of the
+    file (fetcher())."""
 
     def __init__(self, source, cur, size):
-        self.source, self.size = source, size
+        self.source, self.size, self.fetch = source, size, cur.fetch
         if cur.take(4) != MAGIC:
             raise ValueError(f"{source}: not a GGUF")
         version, ntensors, nkv = cur.u32(), cur.u64(), cur.u64()
@@ -347,4 +358,4 @@ def read(source):
 
 def parse(data, source="<bytes>", size=None):
     """The header in data (a GGUF's first bytes, e.g. gguf_header.header_bytes())."""
-    return GGUF(source, Cursor(lambda n: data[:n], max(len(data), 1)), len(data) if size is None else size)
+    return GGUF(source, Cursor(lambda lo, n: data[lo:lo + n], len(data) + 1), len(data) if size is None else size)

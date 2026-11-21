@@ -89,6 +89,44 @@ def test_dump_round_trip(stub, tmp_path):
     assert gguf_header.parsed(d) is gguf_file.read(path)   # dump() leaves its parse for parsed()
 
 
+def test_dump_over_http(stub, tmp_path):
+    """A URL is read with range requests (a redirect first, as Hugging Face's resolve/ URLs): the same dump, and the
+    prefix is fetched once (no re-reads of bytes already read)."""
+    import http.server
+    import threading
+    d, path, _ = stub
+    log = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.path == "/resolve":
+                self.send_response(302); self.send_header("Location", "/cdn"); self.end_headers(); return
+            lo, hi = map(int, self.headers["Range"].removeprefix("bytes=").split("-"))
+            size = os.path.getsize(path)
+            hi = min(hi, size - 1)
+            log.append((lo, hi))
+            with open(path, "rb") as fh:
+                fh.seek(lo)
+                body = fh.read(hi - lo + 1)
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {lo}-{hi}/{size}")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        assert gguf_header.dump(f"http://127.0.0.1:{srv.server_port}/resolve", str(tmp_path)) == d
+    finally:
+        srv.shutdown()
+    header = [r for r in log if r[0] < d["data_start"]]
+    assert all(a[1] < b[0] for a, b in zip(header, header[1:])), log   # each header byte fetched once
+
+
 def test_parsed_from_dump(stub):
     d, path, _ = stub
     g = gguf_file.parse(gguf_header.header_bytes(d), size=d["size"])
