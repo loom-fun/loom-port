@@ -1135,6 +1135,12 @@ def _prefetch_stages(text):
 
 
 def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=None):
+    """The grouped GEMM kernel (_grouped_gemm), then its gfx12 kernel K_rdna4 (gen_gemm_rdna4.targets())."""
+    import gen_gemm_rdna4
+    return "\n".join(_grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused, bias, act, T) for T in gen_gemm_rdna4.targets())
+
+
+def _grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused, bias, act, T):
     """64x64-tile WMMA GEMM over the bucketed rows of one expert per row tile (rows = max_tiles*64).
     mode 'swiglu' (gate/up): A rows gathered from x16[token = rowmap/KU]; 'store' (down): A = sorted rows.
     fmt "GATE+UP" (swiglu): gate and up weights in different formats (gen_gemm.gemm's fmt2).
@@ -1144,7 +1150,7 @@ def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=N
     fmt, _, fmt2 = fmt.partition("+")
     rb = N and (K // SB[fmt] * FMT[fmt])
     eb = rb * N
-    text = gemm_fn(fmt, mode, fmt2) if fmt2 else gemm_fn(fmt, mode)
+    text = gemm_fn(fmt, mode, fmt2, T=T) if fmt2 else gemm_fn(fmt, mode, T=T)
     if "q4_0" in (fmt, fmt2):
         from moe_q4_0 import specialize_grouped
         text = specialize_grouped(text, fmt, mode, fmt2)
@@ -1154,7 +1160,7 @@ def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=N
         nonlocal text
         assert text.count(a) == cnt, (name, a, text.count(a))
         text = text.replace(a, b)
-    rep(f'export("{base}") @{base}(', f'export("{name}") @{name}(')
+    rep(T.header(base), T.header(name))
     rep("launch(%rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer,",
         "launch(%rows_arg: index, %k_arg: index, %n_arg: index, %xrows_arg: index, %tile_info: buffer, %rowmap: buffer, %x: buffer, %scales: buffer,")
     # rows = max_tiles * 64 <= 8192 tokens * KU + 64 * E; n is this kernel's N. Tight bounds keep the output tile's
@@ -1235,8 +1241,7 @@ def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=N
             "  %row_group_id = kernel.workgroup.id<y> : index\n  %out_group_id = kernel.workgroup.id<x> : index")
     if bias or (act and act != "silu"):
         text = _gemm_bias_act(text, mode, N, E, bias, act)
-    import gen_gemm_rdna4
-    return text + "\n" + gen_gemm_rdna4.twin(text) if gen_gemm_rdna4.enabled() else text   # the gfx12 twin K_rdna4 beside K
+    return text
 
 
 def combine_sorted(H, KU, acc=False):

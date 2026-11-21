@@ -504,19 +504,25 @@ kernel.def export("g_moe_bucket") @g_moe_bucket(%tokens: index) {{
 
 
 def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn):
+    """The grouped GEMM kernel (_grouped_gemm), then its gfx12 kernel K_rdna4 (gen_gemm_rdna4.targets())."""
+    import gen_gemm_rdna4
+    return "\n".join(_grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, T) for T in gen_gemm_rdna4.targets())
+
+
+def _grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, T):
     """64x64-tile WMMA GEMM over the bucketed rows of one expert per row tile (rows = max_tiles*64).
     mode 'swiglu' (gate/up): A rows gathered from x16[token = rowmap/KU]; 'store' (down): A = sorted rows."""
     import gen_gemm
     rb = N and (K // SB[fmt] * FMT[fmt])
     eb = rb * N
-    text = gemm_fn(fmt, mode)
+    text = gemm_fn(fmt, mode, T=T)
     base = f"g_gemm_{fmt}_{mode}"
     name = f"g_moe_g{'gu' if mode == 'swiglu' else 'dn'}_{fmt}_k{K}"
     def rep(a, b, cnt=1):
         nonlocal text
         assert text.count(a) == cnt, (name, a, text.count(a))
         text = text.replace(a, b)
-    rep(f'export("{base}") @{base}(', f'export("{name}") @{name}(')
+    rep(T.header(base), T.header(name))
     rep("launch(%rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer,",
         "launch(%rows_arg: index, %k_arg: index, %n_arg: index, %xrows_arg: index, %tile_info: buffer, %rowmap: buffer, %x: buffer, %scales: buffer,")
     # rows = max_tiles*64 <= 8192 tokens * KU + 64 * E; n is this kernel's N. Tight bounds keep the output tile's dynamic-stride
@@ -570,8 +576,7 @@ def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn):
         rep("  %bounded_x_row = index.assume %x_row [lt(%x_row, %rows)] : index", "  %bounded_x_row = index.assume %x_row [lt(%x_row, %xrows)] : index")
         rep("    %inv_row = index.assume %inv_row_value [lt(%inv_row_value, %rows)] : index", "    %inv_row = index.assume %inv_row_value [lt(%inv_row_value, %xrows)] : index")
     rep("  kernel.return\n}\n", "  }\n  kernel.return\n}\n")
-    import gen_gemm_rdna4
-    return text + "\n" + gen_gemm_rdna4.twin(text) if gen_gemm_rdna4.enabled() else text   # the gfx12 twin K_rdna4 beside K
+    return text
 
 
 def combine_sorted(H, KU):
