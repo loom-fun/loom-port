@@ -64,6 +64,12 @@ TS = int(os.environ.get("FLASH2_TS") or (2 if D <= 128 and G <= 2 else 1))
 from mv_rows import flash2_deep_from  # noqa: E402
 ROLE = os.environ.get("FLASH2_ROLE", "")
 PARTIAL = ROLE == "partial"
+# FLASH2_ARCH=rdna4: the gfx12 kernel (flash2_rdna4.py: its WMMA layouts). Its f16 operands are vector<8x..> (gfx11: 16), lane l
+# holding k = 8 * (l / 16) + j (LANE_H8), and its result rows are i + 8 * (l / 16).
+R4 = os.environ.get("FLASH2_ARCH") == "rdna4"
+OP = 8 if R4 else 16
+LANE_H8 = ("  %r4_c8 = index.constant 8 : index\n  %lane_h8_v = index.mul %lane_half, %r4_c8 : index\n"
+           "  %lane_h8 = index.assume %lane_h8_v [range(%lane_h8_v, 0, 8)] : index\n") if R4 else ""
 DEEP = flash2_deep_from(_c) if T == "llm" and (ROLE or TS == 1) and not PARTIAL else 0
 W = G * TS                       # waves per workgroup
 LANES = 32 * W
@@ -225,7 +231,7 @@ if TS == 1:
   %lane = index.assume %lane_id [range(%lane_id, 0, 31)] : index
   %lane_col = index.rem %lane, %c16 : index
   %lane_half = index.div %lane, %c16 : index
-  %hi_half = index.cmp ne, %lane_half, %c0 : index
+''' + LANE_H8 + '''  %hi_half = index.cmp ne, %lane_half, %c0 : index
   %row_bound = scalar.assume %row32 [range(%row32, 0, 2147483646)] : i32
   %row = index.cast %row_bound : i32 to index
   %pos0_bound = scalar.assume %pos0_32 [range(%pos0_32, 0, 262128)] : i32
@@ -265,7 +271,7 @@ else:
   %lane = index.assume %lane_id [range(%lane_id, 0, 31)] : index
   %lane_col = index.rem %lane, %c16 : index
   %lane_half = index.div %lane, %c16 : index
-  %hi_half = index.cmp ne, %lane_half, %c0 : index
+''' + LANE_H8 + '''  %hi_half = index.cmp ne, %lane_half, %c0 : index
   %padded = index.add %context, %c15 : index
   %blocks = index.div %padded, %c16 : index
   %k_plane = index.mul %layer, %c2 : index
@@ -381,10 +387,11 @@ def subtiles():
 # Q^T fragments: held in registers for D = 128; for D = 256 they would not fit next to the
 # 16 output accumulators (VGPR budget 256), so they are reloaded (L2-resident) per key tile.
 Q_IN_LOOP = D > 128
+QK0 = "%lane_h8" if R4 else "%c0"
 QLOAD = "\n".join(f'''  %qc{c} = index.constant {c} : index
-  %qraw{c} = vector.load %q_view[%q_token, %head, %qc{c}, %c0] : view<[%tokens]x{QH}x{NF}x16xf32> -> vector<16xf32>
-  %qh{c} = vector.fptrunc %qraw{c} : vector<16xf32> to vector<16xf16>
-  %qf{c} = vector.fragment<rhs> %qh{c} shape [%c16, %c16] : vector<16xf16>''' for c in range(NF))
+  %qraw{c} = vector.load %q_view[%q_token, %head, %qc{c}, {QK0}] : view<[%tokens]x{QH}x{NF}x16xf32> -> vector<{OP}xf32>
+  %qh{c} = vector.fptrunc %qraw{c} : vector<{OP}xf32> to vector<{OP}xf16>
+  %qf{c} = vector.fragment<rhs> %qh{c} shape [%c16, %c16] : vector<{OP}xf16>''' for c in range(NF))
 if not Q_IN_LOOP:
     A(QLOAD)
 A('''  %zero8 = vector.splatf 0.0 : vector<8xf32>
@@ -409,8 +416,11 @@ A('''  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %low32 = scalar.subi %qp32, %c2047_i32 : i32
   %low_v = vector.splat %low32 : vector<8xi32>
   %half32 = index.cast %lane_half : index to i32
-  %row_off = vector.iota %half32 step %two_i32 : vector<8xi32>
-
+''' + ('''  %lane_h8_i32 = index.cast %lane_h8 : index to i32
+  %one_row_i32 = scalar.constant 1 : i32
+  %row_off = vector.iota %lane_h8_i32 step %one_row_i32 : vector<8xi32>
+''' if R4 else '''  %row_off = vector.iota %half32 step %two_i32 : vector<8xi32>
+''') + '''
   // Staging: thread t loads key t/{TPK}, dims (t%{TPK})*{DPT}.
   %ctpk = index.constant {TPK} : index
   %cdpt = index.constant {DPT} : index
@@ -510,11 +520,11 @@ for kb in range(KB):
     for c in range(NF):
         if Q_IN_LOOP and kb == 0 and KIT == "gemma4":   # each Q fragment loaded right before its first MMA
             A("\n".join("  " + l for l in f'''%qc{c} = index.constant {c} : index
-%qraw{c} = vector.load %q_view[%q_token, %head, %qc{c}, %c0] : view<[%tokens]x{QH}x{NF}x16xf32> -> vector<16xf32>
-%qh{c} = vector.fptrunc %qraw{c} : vector<16xf32> to vector<16xf16>
-%qf{c} = vector.fragment<rhs> %qh{c} shape [%c16, %c16] : vector<16xf16>'''.split("\n")))
-        A(f'''    %kl{kb}_{c} = vector.fragment.load<lhs> %k_view[%kb{kb}_row, %d{c}] shape [%c16, %c16] : view<{KT}x{DP8}xf16> -> vector<16xf16>
-    %s{kb}_{c} = vector.mma %kl{kb}_{c}, %qf{c}, {acc_name} : vector<16xf16>, vector<16xf16>, vector<8xf32>''')
+%qraw{c} = vector.load %q_view[%q_token, %head, %qc{c}, {QK0}] : view<[%tokens]x{QH}x{NF}x16xf32> -> vector<{OP}xf32>
+%qh{c} = vector.fptrunc %qraw{c} : vector<{OP}xf32> to vector<{OP}xf16>
+%qf{c} = vector.fragment<rhs> %qh{c} shape [%c16, %c16] : vector<{OP}xf16>'''.split("\n")))
+        A(f'''    %kl{kb}_{c} = vector.fragment.load<lhs> %k_view[%kb{kb}_row, %d{c}] shape [%c16, %c16] : view<{KT}x{DP8}xf16> -> vector<{OP}xf16>
+    %s{kb}_{c} = vector.mma %kl{kb}_{c}, %qf{c}, {acc_name} : vector<{OP}xf16>, vector<{OP}xf16>, vector<8xf32>''')
         acc_name = f"%s{kb}_{c}"
     A(f'''    %sc{kb} = vector.mulf %s{kb}_{NF - 1}, %scale_v : vector<8xf32>
     %base{kb} = scalar.addi %tf32, %kbo{kb} : i32
@@ -538,6 +548,10 @@ for kb in range(KB):
     %pe{kb} = vector.expf<afn> %sh{kb} : vector<8xf32>
     %p{kb} = vector.select %valid{kb}, %pe{kb}, %zero_v8 : vector<8xf32>
     %ls{kb} = vector.reduce<addf> %p{kb}, %zero_f : vector<8xf32>, f32''')
+    if R4:
+        A(f'''    %pt{kb}_h = vector.fptrunc %p{kb} : vector<8xf32> to vector<8xf16>
+    %pt{kb} = vector.fragment<rhs> %pt{kb}_h shape [%c16, %c16] : vector<8xf16>''')
+        continue
     # partner's 8 values (other key parity) via xor-16 shuffles
     for i in range(8):
         A(f'''    %pi{kb}_{i} = vector.extract %p{kb}[%d{i}i] : vector<8xf32> -> f32
@@ -561,12 +575,12 @@ A(LSUM + '''
 # tile it sits in and whatever the memory past the keys holds.
 for d in range(NFO):
     A(f"    %os{d} = vector.mulf %a{d}, %alpha_v : vector<8xf32>")
-A("""    %pos0_i32 = index.cast %pos0 : index to i32
+A(f"""    %pos0_i32 = index.cast %pos0 : index to i32
     %pos15_i32 = scalar.addi %pos0_i32, %c15_i32m : i32
     %lane_col32m = index.cast %lane_col : index to i32
     %win_lo15 = scalar.subi %pos15_i32, %c2047_i32 : i32
-    %zero16h = vector.splatf 0.0 : vector<16xf16>
-    %iota16 = vector.iota %c0_i32 step %c1_i32m : vector<16xi32>""")
+    %zero16h = vector.splatf 0.0 : vector<{OP}xf16>
+    %iota16 = vector.iota {"%lane_h8_i32" if R4 else "%c0_i32"} step %c1_i32m : vector<{OP}xi32>""")
 # A block that starts past the tile's last position holds no visible key: its weights are exactly 0 and its V is staged as
 # zeros, so adding it changes nothing (the plain path does it at the cost of one set of MMAs; it never takes the masked path).
 # A sliding window's lower-edge block keeps the plain path: its masked keys are keys of the run whatever the cut (older
@@ -591,25 +605,25 @@ for kb in range(KB):
         %mci{d}_{kb} = index.cast %mc_{d}_{kb} : index to i32
         %qc{d}_{kb} = scalar.addi %pos0_i32, %mci{d}_{kb} : i32
         %thr{d}_{kb} = scalar.subi %qc{d}_{kb}, %base{kb} : i32
-        %thr_v{d}_{kb} = vector.splat %thr{d}_{kb} : vector<16xi32>
-        %mhi{d}_{kb} = vector.cmpi sle, %iota16, %thr_v{d}_{kb} : vector<16xi32> -> vector<16xi1>
+        %thr_v{d}_{kb} = vector.splat %thr{d}_{kb} : vector<{OP}xi32>
+        %mhi{d}_{kb} = vector.cmpi sle, %iota16, %thr_v{d}_{kb} : vector<{OP}xi32> -> vector<{OP}xi1>
         %lo{d}_{kb} = scalar.subi %thr{d}_{kb}, %c2047_i32 : i32
         %loe{d}_{kb} = scf.select %is_sliding, %lo{d}_{kb}, %far_below : i32
-        %lo_v{d}_{kb} = vector.splat %loe{d}_{kb} : vector<16xi32>
-        %mlo{d}_{kb} = vector.cmpi sge, %iota16, %lo_v{d}_{kb} : vector<16xi32> -> vector<16xi1>
-        %m{d}_{kb} = vector.andi %mhi{d}_{kb}, %mlo{d}_{kb} : vector<16xi1>
+        %lo_v{d}_{kb} = vector.splat %loe{d}_{kb} : vector<{OP}xi32>
+        %mlo{d}_{kb} = vector.cmpi sge, %iota16, %lo_v{d}_{kb} : vector<{OP}xi32> -> vector<{OP}xi1>
+        %m{d}_{kb} = vector.andi %mhi{d}_{kb}, %mlo{d}_{kb} : vector<{OP}xi1>
         %isc{d}_{kb} = scalar.cmpi eq, %lane_col32m, %mci{d}_{kb} : i32
-        %vl{d}_{kb} = vector.fragment.load<lhs> %vt_view[%d{d * 16 if d else 0}r, %kb{kb}_row] shape [%c16, %c16] : view<{DO}x{{VTC}}xf16> -> vector<16xf16>
-        %vs{d}_{kb} = vector.select %m{d}_{kb}, %vl{d}_{kb}, %zero16h : vector<16xf16>
-        %vm{d}_{kb} = vector.fragment<lhs> %vs{d}_{kb} shape [%c16, %c16] : vector<16xf16>
-        %rm{d}_{kb} = vector.mma %vm{d}_{kb}, %pt{kb}, {ins[d]} : vector<16xf16>, vector<16xf16>, vector<8xf32>
+        %vl{d}_{kb} = vector.fragment.load<lhs> %vt_view[%d{d * 16 if d else 0}r, %kb{kb}_row] shape [%c16, %c16] : view<{DO}x{{VTC}}xf16> -> vector<{OP}xf16>
+        %vs{d}_{kb} = vector.select %m{d}_{kb}, %vl{d}_{kb}, %zero16h : vector<{OP}xf16>
+        %vm{d}_{kb} = vector.fragment<lhs> %vs{d}_{kb} shape [%c16, %c16] : vector<{OP}xf16>
+        %rm{d}_{kb} = vector.mma %vm{d}_{kb}, %pt{kb}, {ins[d]} : vector<{OP}xf16>, vector<{OP}xf16>, vector<8xf32>
         %acn{d}_{kb} = scf.select %isc{d}_{kb}, %rm{d}_{kb}, %acc{d}_{kb} : vector<8xf32>
         scf.yield %acn{d}_{kb} : vector<8xf32>
       }}""")
     yv = ", ".join(f"%ac{d}_{kb}" for d in range(NFO)); vt = ", ".join(["vector<8xf32>"] * NFO)
     A(f"      scf.yield {yv} : {vt}" + chr(10) + "    } else {")
     for d in range(NFO):
-        A(f"      %vl{d}_{kb} = vector.fragment.load<lhs> %vt_view[%d{d * 16 if d else 0}r, %kb{kb}_row] shape [%c16, %c16] : view<{DO}x{{VTC}}xf16> -> vector<16xf16>\n      %pl{d}_{kb} = vector.mma %vl{d}_{kb}, %pt{kb}, {ins[d]} : vector<16xf16>, vector<16xf16>, vector<8xf32>")
+        A(f"      %vl{d}_{kb} = vector.fragment.load<lhs> %vt_view[%d{d * 16 if d else 0}r, %kb{kb}_row] shape [%c16, %c16] : view<{DO}x{{VTC}}xf16> -> vector<{OP}xf16>\n      %pl{d}_{kb} = vector.mma %vl{d}_{kb}, %pt{kb}, {ins[d]} : vector<{OP}xf16>, vector<{OP}xf16>, vector<8xf32>")
     yp = ", ".join(f"%pl{d}_{kb}" for d in range(NFO))
     A(f"      scf.yield {yp} : {vt}" + chr(10) + "    }")
 A('''    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
@@ -698,13 +712,13 @@ if PARTIAL:
   %cqd = index.constant """ + str(QH * D) + """ : index
   %out_flat = buffer.view %out[%origin] : buffer -> view<[%tokens]x""" + str(QH * D) + """xf32>
 """ + ("  %gate_flat = buffer.view %gate[%origin] : buffer -> view<[%tokens]x" + str(QH * D) + "xf32>\n" if CFG["gate"] else "") + """  %cdim = index.constant """ + str(D) + """ : index
-""" + HEAD_COL + """  %col_base = index.add %head_col, %lane_half : index
+""" + HEAD_COL + "  %col_base = index.add %head_col, " + ("%lane_h8" if R4 else "%lane_half") + """ : index
   scf.if %slot_ok {"""]
     for d in range(NFO):
         E.append(f"    %ou{d} = vector.mulf %o{d}, %inv_v : vector<8xf32>")
         if CFG["gate"]:
             for i in range(8):
-                E.append(f"    %dc{d}_{i} = index.constant {d * 16 + 2 * i} : index\n    %dm{d}_{i} = index.add %col_base, %dc{d}_{i} : index\n"
+                E.append(f"    %dc{d}_{i} = index.constant {d * 16 + (1 if R4 else 2) * i} : index\n    %dm{d}_{i} = index.add %col_base, %dc{d}_{i} : index\n"
                          f"    %dn{d}_{i} = index.assume %dm{d}_{i} [lt(%dm{d}_{i}, %cqd)] : index\n"
                          f"    %gl{d}_{i} = view.load %gate_flat[%q_token, %dn{d}_{i}] : view<[%tokens]x{QH * D}xf32> -> f32")
             E.append(f"    %gf{d} = vector.from_elements {', '.join(f'%gl{d}_{i}' for i in range(8))} : vector<8xf32>")
@@ -715,15 +729,11 @@ if PARTIAL:
             E.append(f"    %of{d} = vector.addf %ou{d}, %zero_v8 : vector<8xf32>")
         for i in range(8):
             E.append(f"    %ov{d}_{i} = vector.extract %of{d}[%d{i}i] : vector<8xf32> -> f32\n"
-                     + ("" if CFG["gate"] else f"    %dc{d}_{i} = index.constant {d * 16 + 2 * i} : index\n    %dm{d}_{i} = index.add %col_base, %dc{d}_{i} : index\n    %dn{d}_{i} = index.assume %dm{d}_{i} [lt(%dm{d}_{i}, %cqd)] : index\n")
+                     + ("" if CFG["gate"] else f"    %dc{d}_{i} = index.constant {d * 16 + (1 if R4 else 2) * i} : index\n    %dm{d}_{i} = index.add %col_base, %dc{d}_{i} : index\n    %dn{d}_{i} = index.assume %dm{d}_{i} [lt(%dm{d}_{i}, %cqd)] : index\n")
                      + f"    view.store %ov{d}_{i}, %out_flat[%q_token, %dn{d}_{i}] : f32, view<[%tokens]x{QH * D}xf32>")
     E.append("  }\n")
     text = text[:i0] + "\n".join(E) + text[i1:]
 # (NF = 16: the straight-line loop of 16 output fragments needs more registers than the budget allows, so it keeps its masked branch)
-R4 = os.environ.get("FLASH2_ARCH") == "rdna4"   # the gfx12 twin (flash2_rdna4.py); FLASH2_ARCH unset: the gfx11 kernel
-if R4:
-    from flash2_rdna4 import to_rdna4, twin_names
-    text = to_rdna4(text)
 if os.environ.get("FLASH2_PEEL", "1") == "1" and NF <= 8:   # the masked path only in the last key tile (flash2_peel.py)
     from flash2_peel import peel_last_tile
     text = peel_last_tile(text)
@@ -778,6 +788,7 @@ func.def inline @{P}_pair_deep(%info: buffer, %tokens: index, %first: index) -> 
 if os.environ.get("FLASH2_NAME"):
     text = text.replace(f"{P}_attention_flash2", os.environ["FLASH2_NAME"])
 if R4 and not ROLE:
+    from flash2_rdna4 import twin_names
     text = twin_names(text)
 elif not R4 and not ROLE and os.environ.get("LOOM_RDNA4", "1") != "0":   # the gfx12 twins K_rdna4 (flash2_rdna4.py) follow the kernels
     from flash2_rdna4 import twin_env   # a per-target choice's twin value (<ENV>__RDNA4)

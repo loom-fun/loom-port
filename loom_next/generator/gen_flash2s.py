@@ -102,6 +102,10 @@ POSHI = """  // The last live position of the block: keys past it are not writte
   %pos_hi = index.cast %pos_hi_i32 : i32 to index
 """
 PARTIAL = os.environ.get("FLASH2_ROLE") == "partial"   # the tiles a run covers only in part (see gen_flash2.py)
+R4 = os.environ.get("FLASH2_ARCH") == "rdna4"   # the gfx12 kernel (as gen_flash2.py: OP, LANE_H8)
+OP = 8 if R4 else 16
+LANE_H8 = ("  %r4_c8 = index.constant 8 : index\n  %lane_h8_v = index.mul %lane_half, %r4_c8 : index\n"
+           "  %lane_h8 = index.assume %lane_h8_v [range(%lane_h8_v, 0, 8)] : index\n") if R4 else ""
 QTOKEN = """%q_token_value = index.add %first_token, %lane_col : index
   %q_token = index.assume %q_token_value [lt(%q_token_value, %tokens)] : index"""
 if PARTIAL:   # lane column c is the token ENTRY + c - OFF when it continues the run; other columns read the entry's Q
@@ -202,7 +206,7 @@ A(f'''kernel.def export("{P}_attention_flash2") @{P}_attention_flash2(%tokens: i
   %lane = index.assume %lane_id [range(%lane_id, 0, 31)] : index
   %lane_col = index.rem %lane, %c16 : index
   %lane_half = index.div %lane, %c16 : index
-  %hi_half = index.cmp ne, %lane_half, %c0 : index
+{LANE_H8}  %hi_half = index.cmp ne, %lane_half, %c0 : index
   %head_in_group = index.div %wave, %c{WPH} : index
   %dim_half = index.rem %wave, %c{WPH} : index
   %partner = scalar.xori_index_placeholder
@@ -257,9 +261,11 @@ for c in range(NFH):
     A(f'''  %qd{c}_o = index.constant {c * 16} : index
   %qd{c}_v = index.add %dim_base, %qd{c}_o : index
   %qd{c} = index.assume %qd{c}_v [range(%qd{c}_v, 0, {D - 16})] : index
-  %qraw{c} = vector.load %q_view[%q_token, %head, %qd{c}] : view<[%tokens]x{QH}x{D}xf32> -> vector<16xf32>
-  %qh{c} = vector.fptrunc %qraw{c} : vector<16xf32> to vector<16xf16>
-  %qf{c} = vector.fragment<rhs> %qh{c} shape [%c16, %c16] : vector<16xf16>''')
+''' + (f'''  %qdh{c}_v = index.add %qd{c}, %lane_h8 : index
+  %qdh{c} = index.assume %qdh{c}_v [range(%qdh{c}_v, 0, 8191)] : index
+''' if R4 else "") + f'''  %qraw{c} = vector.load %q_view[%q_token, %head, %qd{"h" if R4 else ""}{c}] : view<[%tokens]x{QH}x{D}xf32> -> vector<{OP}xf32>
+  %qh{c} = vector.fptrunc %qraw{c} : vector<{OP}xf32> to vector<{OP}xf16>
+  %qf{c} = vector.fragment<rhs> %qh{c} shape [%c16, %c16] : vector<{OP}xf16>''')
 A(f'''  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
   %zero_f = scalar.constant 0.0 : f32
@@ -280,8 +286,11 @@ A(f'''  %zero8 = vector.splatf 0.0 : vector<8xf32>
   %low32 = scalar.subi %qp32, %cwin_i32 : i32
   %low_v = vector.splat %low32 : vector<8xi32>
   %half32 = index.cast %lane_half : index to i32
-  %row_off = vector.iota %half32 step %two_i32 : vector<8xi32>
-
+''' + ('''  %lane_h8_i32 = index.cast %lane_h8 : index to i32
+  %one_row_i32 = scalar.constant 1 : i32
+  %row_off = vector.iota %lane_h8_i32 step %one_row_i32 : vector<8xi32>
+''' if R4 else '''  %row_off = vector.iota %half32 step %two_i32 : vector<8xi32>
+''') + f'''
   // Staging slots: key = workitem % 32, dim segment = workitem / 32 ({SEG_N} segments of {SEG_W} dims).
   %st_key = index.rem %workitem, %c{KT} : index
   %st_seg_value = index.div %workitem, %c{KT} : index
@@ -349,8 +358,8 @@ for kb in range(KB):
     accn = "%init"
     for c in range(NFH):
         A(f'''    %kc{kb}_{c} = index.add %dim_base, %qd{c}_o : index
-    %kl{kb}_{c} = vector.fragment.load<lhs> %k_view[%kb{kb}_row, %kc{kb}_{c}] shape [%c16, %c16] : view<{KT}x{DP8}xf16> -> vector<16xf16>
-    %s{kb}_{c} = vector.mma %kl{kb}_{c}, %qf{c}, {accn} : vector<16xf16>, vector<16xf16>, vector<8xf32>''')
+    %kl{kb}_{c} = vector.fragment.load<lhs> %k_view[%kb{kb}_row, %kc{kb}_{c}] shape [%c16, %c16] : view<{KT}x{DP8}xf16> -> vector<{OP}xf16>
+    %s{kb}_{c} = vector.mma %kl{kb}_{c}, %qf{c}, {accn} : vector<{OP}xf16>, vector<{OP}xf16>, vector<8xf32>''')
         accn = f"%s{kb}_{c}"
     mine = "%my_s" if kb == 0 else "%my_s1"
     A(f"    vector.fragment.store<result> %s{kb}_{NFH - 1}, %s_view[{mine}, %c0] shape [%c16, %c16] : vector<8xf32>, {SV}")
@@ -387,6 +396,10 @@ for kb in range(KB):
     %pe{kb} = vector.expf<afn> %sh{kb} : vector<8xf32>
     %p{kb} = vector.select %valid{kb}, %pe{kb}, %zero8 : vector<8xf32>
     %ls{kb} = vector.reduce<addf> %p{kb}, %zero_f : vector<8xf32>, f32''')
+    if R4:   # the softmax weights are the P^T fragment as they are (flash2_rdna4.py)
+        A(f'''    %pt{kb}_h = vector.fptrunc %p{kb} : vector<8xf32> to vector<8xf16>
+    %pt{kb} = vector.fragment<rhs> %pt{kb}_h shape [%c16, %c16] : vector<8xf16>''')
+        continue
     for i in range(8):
         A(f'''    %pi{kb}_{i} = vector.extract %p{kb}[%e{i}] : vector<8xf32> -> f32
     %po{kb}_{i}, %pu{kb}_{i} = kernel.subgroup.shuffle<xor> %pi{kb}_{i}, %exchange, %width : f32, i32, i32''')
@@ -408,12 +421,12 @@ A(f'''    %lsum = scalar.addf %ls0, {'%ls1' if KB == 2 else '%zero_f'} : f32
 for d in range(NFH):
     A(f'''    %os{d} = vector.mulf %a{d}, %alpha_v : vector<8xf32>
     %vr{d} = index.add %dim_base, %qd{d}_o : index''')
-A('''    %pos0_i32 = index.cast %pos0 : index to i32
+A(f'''    %pos0_i32 = index.cast %pos0 : index to i32
     %pos15_i32 = scalar.addi %pos0_i32, %c15_i32m : i32
     %lane_col32m = index.cast %lane_col : index to i32
     %win_lo15 = scalar.subi %pos15_i32, %cwin_i32 : i32
-    %zero16h = vector.splatf 0.0 : vector<16xf16>
-    %iota16 = vector.iota %c0_i32 step %c1_i32m : vector<16xi32>''')
+    %zero16h = vector.splatf 0.0 : vector<{OP}xf16>
+    %iota16 = vector.iota {"%lane_h8_i32" if R4 else "%c0_i32"} step %c1_i32m : vector<{OP}xi32>''')
 # A block that starts past the tile's last position holds no visible key: its weights are exactly 0 and its V is staged as
 # zeros, so adding it changes nothing (the plain path does it at the cost of one set of MMAs; it never takes the masked path).
 # A sliding window's lower-edge block keeps the plain path: its masked keys are keys of the run whatever the cut (older
@@ -439,25 +452,25 @@ for kb in range(KB):
         %mci{d}_{kb} = index.cast %mc_{d}_{kb} : index to i32
         %qc{d}_{kb} = scalar.addi %pos0_i32, %mci{d}_{kb} : i32
         %thr{d}_{kb} = scalar.subi %qc{d}_{kb}, %base{kb} : i32
-        %thr_v{d}_{kb} = vector.splat %thr{d}_{kb} : vector<16xi32>
-        %mhi{d}_{kb} = vector.cmpi sle, %iota16, %thr_v{d}_{kb} : vector<16xi32> -> vector<16xi1>
+        %thr_v{d}_{kb} = vector.splat %thr{d}_{kb} : vector<{OP}xi32>
+        %mhi{d}_{kb} = vector.cmpi sle, %iota16, %thr_v{d}_{kb} : vector<{OP}xi32> -> vector<{OP}xi1>
         %lo{d}_{kb} = scalar.subi %thr{d}_{kb}, %cwin_i32 : i32
         %loe{d}_{kb} = scf.select %is_sliding, %lo{d}_{kb}, %far_below : i32
-        %lo_v{d}_{kb} = vector.splat %loe{d}_{kb} : vector<16xi32>
-        %mlo{d}_{kb} = vector.cmpi sge, %iota16, %lo_v{d}_{kb} : vector<16xi32> -> vector<16xi1>
-        %m{d}_{kb} = vector.andi %mhi{d}_{kb}, %mlo{d}_{kb} : vector<16xi1>
+        %lo_v{d}_{kb} = vector.splat %loe{d}_{kb} : vector<{OP}xi32>
+        %mlo{d}_{kb} = vector.cmpi sge, %iota16, %lo_v{d}_{kb} : vector<{OP}xi32> -> vector<{OP}xi1>
+        %m{d}_{kb} = vector.andi %mhi{d}_{kb}, %mlo{d}_{kb} : vector<{OP}xi1>
         %isc{d}_{kb} = scalar.cmpi eq, %lane_col32m, %mci{d}_{kb} : i32
-        %vl{d}_{kb} = vector.fragment.load<lhs> %vt_view[%vr{d}, %kb{kb}_row] shape [%c16, %c16] : view<{D}x{VTC}xf16> -> vector<16xf16>
-        %vs{d}_{kb} = vector.select %m{d}_{kb}, %vl{d}_{kb}, %zero16h : vector<16xf16>
-        %vm{d}_{kb} = vector.fragment<lhs> %vs{d}_{kb} shape [%c16, %c16] : vector<16xf16>
-        %rm{d}_{kb} = vector.mma %vm{d}_{kb}, %pt{kb}, {ins[d]} : vector<16xf16>, vector<16xf16>, vector<8xf32>
+        %vl{d}_{kb} = vector.fragment.load<lhs> %vt_view[%vr{d}, %kb{kb}_row] shape [%c16, %c16] : view<{D}x{VTC}xf16> -> vector<{OP}xf16>
+        %vs{d}_{kb} = vector.select %m{d}_{kb}, %vl{d}_{kb}, %zero16h : vector<{OP}xf16>
+        %vm{d}_{kb} = vector.fragment<lhs> %vs{d}_{kb} shape [%c16, %c16] : vector<{OP}xf16>
+        %rm{d}_{kb} = vector.mma %vm{d}_{kb}, %pt{kb}, {ins[d]} : vector<{OP}xf16>, vector<{OP}xf16>, vector<8xf32>
         %acn{d}_{kb} = scf.select %isc{d}_{kb}, %rm{d}_{kb}, %acc{d}_{kb} : vector<8xf32>
         scf.yield %acn{d}_{kb} : vector<8xf32>
       }}""")
     yv = ", ".join(f"%ac{d}_{kb}" for d in range(NFH))
     A(f"      scf.yield {yv} : {vt}" + chr(10) + "    } else {")
     for d in range(NFH):
-        A(f"      %vl{d}_{kb} = vector.fragment.load<lhs> %vt_view[%vr{d}, %kb{kb}_row] shape [%c16, %c16] : view<{D}x{VTC}xf16> -> vector<16xf16>\n      %pl{d}_{kb} = vector.mma %vl{d}_{kb}, %pt{kb}, {ins[d]} : vector<16xf16>, vector<16xf16>, vector<8xf32>")
+        A(f"      %vl{d}_{kb} = vector.fragment.load<lhs> %vt_view[%vr{d}, %kb{kb}_row] shape [%c16, %c16] : view<{D}x{VTC}xf16> -> vector<{OP}xf16>\n      %pl{d}_{kb} = vector.mma %vl{d}_{kb}, %pt{kb}, {ins[d]} : vector<{OP}xf16>, vector<{OP}xf16>, vector<8xf32>")
     A(f"      scf.yield {', '.join(f'%pl{d}_{kb}' for d in range(NFH))} : {vt}" + chr(10) + "    }")
 A('''    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
     scf.yield %m_new, %l_new, ''' + ", ".join(f"%on{d}" for d in range(NFH)) + " : f32, f32, " + ", ".join(["vector<8xf32>"] * NFH) + f'''
@@ -507,13 +520,13 @@ if PARTIAL:
 """ + (f"  %gate_flat = buffer.view %gate[%origin] : buffer -> view<[%tokens]x{QH * D}xf32>\n" if GATE else "") + f"""  %cdim = index.constant {D} : index
   %head_col = index.mul %head, %cdim : index
   %head_half = index.add %head_col, %dim_base : index
-  %col_base = index.add %head_half, %lane_half : index
+  %col_base = index.add %head_half, {"%lane_h8" if R4 else "%lane_half"} : index
   scf.if %slot_ok {{"""]
     for d in range(NFH):
         E.append(f"    %ou{d} = vector.mulf %o{d}, %inv_v : vector<8xf32>")
         if GATE:
             for i in range(8):
-                E.append(f"    %dc{d}_{i} = index.constant {d * 16 + 2 * i} : index\n    %dm{d}_{i} = index.add %col_base, %dc{d}_{i} : index\n"
+                E.append(f"    %dc{d}_{i} = index.constant {d * 16 + (1 if R4 else 2) * i} : index\n    %dm{d}_{i} = index.add %col_base, %dc{d}_{i} : index\n"
                          f"    %dn{d}_{i} = index.assume %dm{d}_{i} [lt(%dm{d}_{i}, %cqd)] : index\n"
                          f"    %gl{d}_{i} = view.load %gate_flat[%q_token, %dn{d}_{i}] : view<[%tokens]x{QH * D}xf32> -> f32")
             E.append(f"    %gf{d} = vector.from_elements {', '.join(f'%gl{d}_{i}' for i in range(8))} : vector<8xf32>")
@@ -523,15 +536,12 @@ if PARTIAL:
             E.append(f"    %of{d} = vector.addf %ou{d}, %zero8 : vector<8xf32>")
         for i in range(8):
             E.append(f"    %ov{d}_{i} = vector.extract %of{d}[%e{i}] : vector<8xf32> -> f32\n"
-                     + ("" if GATE else f"    %dc{d}_{i} = index.constant {d * 16 + 2 * i} : index\n    %dm{d}_{i} = index.add %col_base, %dc{d}_{i} : index\n    %dn{d}_{i} = index.assume %dm{d}_{i} [lt(%dm{d}_{i}, %cqd)] : index\n")
+                     + ("" if GATE else f"    %dc{d}_{i} = index.constant {d * 16 + (1 if R4 else 2) * i} : index\n    %dm{d}_{i} = index.add %col_base, %dc{d}_{i} : index\n    %dn{d}_{i} = index.assume %dm{d}_{i} [lt(%dm{d}_{i}, %cqd)] : index\n")
                      + f"    view.store %ov{d}_{i}, %out_flat[%q_token, %dn{d}_{i}] : f32, view<[%tokens]x{QH * D}xf32>")
     E.append("  }\n")
     text = text[:i0] + "\n".join(E) + text[i1:]
     text = text.replace(f'"{P}_attention_flash2") @{P}_attention_flash2(', f'"{P}_attention_flash2_partial") @{P}_attention_flash2_partial(', 1)
-R4 = os.environ.get("FLASH2_ARCH") == "rdna4"   # the gfx12 twin (flash2_rdna4.py); FLASH2_ARCH unset: the gfx11 kernel
 if R4:
-    from flash2_rdna4 import to_rdna4, twin_names
-    text = to_rdna4(text)
     if B_MODE == "2":
         from flash2_b2 import rewrite_b2
         assert GW == B_HEADS and WAVES == 4 and WPH == 4
@@ -565,6 +575,7 @@ if not PARTIAL:
 if os.environ.get("FLASH2_NAME"):
     text = text.replace(f"{P}_attention_flash2", os.environ["FLASH2_NAME"])
 if R4 and not PARTIAL:
+    from flash2_rdna4 import twin_names
     text = twin_names(text)
 elif not R4 and not PARTIAL and os.environ.get("LOOM_RDNA4", "1") != "0":   # the gfx12 twins K_rdna4 (flash2_rdna4.py) follow the kernels
     from flash2_rdna4 import twin_env   # a per-target choice's twin value (<ENV>__RDNA4)
