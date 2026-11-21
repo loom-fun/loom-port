@@ -20,6 +20,7 @@ import argparse
 import base64
 import gzip
 import hashlib
+import importlib.util
 import json
 import lzma
 import os
@@ -32,70 +33,23 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BLOBS = os.path.abspath(os.path.join(HERE, "..", "corpus", "blobs"))
 CACHE = os.path.join(os.environ.get("LOOM_NEXT_CACHE") or os.path.join(os.path.expanduser("~"), ".cache", "loom-next"), "blobs")
 BLOB_MIN = 4096
-SCALAR = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
-STRING, ARRAY = 8, 9
 KEEP_DATA = ("rope_freqs.weight",)   # tensors whose data the generators read (inspect_gguf.py, draft/gen_assist.py)
 F32 = 0   # the only type a KEEP_DATA tensor has today
 
 
-class Reader:
-    """Sequential reader over a growing prefix: `fetch(n)` returns the first n bytes (or fewer at EOF)."""
-
-    def __init__(self, fetch, first=1 << 23):
-        self.fetch, self.n, self.pos = fetch, first, 0
-        self.buf = fetch(first)
-
-    def take(self, k):
-        while self.pos + k > len(self.buf):
-            if len(self.buf) < self.n:
-                raise EOFError("truncated GGUF")
-            self.n *= 2
-            self.buf = self.fetch(self.n)
-        b = self.buf[self.pos:self.pos + k]
-        self.pos += k
-        return b
-
-    def u32(self):
-        return struct.unpack("<I", self.take(4))[0]
-
-    def u64(self):
-        return struct.unpack("<Q", self.take(8))[0]
-
-    def string(self):
-        return self.take(self.u64())
-
-    def value_span(self, t):
-        """Skips one value of type t; the bytes consumed are returned."""
-        start = self.pos
-        if t == STRING:
-            self.string()
-        elif t == ARRAY:
-            et, n = self.u32(), self.u64()
-            if et in SCALAR:
-                self.take(n * struct.calcsize(SCALAR[et]))
-            elif et == STRING:
-                for _ in range(n):
-                    self.string()
-            else:
-                for _ in range(n):
-                    self.value_span(et)
-        else:
-            self.take(struct.calcsize(SCALAR[t]))
-        return bytes(self.buf[start:self.pos])
+def _gguf_file():
+    """generator/gguf_file.py, the one GGUF parser, as the module the generator's scripts import (sys.modules["gguf_file"])."""
+    m = sys.modules.get("gguf_file")
+    if m is None:
+        spec = importlib.util.spec_from_file_location("gguf_file", os.path.join(HERE, "generator", "gguf_file.py"))
+        m = sys.modules["gguf_file"] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+    return m
 
 
-def fetcher(source):
-    if os.path.exists(source):
-        def f(n):
-            with open(source, "rb") as fh:
-                return fh.read(n)
-        return f, os.path.getsize(source)
-
-    def f(n):
-        req = urllib.request.Request(source, headers={"Range": f"bytes=0-{n - 1}"})
-        return urllib.request.urlopen(req, timeout=600).read()
-    r = urllib.request.urlopen(urllib.request.Request(source, headers={"Range": "bytes=0-0"}), timeout=120)
-    return f, int(r.headers["Content-Range"].split("/")[1])
+gguf_file = _gguf_file()
+fetcher = gguf_file.fetcher
+_PARSED = {}   # header_sha256 -> the GGUF dump() parsed it from, for parsed()
 
 
 def blob_put(data, blobs):
@@ -116,47 +70,34 @@ def blob_get(sha, blobs):
 
 
 def dump(source, blobs=BLOBS):
-    fetch, size = fetcher(source)
-    r = Reader(fetch)
-    if r.take(4) != b"GGUF":
-        raise ValueError("not a GGUF")
-    version, ntensors, nkv = r.u32(), r.u64(), r.u64()
-    if version not in (1, 2, 3):   # a big-endian GGUF reads as version 0x03000000 here
-        raise ValueError(f"GGUF version {version:#x}: big-endian or unknown format, not readable here")
-    kvs, alignment = [], 32
-    for _ in range(nkv):
-        key = r.string()
-        t = r.u32()
-        raw = r.value_span(t)
-        if key == b"general.alignment":
-            alignment = struct.unpack("<I", raw)[0]
-        e = {"key": key.decode(), "type": t}
+    g = gguf_file.read(source)
+    kvs = []
+    for f in g.kv.values():
+        raw = g.header[f.start:f.end]
+        e = {"key": f.key, "type": int(f.types[0])}
         if len(raw) > BLOB_MIN:
             e["blob"] = blob_put(raw, blobs)
         else:
             e["raw"] = base64.b64encode(raw).decode()
         kvs.append(e)
-    tensors = []
-    for _ in range(ntensors):
-        name = r.string().decode()
-        nd = r.u32()
-        dims = [r.u64() for _ in range(nd)]
-        tt, off = r.u32(), r.u64()
-        tensors.append([name, dims, tt, off])
-    end = r.pos
-    data_start = -(-end // alignment) * alignment
-    r.take(data_start - end)
-    header_sha = hashlib.sha256(r.buf[:end]).hexdigest()
+    tensors = [[t.name, list(t.shape), int(t.tensor_type), t.offset] for t in g.tensors]
+    header_sha = hashlib.sha256(g.header).hexdigest()
+    _PARSED[header_sha] = g
     data = {}
-    for name, dims, tt, off in tensors:
-        if name in KEEP_DATA:
-            assert tt == F32, f"{name}: type {tt}"
-            n = 4
-            for d in dims:
-                n *= d
-            data[name] = {"offset": off, "b64": base64.b64encode(fetcher_range(source, data_start + off, n)).decode()}
-    return {"version": version, "alignment": alignment, "size": size, "data_start": data_start, "header_sha256": header_sha,
+    for t in g.tensors:
+        if t.name in KEEP_DATA:
+            assert t.tensor_type == F32, f"{t.name}: type {t.tensor_type}"
+            data[t.name] = {"offset": t.offset, "b64": base64.b64encode(fetcher_range(source, t.data_offset, t.n_bytes)).decode()}
+    return {"version": g.version, "alignment": g.alignment, "size": g.size, "data_start": g.data_start, "header_sha256": header_sha,
             "kv": kvs, "tensors": tensors, "data": data}
+
+
+def parsed(d, blobs=BLOBS):
+    """The gguf_file.GGUF of dump d's header: the one dump() parsed when this process made d, else parsed from its bytes."""
+    g = _PARSED.get(d["header_sha256"])
+    if g is None:
+        g = _PARSED[d["header_sha256"]] = gguf_file.parse(header_bytes(d, blobs), size=d["size"])
+    return g
 
 
 def fetcher_range(source, lo, n):

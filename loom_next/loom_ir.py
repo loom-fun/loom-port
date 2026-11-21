@@ -4,6 +4,7 @@ A .loom file is a sequence of top-level blocks starting at column 0. A block's L
 lines stripped: two packages share a kernel exactly when they share its L0 hash.
 """
 import hashlib
+import json
 import os
 import re
 
@@ -56,11 +57,29 @@ def l0set(d):
 
 
 def published_l0():
-    """L0 hash -> slug of the first published package (hub/) that has it."""
+    """L0 hash -> slug of the first published package (hub/) that has it. Cached in the loom-next cache directory under a
+    fingerprint of every .loom file's path, size and mtime."""
     from .corpus import HUB
+    from .gguf_header import CACHE
+    progs = [p for p in sorted(os.listdir(HUB)) if os.path.isdir(os.path.join(HUB, p, "program"))]
+    fp = hashlib.sha1()
+    for p in progs:
+        for root, _, files in sorted(os.walk(os.path.join(HUB, p, "program"))):
+            for f in sorted(files):
+                if f.endswith(".loom"):
+                    st = os.stat(os.path.join(root, f))
+                    fp.update(f"{os.path.relpath(os.path.join(root, f), HUB)}\0{st.st_size}\0{st.st_mtime_ns}\n".encode())
+    cache = os.path.join(os.path.dirname(CACHE), f"published_l0-{fp.hexdigest()[:16]}.json")
+    if os.path.exists(cache):
+        with open(cache, encoding="utf-8") as fh:
+            return json.load(fh)
     pub = {}
-    for p in sorted(os.listdir(HUB)):
-        if os.path.isdir(os.path.join(HUB, p, "program")):
-            for h in l0set(os.path.join(HUB, p, "program")):
-                pub.setdefault(h, p)
+    for p in progs:
+        for h in l0set(os.path.join(HUB, p, "program")):
+            pub.setdefault(h, p)
+    os.makedirs(os.path.dirname(cache), exist_ok=True)
+    tmp = f"{cache}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fo:
+        json.dump(pub, fo)
+    os.replace(tmp, cache)
     return pub

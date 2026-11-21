@@ -1,26 +1,22 @@
 """Vision encoder plan for a GGUF mmproj: config from metadata + an ordered list of kernel launches.
 Backends render the plan into a loom-test check.case (whole-encoder test) or a command program (serving)."""
 import math
-try:   # the GGUF projector reader; a safetensors checkpoint (config_st) needs neither gguf nor numpy
-    import gguf
-except ImportError:
-    gguf = None
 import gen_vision as G
+import gguf_file  # noqa: E402  (gen_vision puts the generator directory on sys.path)
 
 FAMILIES = ("gemma4v", "qwen3vl_merger", "qwen2.5vl_merger", "muse-glimmer")
 QWEN_VL = ("qwen3vl_merger", "qwen2.5vl_merger")   # 2x2-block token order, vision M-RoPE, 2x2 merge MLP
 
 def _kv(r, k, default=None):
-    f = r.fields.get(k)
-    if f is None: return default
-    if f.types[0] == gguf.GGUFValueType.STRING: return bytes(f.parts[f.data[0]]).decode()
-    v = [f.parts[i].tolist()[0] for i in f.data]
-    return v[0] if len(v) == 1 else v
+    """A metadata value; an array of one element reads as that element."""
+    if k not in r: return default
+    v = r.get(k)
+    return v[0] if isinstance(v, list) and len(v) == 1 else v
 
 GGML_FMT = {"F16": "f16", "BF16": "bf16", "F32": "f32"}
 
 def config(path):
-    r = gguf.GGUFReader(path)
+    r = gguf_file.read(path)
     fam = _kv(r, "clip.vision.projector_type") or _kv(r, "clip.projector_type")
     if fam not in FAMILIES:
         raise SystemExit(f"STOP: vision projector '{fam}' has no encoder plan yet")

@@ -30,6 +30,7 @@ import tempfile
 import urllib.request
 
 import formats  # noqa: E402
+import gguf_file  # noqa: E402
 import kits  # noqa: E402
 
 SUPPORTED = {f.upper() for f in formats.DECODES}   # GGUF type names gen_llm.py decodes (formats.py)
@@ -57,10 +58,9 @@ def quant_of(name):
     return None
 
 
-def _arch(reader):
+def _arch(header):
     try:
-        f = reader.fields["general.architecture"]
-        return bytes(f.parts[f.data[0]]).decode()
+        return header.get("general.architecture")
     except Exception:
         return None
 
@@ -74,18 +74,16 @@ def example_formats():
 
 def header_stub(repo, path, size, f):
     """Write the GGUF's header into open file f, sparse to the full size (metadata and tensor infos read like the real
-    file; tensor data reads as zeros and takes no disk). Returns its GGUFReader, or None."""
-    from gguf import GGUFReader
+    file; tensor data reads as zeros and takes no disk, past the first range read). Returns its gguf_file.GGUF, or None."""
     url = f"https://huggingface.co/{repo}/resolve/main/{path}"
-    for n in (16 << 20, 64 << 20):
-        req = urllib.request.Request(url, headers={"Range": f"bytes=0-{n - 1}"})
-        data = urllib.request.urlopen(req, timeout=120).read()
-        f.seek(0); f.write(data); f.truncate(size); f.flush()
-        try:
-            return GGUFReader(f.name)
-        except Exception:  # header longer than n bytes (huge vocab): try a bigger range
-            continue
-    return None
+    try:
+        fetch, _ = gguf_file.fetcher(url)
+        cur = gguf_file.Cursor(fetch, 16 << 20)   # doubled while the header is longer (huge vocabularies)
+        header = gguf_file.GGUF(url, cur, size)
+    except Exception:
+        return None
+    f.seek(0); f.write(cur.buf); f.truncate(size); f.flush()
+    return header
 
 
 def header_formats(repo, path, size):
@@ -131,9 +129,8 @@ def other_cached(repo, tier):
 
 
 def local_formats(path):
-    from gguf import GGUFReader
     try:
-        r = GGUFReader(path)
+        r = gguf_file.read(path)
         return {t.tensor_type.name for t in r.tensors} | {f"arch:{_arch(r)}"}
     except Exception:
         return None

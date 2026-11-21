@@ -12,8 +12,8 @@ usually a launch-shape/indexing assumption (e.g. one-wave rows), so test the
 real shapes of the model, not toy ones.
 """
 import json, sys, os, numpy as np
-from gguf import GGUFReader
 from gguf.quants import dequantize
+import gguf_file
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "draft"))
 import kb_choices  # noqa: E402  the choices the model's kernels were generated with (resolved.env of the package, else resolved here)
 kb_choices.apply_for_tests(json.load(open(sys.argv[1])))
@@ -47,7 +47,7 @@ if (cfg.get("source") or {}).get("kind") == "safetensors":   # an HF checkpoint 
         t = T[name]; v = t.values()
         return v.reshape(int(t.shape[1]), int(t.shape[0])) if len(t.shape) == 2 else np.asarray(v, dtype=np.float32)
 else:
-    T = {t.name: t for p in split_parts(cfg["gguf"]) for t in GGUFReader(p).tensors}
+    T = {t.name: t for p in split_parts(cfg["gguf"]) for t in gguf_file.read(p).tensors}
     def raw(name): return np.asarray(T[name].data).view(np.int8).reshape(-1)
     def deq(name):
         t = T[name]; return dequantize(np.asarray(t.data), t.tensor_type).reshape(int(t.shape[1]), int(t.shape[0])) if len(t.shape) == 2 else np.asarray(t.data, dtype=np.float32)
@@ -2553,7 +2553,7 @@ def drafter_cases():
     if not dg or not os.path.exists(dg) or os.environ.get("DRAFTER_TESTS", "1") != "1":
         return
     global DT
-    DT = {t_.name: t_ for t_ in GGUFReader(dg).tensors}
+    DT = {t_.name: t_ for t_ in gguf_file.read(dg).tensors}
     fmt_of = lambda nm: DT[nm].tensor_type.name.lower()
     if not any(n_.startswith("blk.0.") and fmt_of(n_) not in IQ_FMTS | {"f32"} for n_ in DT):
         return
