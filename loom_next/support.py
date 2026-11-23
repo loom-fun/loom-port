@@ -6,17 +6,19 @@ rebuild) both read.
   source    "loom-fun" (published on huggingface.co/loom-fun and validated there) or "loom-next" (validated by `record`)
   build     the settings its validated package was built with (context, pool, prefill, rows, max_tokens, draft_depth)
   files     its GGUFs, {name: {"origin", "repo", "path", "size", "header"}}; header names a dump under corpus/headers/
-  evidence  the validation: the published package, or the kernel tests and gates of the hardware run
+  evidence  the validation: the published package and its revision on Hugging Face, or the kernel tests and gates of
+            the hardware run
   units     its requirement units (coverage.py, closed under relax); absent for a package not built from its checkpoint's
             own GGUF
 
 `port` and `triage` stop on a unit no validated model has, and read nothing else of a validated model. `evaluate` rebuilds
 every model listed here from its corpus/headers/<slug>/ and compares with its validated package (corpus.expected). `record`
 adds a model; `support --refresh` recomputes the units from the header dumps and the loom-fun models' expected packages
-from hub/.
+from the published packages (huggingface.co/loom-fun, or a local copy).
 """
 import json
 import os
+import tempfile
 
 from . import coverage
 
@@ -59,22 +61,26 @@ def add(d, slug, entry, U):
     d["models"][slug] = dict(entry, units=sorted(coverage.closure(U)))
 
 
-def refresh():
-    """Every model's units from its header dump; the expected package of every loom-fun model from hub/."""
+def refresh(packages=None):
+    """Every model's units from its header dump; the expected package of every loom-fun model from PACKAGES/<slug>/, or
+    downloaded from huggingface.co/loom-fun at the revision its evidence names."""
     from . import corpus
     d = load()
-    for slug, m in d["models"].items():
-        m.pop("units", None)
-        if (f := corpus.main_file(m)):
-            m["units"] = sorted(coverage.closure(coverage.units(corpus.header(f))[1]))
-        if m["source"] == "loom-fun":
-            corpus.save_expected(slug, os.path.join(corpus.HUB, slug))
+    with tempfile.TemporaryDirectory(prefix="loom-next-pkg-") as tmp:
+        for slug, m in d["models"].items():
+            m.pop("units", None)
+            if (f := corpus.main_file(m)):
+                m["units"] = sorted(coverage.closure(coverage.units(corpus.header(f))[1]))
+            if m["source"] == "loom-fun":
+                pkg = (os.path.join(packages, slug) if packages else
+                       corpus.fetch_package(slug, m["evidence"]["revision"], os.path.join(tmp, slug)))
+                corpus.save_expected(slug, pkg)
     save(d)
 
 
 def main(a):
     if a.refresh:
-        refresh()
+        refresh(a.packages)
     ms = models()
     for src in SOURCES:
         mine = sorted(s for s, m in ms.items() if m["source"] == src)

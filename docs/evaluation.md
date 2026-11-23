@@ -142,8 +142,8 @@ No published package. Its inputs:
 * **The drafter's header:** for a model with a DFlash drafter or a Gemma 4 assistant in `drafters.json`, read over
   HTTP like the model's own. The package names the drafter file; its weights are fetched at serve time.
 
-`port` works with `corpus/` and `hub/` deleted. When `hub/` is there it also reports how many of its kernels are
-identical to a published package's, as information.
+`port` works with `corpus/` deleted. When `corpus/` is there it also reports how many of its kernels are identical to
+a validated package's, as information.
 
 ## Where the generator's config came from
 
@@ -167,7 +167,10 @@ turn, with the rules learned from the other 51: 46/52 came out identical, and th
 Every `.loom` file in a package is split into blocks: kernels, functions, templates and command programs. Comments
 and blank lines are removed, and each block is hashed. Two packages are identical when they contain the same set of
 block hashes. A validated package's hashes and presets are saved in `corpus/headers/<slug>/expected.json.gz`: `record`
-writes them for a port it records, and `support --refresh` reads them from `hub/` for the published models.
+writes them for a port it records, and `support --refresh` reads them from the published packages on Hugging Face,
+at the revision each `support.json` entry pins (`evidence.revision`). Five of those packages have been republished
+since (Qwen3.8-27B, Qwen3.5-2B, 4B and 9B, gemma-4-26B-A4B-it-qat), so they are pinned to an earlier revision: the one
+this generator reproduces.
 
 This comparison skips some parts of a package: `global.rodata` blocks (constant data, such as chat-template strings),
 and `config.def` blocks. Of the JSON metadata, only `model.json`'s `presets` block is compared, field by field and in

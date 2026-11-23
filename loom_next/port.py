@@ -46,17 +46,17 @@ def sizing(out):
     return {"context": int(m.group(1)), "pool": int(m.group(2))} if m else {}
 
 
-def compare_published(got):
-    """'N identical to some published package' when hub/ (the loom-fun packages) is there: a report, never an input."""
-    from .corpus import HUB
-    if not os.path.isdir(HUB):
+def compare_validated(got):
+    """'N identical to some validated package' when corpus/ (their expected kernels) is there: a report, never an input."""
+    from . import corpus
+    if not os.path.isdir(corpus.HEADERS):
         return ""
-    pub = loom_ir.published_l0()
-    in_pub = [h for h in got if h in pub]
-    novel = sorted(got[h][0] for h in got if h not in pub)
+    known = corpus.validated_l0()
+    same = [h for h in got if h in known]
+    novel = sorted(got[h][0] for h in got if h not in known)
     lines = sum(v[1] for v in got.values())
-    return (f"; {len(in_pub)} identical to some published package ({100 * sum(got[h][1] for h in in_pub) / max(1, lines):.0f}% "
-            f"of lines), {len(novel)} never published: {novel[:12]}")
+    return (f"; {len(same)} identical to some validated package ({100 * sum(got[h][1] for h in same) / max(1, lines):.0f}% "
+            f"of lines), {len(novel)} never validated: {novel[:12]}")
 
 
 def port(a):
@@ -137,7 +137,7 @@ def port(a):
                "build": dict(b, memory_gib=workspace.build_memory_gib()), "stops": todo},
               open(os.path.join(work, "port.json"), "w", encoding="utf-8"), indent=1)
     got = loom_ir.l0set(os.path.join(work, "pkg", "program"))
-    print(f"[5] built {len(got)} kernels/programs, context {b.get('context')}, KV pool {b.get('pool')}{compare_published(got)}")
+    print(f"[5] built {len(got)} kernels/programs, context {b.get('context')}, KV pool {b.get('pool')}{compare_validated(got)}")
     if a.weights:
         dst = os.path.join(work, "pkg", "parameter", main_name)
         if os.path.getsize(a.weights) != dumps[main_name]["size"]:

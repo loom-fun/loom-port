@@ -4,10 +4,10 @@ with. Not an input of `port`.
   corpus/headers/<slug>/    the GGUF header dumps (gguf_header.py), the validated package's llm_config.json and
                             tokenizer_min.json, and expected.json.gz: its kernels (loom_ir.l0set) and model.json presets
   corpus/blobs/             large header values (vocabularies, chat templates), shared between dumps
-  hub/<slug>/               the published loom-fun packages (programs, model.json), without weights: where a loom-fun
-                            model's expected.json.gz comes from (`support --refresh`)
 
-Read by `evaluate`, by `triage SLUG` (a validated model judged as if new) and by `support --refresh`.
+A loom-fun model's expected.json.gz comes from its published package on huggingface.co/loom-fun/<slug> (`support
+--refresh` downloads its programs and model.json). Read by `evaluate`, by `triage SLUG` (a validated model judged as if
+new), by `support --refresh`, and by `port` for a report when it is there.
 """
 import gzip
 import json
@@ -18,8 +18,8 @@ from . import gguf_header, loom_ir, support
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 CORPUS = os.path.join(ROOT, "corpus")
 HEADERS = os.path.join(CORPUS, "headers")
-HUB = os.path.join(ROOT, "hub")
 BLOBS = gguf_header.BLOBS
+PACKAGE_REPO = "loom-fun/{slug}"   # a published package on Hugging Face
 
 MEMORY_GIB = "4096"   # never the build machine's RAM: with context and pool given, the budget only has to not clamp them
 # llm_config.json keys that are a package's deployment inputs (its drafter, vision projector, id), not read from the header
@@ -76,6 +76,23 @@ def save_expected(slug, pkg):
     os.makedirs(os.path.join(HEADERS, slug), exist_ok=True)
     with gzip.GzipFile(os.path.join(HEADERS, slug, "expected.json.gz"), "wb", mtime=0) as f:
         f.write(json.dumps(d, separators=(",", ":")).encode())
+
+
+def fetch_package(slug, revision, dest):
+    """The programs and model.json of the published package SLUG at REVISION, downloaded to DEST -> DEST."""
+    from huggingface_hub import snapshot_download
+    return snapshot_download(PACKAGE_REPO.format(slug=slug), revision=revision,
+                             allow_patterns=["program/**", "model.json"], local_dir=dest)
+
+
+def validated_l0():
+    """L0 hash -> slug of the first validated package (expected.json.gz) that has it."""
+    known = {}
+    for slug in sorted(models()):
+        if os.path.exists(os.path.join(HEADERS, slug, "expected.json.gz")):
+            for h in expected(slug)["kernels"]:
+                known.setdefault(h, slug)
+    return known
 
 
 def build_args(m, slug=None):

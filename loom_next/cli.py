@@ -6,7 +6,7 @@
                                                rebuild the validated models as port would, and compare
   python -m loom_next record WORK --kernel-tests LOG --gates LOG
                                                add a port validated on hardware (real weights) to loom_next/support.json
-  python -m loom_next support [--refresh]
+  python -m loom_next support [--refresh [--packages DIR]]
                                                what the generator is trusted to build (the validated models)
   python -m loom_next drafters [--import-corpus]
                                                the drafter each model decodes with (measured on hardware)
@@ -43,7 +43,10 @@ def main():
     e.add_argument("--out", default="evaluate_out")
     s = sub.add_parser("support")
     s.add_argument("--refresh", action="store_true",
-                   help="recompute every model's units from corpus/headers/ and the loom-fun expected packages from hub/")
+                   help="recompute every model's units from corpus/headers/ and the loom-fun expected packages from "
+                        "huggingface.co/loom-fun")
+    s.add_argument("--packages", default=None,
+                   help="with --refresh: read the loom-fun packages from DIR/<slug>/ instead of downloading them")
     d = sub.add_parser("drafters")
     d.add_argument("--import-corpus", action="store_true",
                    help="re-read the drafters of the loom-fun packages of corpus/ into loom_next/drafters.json")

@@ -2,7 +2,7 @@
 
 **`port` reads no published package.** Its inputs are the model's own files (GGUF and mmproj headers, tokenizer)
 and the generator's (`loom_next/generator/`, `overlays/`, `choices/`, `support.json`, `drafters.json`). It runs with
-`corpus/` and `hub/` deleted.
+`corpus/` deleted.
 
 **Built exactly as `port` builds them, 43 of the 52 GGUF models published on
 [huggingface.co/loom-fun](https://huggingface.co/loom-fun) come out with the published kernels**, drafter for
@@ -44,8 +44,8 @@ header:
    prefill chunk), sized for the default device's memory budget (`build_memory_gib` in the Strix Halo's
    `device.json`, not the build machine's RAM). The image input comes from the model's mmproj header
    (`vision/add_vision.py`). The drafter for speculative decoding is the one measured on hardware for the GGUF repo
-   (`loom_next/drafters.json`), else build.py's default. When `hub/` is there, `port` also reports how many kernels
-   match a published package.
+   (`loom_next/drafters.json`), else build.py's default. When `corpus/` is there, `port` also reports how many
+   kernels match a validated package.
 4. **Add the per-GPU presets.** `presets.py` adds a `model.json` preset for each GPU that needs settings beyond the
    default ones (`chat-r9700`, `chat-16gb`, `chat-gfx1150`). The R9700's is computed from the package's own memory
    sizing; the 16 GB class and the Radeon 890M take the context measured on those GPUs
@@ -120,7 +120,8 @@ python -m loom_next record work --kernel-tests ktest.log --gates gates.log
 header dumps and its package's kernels in `corpus/headers/<slug>/`. From then on, `port` builds other models of the
 architecture without stopping, and `evaluate` rebuilds it with the published models. `python -m loom_next support`
 lists the validated models; `support --refresh` recomputes their units from `corpus/headers/` and the published
-models' expected kernels from `hub/` (after a published package changes).
+models' expected kernels from their packages on Hugging Face, at the revision each entry pins (after moving a model to
+a newer revision).
 
 ### Serve a package
 
@@ -170,8 +171,7 @@ inputs. See [docs/evaluation.md](docs/evaluation.md).
 | `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets (`presets.py`) |
 | `loom_next/overlays/` | per-architecture additions to the generator (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `lfm2moe`, `qwen4exp`) |
 | `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves, and the devices (memory, build budget, preset source, measured results) |
-| `corpus/` | the test payload of `evaluate`, not an input of `port`: every validated model's header dumps, validated config, tokenizer and expected kernels and presets (`headers/<slug>/`) |
-| `hub/` | the published loom-fun packages (Loom 0.2.0), without weights: where the published models' expected kernels come from |
+| `corpus/` | the test payload of `evaluate`, not an input of `port`: every validated model's header dumps, validated config, tokenizer and expected kernels and presets (`headers/<slug>/`); a published model's expected kernels come from its package on Hugging Face, at the revision `support.json` pins |
 
 The generator, overlays and choices started as a copy of [loom-skills](https://github.com/loom-fun/loom-skills) at tag
 `sdk0.2.0-u5` (commit `33c407da`, MIT, see `LICENSE-loom-skills` and `THIRD_PARTY_NOTICES.md`). loom-next doesn't depend

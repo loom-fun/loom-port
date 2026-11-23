@@ -28,9 +28,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Remove the published packages
-        # port must not read them: corpus/ and hub/ are evaluate's test set
-        run: rm -rf corpus hub
+      - name: Remove the test set
+        # port must not read it: corpus/ is evaluate's
+        run: rm -rf corpus
 
       - uses: actions/setup-python@v5
         with:
