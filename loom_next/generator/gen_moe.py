@@ -1241,6 +1241,22 @@ def _gemm_bias_act(text, mode, N, E, bias, act, gscale=False):
     return text
 
 
+def topk_wscale(topk, E):
+    """g_moe_topk_ws: g_moe_topk (route_decode logits=True) with g_moe_wscale folded in: the thread of each picked
+    expert multiplies its weight by scale[e] (one launch per decode layer fewer)."""
+    store = next(ln for ln in topk.split("\n") if "%wts_view[%token, %bk]" in ln and "view.store" in ln)
+    val = store.split("view.store ")[1].split(",")[0]
+    t = (topk.replace("g_moe_topk", "g_moe_topk_ws")
+         .replace("%b: buffer, %ids: buffer, %wts: buffer) {", "%b: buffer, %ids: buffer, %wts: buffer, %dsc: buffer) {")
+         .replace(store, f"""    %tbe = index.assume %tb [range(%tb, 0, {E - 1})] : index
+    %dsc_view = buffer.view %dsc[%zero] : buffer -> view<{E}xf32>
+    %dse = view.load %dsc_view[%tbe] : view<{E}xf32> -> f32
+    %wds = scalar.mulf {val}, %dse : f32
+{store.replace(val + ",", "%wds,")}"""))
+    assert "%dsc: buffer" in t and "%wds," in t
+    return t
+
+
 def wscale(E, KU):
     """g_moe_wscale: wts[t, k] *= scale[ids[t, k]], a per-expert output scale (llama.cpp build_moe_ffn down_exps_s,
     ffn_down_exps.scale) folded into the combine weights."""

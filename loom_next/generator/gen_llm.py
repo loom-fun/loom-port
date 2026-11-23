@@ -5396,7 +5396,7 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
     }} else {{
       kernel.launch @{mv_name(rty, H, False, E, 4)}[%cEm, %t]{mva}
     }}
-    kernel.launch @g_moe_topk[%t](%t, %rlogits, {bias}, %ids, %wts) : [index](index, buffer, {bias_ty}, buffer, buffer)
+    kernel.launch @g_moe_topk{'_ws' if dscale else ''}[%t](%t, %rlogits, {bias}, %ids, %wts{f', %dsc_{i}' if dscale else ''}) : [index](index, buffer, {bias_ty}, buffer, buffer{f', view<{E}xf32>' if dscale else ''})
 """
     gate_up = (f"    kernel.launch @{ggu}[%max_rows, %nFE](%max_rows, %nH, %nFE, %t, %tile_info, %rowmap, %h16, %s_h, %wge_{i}, {wu}{gu_b}, "
                f"{'%act16, %s_rows' if big else '%act_sorted'}) : [index, index](index, index, index, index, buffer, buffer, buffer, buffer, "
@@ -5422,7 +5422,7 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
 {x16}{gate_up}    kernel.launch @{gdn}[%max_rows, %nH](%max_rows, %nFE, %nH, %max_rows, %tile_info, %rowmap, %act16, %s_rows, %wde_{i}{dn_b}, %ys_sorted) : [index, index](index, index, index, index, buffer, buffer, buffer, buffer, view<{sd}xi8>{dn_bt}, buffer)
     kernel.launch @g_moe_combine_sorted[%t](%t, %max_rows, %ys_sorted, %pos, %wts, {sgarg}{out}) : [index](index, index, buffer, buffer, buffer, {sgty}buffer)
   }} else {{
-{route}{wsc}{hq}{experts}    kernel.launch @g_moe_combine[%t](%t, %ys, %wts, {sgarg}{out}) : [index](index, buffer, buffer, {sgty}buffer)
+{route}{'' if MOE_ROUTE_SPLIT else wsc}{hq}{experts}    kernel.launch @g_moe_combine[%t](%t, %ys, %wts, {sgarg}{out}) : [index](index, buffer, buffer, {sgty}buffer)
   }}
 """
 
@@ -5507,6 +5507,8 @@ def moe_kernels(row_scale, gemm_fn):
             parts.append(GM.shared_gate(H, sty).replace("@g_moe_shared_gate(", f"@g_moe_shared_gate_{sty}(")
                          .replace('export("g_moe_shared_gate")', f'export("g_moe_shared_gate_{sty}")'))
     parts += [comb, GM.bucket(MOE["experts"], MOE["used"], MOE_TILE), comb_s] + ([GM.wscale(MOE["experts"], MOE["used"])] if MOE.get("down_scale") else [])
+    if MOE.get("down_scale") and MOE_ROUTE_SPLIT:
+        parts.append(GM.topk_wscale(GM.route_decode(*a, scale=MOE.get("scale", 1.0), logits=True), MOE["experts"]))
     for fmt, K, N, mode in sorted(USED_MOE):
         gm = "swiglu" if mode in ("gu", "gus") else "store"
         gg = GM.grouped_gemm(fmt, gm, N, K, MOE["experts"], MOE["used"], gemm_fn,

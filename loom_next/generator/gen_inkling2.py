@@ -273,11 +273,12 @@ def _store_q84(G, val, buf):
     return t
 
 
-def mix_kernel4(G, eps, N, Q, weighted, q8=False):
-    """mix_kernel in the vec4 layout (ROWS4)."""
+def mix_kernel4(G, eps, N, Q, weighted, q8=False, split=0):
+    """mix_kernel in the vec4 layout (ROWS4). split: queries 0..split-1 from %query, the rest from %query2 (both at row
+    qrow): two mixes of the same states in one launch (the loop bank's res and kv-res queries)."""
     H, S, NC = G["H"], _g4(G)[0], _g4(G)[1]
-    name = mix_name(N, Q, weighted, q8)
-    params = ("%qrow_arg: index, " + ", ".join(f"%s{n}: buffer" for n in range(N)) + ", %query: buffer, "
+    name = mix_name(N, Q, weighted, q8, split)
+    params = ("%qrow_arg: index, " + ", ".join(f"%s{n}: buffer" for n in range(N)) + ", %query: buffer, " + ("%query2: buffer, " if split else "")
               + ", ".join(f"%o{j}: buffer" for j in range(Q)) + "".join(f", %w{j}: buffer" for j in range(Q) if weighted)
               + "".join(f", %oq{j}: buffer" for j in range(Q) if q8))
     t = [f"// {name}: depth attention over {N} states with {Q} queries" + (" (then RMSNorm * w)" if weighted else "") + "\n",
@@ -289,7 +290,8 @@ def mix_kernel4(G, eps, N, Q, weighted, q8=False):
     for n in range(N):
         t.append(_load4(G, f"s{n}", f"x{n}") + _rms4(G, f"x{n}", f"S{n}"))
     for j in range(Q):
-        t.append(_load4(G, "query", f"q{j}", rows=f"{Q}x", idx=f"{j}, ", off="%qoff"))
+        qb, qj, qn = ("query2", j - split, Q - split) if split and j >= split else ("query", j, split or Q)
+        t.append(_load4(G, qb, f"q{j}", rows=f"{qn}x", idx=f"{qj}, ", off="%qoff"))
         for n in range(N):
             acc = "%zero_f"
             for c in range(NC):
@@ -322,8 +324,8 @@ def mix_kernel4(G, eps, N, Q, weighted, q8=False):
     return "".join(t)
 
 
-def mix_name(N, Q, weighted, q8=False):
-    return f"g_ik_mix_n{N}_q{Q}" + ("_w" if weighted else "") + ("_q8" if q8 else "")
+def mix_name(N, Q, weighted, q8=False, split=0):
+    return f"g_ik_mix_n{N}_q{Q}" + (f"_s{split}" if split else "") + ("_w" if weighted else "") + ("_q8" if q8 else "")
 
 
 def mix_kernel(G, eps, N, Q, weighted, q8=False):
@@ -1448,6 +1450,9 @@ def kernels(g):
     for kind, args in sorted(USED, key=repr):
         if kind == "mix":
             T.append(mix_kernel(G, eps, *args))
+        elif kind == "mix2":
+            N, Q, split = args
+            T.append(mix_kernel4(G, eps, N, Q, False, False, split))
         elif kind == "norm":
             T.append(norm_kernel(G, eps, *args))
         elif kind == "cat":
@@ -1542,6 +1547,17 @@ def program(g):
         consts.add(qrow)
         return t + f"  kernel.launch @{mix_name(N, Q, bool(weights), q8)}[%t]({', '.join(args)}) : [index]({', '.join(types)})\n"
 
+    def mix_pair(states, qtensors, qrow, outs):
+        """Two 2-query mixes of the same states (query tensors qtensors, row qrow of each) as one launch."""
+        N = len(states)
+        USED.add(("mix2", (N, 4, 2)))
+        qvs = [f"%ik_q_{q.replace('.', '_')}" for q in qtensors]
+        t = "".join(fpar(qv, q) for qv, q in zip(qvs, qtensors))
+        args = ["%t", f"%ik_c{qrow}"] + list(states) + qvs + list(outs)
+        types = ["index", "index"] + ["buffer"] * N + [f"view<{tbytes(q) // 4}xf32>" for q in qtensors] + ["buffer"] * 4
+        consts.add(qrow)
+        return t + f"  kernel.launch @{mix_name(N, 4, False, False, 2)}[%t]({', '.join(args)}) : [index]({', '.join(types)})\n"
+
     def control(il, b, a, m, module, w, outbuf):
         """outbuf = rmsnorm(control(a, m)) * w (llama.cpp control() with the next input norm), and its int8 copy (PQ)."""
         USED.add(("cat", ())); USED.add(("ctrl", (PQ,)))
@@ -1590,8 +1606,11 @@ def program(g):
                 msgs = True
                 row = 2 * (ip - cs)
                 bank = st["bank"] + [st["bank_last"]]
-                T.append(mix(bank, "loop_res_query.weight", row, 2, ["%ik_mq", "%ik_mm"]))
-                T.append(mix(bank, "loop_kv_res_query.weight", row, 2, ["%ik_mk", "%ik_mv"]))
+                if ROWS4:
+                    T.append(mix_pair(bank, ("loop_res_query.weight", "loop_kv_res_query.weight"), row, ["%ik_mq", "%ik_mm", "%ik_mk", "%ik_mv"]))
+                else:
+                    T.append(mix(bank, "loop_res_query.weight", row, 2, ["%ik_mq", "%ik_mm"]))
+                    T.append(mix(bank, "loop_kv_res_query.weight", row, 2, ["%ik_mk", "%ik_mv"]))
         st["inp"] = st["cur"]
         inp = st["cur"]
         states = st["blocks"] + [inp]
