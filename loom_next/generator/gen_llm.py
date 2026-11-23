@@ -5303,6 +5303,8 @@ MOE_W1 = (os.environ.get("MOE_W1") or ("1" if KIT == "inkling2" else "0")) == "1
 MOE_R_W1 = int(os.environ.get("MOE_R_W1") or 4)
 # with MOE_W1: the gate/up kernel writes the down projection's int8 input itself (expert_mv_w1 q8o)
 MOE_Q8O = MOE_W1 and os.environ.get("MOE_Q8O", "1") == "1"
+# one token: the gate/up as expert_mv_w1 too (its int8 output saves the g_quant_q8 launch)
+MOE_W1_SINGLE_GU = MOE_Q8O and os.environ.get("MOE_W1_SINGLE_GU", "0") == "1"
 
 
 def moe_mv_name(mode, fmt, K, iq, w1=False):
@@ -5400,8 +5402,9 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
                f"{'%act16, %s_rows' if big else '%act_sorted'}) : [index, index](index, index, index, index, buffer, buffer, buffer, buffer, "
                f"view<{sg}xi8>, view<{su}xi8>{gu_bt}, buffer{', buffer' if big else ''})\n")
     def experts(w1):
-        q8o = w1 and MOE_Q8O
-        return (f"    kernel.launch @{moe_mv_name('gu', gun, H, iq, w1)}[%nFE, %ta](%nFE, %ta, %ids, {xa}, %wge_{i}, {wu}{gu_b}, {'%actq' if q8o else '%act'}) : [index, index](index, index, buffer, buffer, view<{sg}xi8>, view<{su}xi8>{gu_bt}, buffer)\n"
+        w1g = w1 or MOE_W1_SINGLE_GU
+        q8o = w1g and MOE_Q8O
+        return (f"    kernel.launch @{moe_mv_name('gu', gun, H, iq, w1g)}[%nFE, %ta](%nFE, %ta, %ids, {xa}, %wge_{i}, {wu}{gu_b}, {'%actq' if q8o else '%act'}) : [index, index](index, index, buffer, buffer, view<{sg}xi8>, view<{su}xi8>{gu_bt}, buffer)\n"
                 f"{'' if q8o else quant_act}    kernel.launch @{moe_mv_name('dn', fd, FE, iq, w1)}[%nH, %ta](%nH, %ta, %ids, {actd}, %wde_{i}{dn_b}, %ys) : [index, index](index, index, buffer, buffer, view<{sd}xi8>{dn_bt}, buffer)\n")
     experts = (f"    scf.if %single {{\n{experts(False)}    }} else {{\n{experts(True)}    }}\n" if iq and MOE_W1 else experts(False))
     if not big:

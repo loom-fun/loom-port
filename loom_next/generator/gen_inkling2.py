@@ -779,18 +779,20 @@ def kv_kernel(G, eps, dyn, pos_bytes):
     return "".join(t)
 
 
-def attn_kernel(G, swa, pos_bytes, allred_setup, allreduce, rest=False):
+def attn_kernel(G, swa, pos_bytes, allred_setup, allreduce, rest=False, q8=False):
     """One workgroup per (token, query head); wave w scores keys in 8-key blocks w, w+8, ... of [lo, position]:
     s = q . k / sqrt(D) + sum_r rel_bias[d, r] R[head, r] (d = position - key < extent; SWA: keys with d >= window
     masked), online softmax per wave, then the waves combine with the head's sink logit t:
     o = sum exp(s) v / (exp(t) + sum exp(s)), times sigmoid(gate).
-    rest: only the tokens outside uniform tiles (the rest of g_ik_attn_t's step)."""
+    rest: only the tokens outside uniform tiles (the rest of g_ik_attn_t's step).
+    q8: also the int8 copy of o into %outq (g_quant_q8's layout and arithmetic; a quant group is one wave's 32 dims)."""
     QH, KVH, D, NR, EXT = G["QH"], G["KVH"], G["D"], G["nrel"], G["extent"]
     G_ = QH // KVH
     U = 8
-    name = "g_ik_attn" + ("_swa" if swa else "") + ("_rest" if rest else "")
+    assert not (q8 and rest) and D % 32 == 0
+    name = "g_ik_attn" + ("_swa" if swa else "") + ("_rest" if rest else "") + ("_q8" if q8 else "")
     params = ("%layer_arg: index, %context_arg: index, %pool_arg: index, %q: buffer, %r: buffer, %sink: buffer, %gate: buffer, "
-              "%relb: buffer, %info: buffer, %origins: buffer, %arena: buffer, %out: buffer")
+              "%relb: buffer, %info: buffer, %origins: buffer, %arena: buffer, %out: buffer" + (", %outq: buffer" if q8 else ""))
     t = [f"// {name}: relative-bias attention with sinks and output gate" + (" (sliding window)" if swa else "") + "\n",
          _def(name, params, QH) + TOKEN_HEAD + f"""  %layer = index.assume %layer_arg [range(%layer_arg, 0, {G['visits'] - 1})] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
@@ -975,9 +977,38 @@ def attn_kernel(G, swa, pos_bytes, allred_setup, allreduce, rest=False):
       scf.yield %zero_f : f32
     }}
     view.store %o_val, %out_view[%token, %head, %dd] : f32, view<[%tokens]x{QH}x{D}xf32>
-  }}
+""")
+    if q8:
+        NG = QH * D // 32
+        t.append(f"""    %qa = scalar.absf %o_val : f32
+    %qamax = kernel.subgroup.reduce<maxnumf> %qa : f32
+    %qc127 = scalar.constant 127.0 : f32
+    %qd = scalar.divf %qamax, %qc127 : f32
+    %qnz = scalar.cmpf one, %qamax, %zero_f : f32
+    %qsc = scalar.divf %o_val, %qd : f32
+    %qrd = scalar.roundf %qsc : f32
+    %qrs = scf.select %qnz, %qrd, %zero_f : f32
+    %qsum = kernel.subgroup.reduce<addf> %qrs : f32
+    %qi = scalar.fptosi %qrs : f32 to i8
+    %qdg = index.constant {D // 32} : index
+    %qhg = index.mul %head, %qdg : index
+    %qg_v = index.add %qhg, %wave : index
+    %qg = index.assume %qg_v [range(%qg_v, 0, {NG - 1})] : index
+    %qov = buffer.view %outq[%zero] : buffer -> view<[%tokens]x{NG}x32xi8>
+    view.store %qi, %qov[%token, %qg, %lane] : i8, view<[%tokens]x{NG}x32xi8>
+    scf.if %first {{
+      %qmb = index.constant {QH * D} : offset
+      %qmo = index.scale %tokens, %qmb : index, offset -> offset
+      %qmv = buffer.view %outq[%qmo] : buffer -> view<[%tokens]x{NG}x2xf32>
+      %qdh = scalar.fptrunc %qd : f32 to f16
+      %qda = scalar.extf %qdh : f16 to f32
+      view.store %qda, %qmv[%token, %qg, %c0] : f32, view<[%tokens]x{NG}x2xf32>
+      view.store %qsum, %qmv[%token, %qg, %c1] : f32, view<[%tokens]x{NG}x2xf32>
+    }}
+""")
+    t.append("""  }
   kernel.return
-}}
+}
 """)
     return "".join(t)
 
@@ -1434,6 +1465,8 @@ def kernels(g):
             grid = (f"  %c1 = index.constant 1 : index\n  %c256 = index.constant 256 : index\n  %cgy = index.constant {G['QH']} : index\n"
                     "  kernel.launch.config workgroups(%count, %cgy, %c1) workgroup_size(%c256, %c1, %c1) : index")
             T.append(text + "\n" + g["listed"](text, "g_ik_attn" + ("_swa" if args[0] else ""), grid))
+        elif kind == "attn_q8":
+            T.append(attn_kernel(G, args[0], pos_bytes, g["ALLRED_SETUP"], g["allreduce"], q8=True))
         elif kind == "attn":
             T.append(attn_kernel(G, args[0], pos_bytes, g["ALLRED_SETUP"], g["allreduce"], rest=args[1]))
         elif kind == "attn_t":
@@ -1619,6 +1652,8 @@ def program(g):
                  f"%ik_kraw, %ik_vraw, {w('attn_k_conv')}, {w('attn_v_conv')}{dyn_a}) : [index](index, index, index, index, index, buffer, "
                  f"buffer, buffer, buffer, buffer, buffer, {cw}, {cw}{dyn_t})\n")
         USED.add(("attn", (swa, "listed")))
+        if PQ:
+            USED.add(("attn_q8", (swa,)))
         sw = "_swa" if swa else ""
         rb, rbt = w("attn_rel_bias"), f"view<{G['extent'] * NR}xf32>"
         args = f"{lay}, %context, %pool, %q, %ik_r, %ik_sink, %ik_gate, {rb}, %info, %origins, %arena, %o"
@@ -1629,8 +1664,9 @@ def program(g):
                  f"%ik_sink, %ik_gate, %info, %flash_tiles, %origins, %arena, %o) : [index](index, index, i32, index, index, buffer, buffer, "
                  f"{rbt}, buffer, buffer, buffer, buffer, buffer, buffer, buffer)\n"
                  f"    kernel.launch @g_ik_attn{sw}_listed[%fallback_count](%t, %fallback_list, {args}) : [buffer](index, buffer, {types})\n"
-                 f"  }} else {{\n    kernel.launch @g_ik_attn{sw}[%t](%t, {args}) : [index](index, {types})\n  }}\n")
-        T.append(rows("%o", "%s_o", "%o16", "%nQ"))
+                 f"  }} else {{\n    kernel.launch @g_ik_attn{sw}{'_q8' if PQ else ''}[%t](%t, {args}{', %o16q' if PQ else ''}) : "
+                 f"[index](index, {types}{', buffer' if PQ else ''})\n  }}\n")
+        T.append(rows_pq("%o", "%s_o", "%o16", "%nQ"))
         T.append("  " + lin(fmt_of(nm("attn_output")), "%o", "%s_o", w("attn_output"), sz("attn_output"), "%ik_oraw", "%nQ", "%nH", QH * D) + "\n")
         hw = f"view<{H * G['K']}xf32>"
         if ip % BLOCK == 0:
