@@ -203,9 +203,12 @@ def mix_kernel(G, eps, N, Q, weighted, q8=False):
     return "".join(t)
 
 
-def norm_kernel(G, eps):
-    return ("// g_ik_norm: out = rmsnorm(x) * w\n" + _def("g_ik_norm", "%x: buffer, %out: buffer, %w: buffer") + _rows(G, eps)
-            + _load_row(G, "x", "xv") + _rms("xv", "y", "%eps") + _store_row(G, "y", "out", "w") + "  kernel.return\n}\n")
+def norm_kernel(G, eps, q8=False):
+    """out = rmsnorm(x) * w; q8: and its int8 copy into %outq (_store_q8)."""
+    name = "g_ik_norm_q8" if q8 else "g_ik_norm"
+    return (f"// {name}: out = rmsnorm(x) * w\n" + _def(name, "%x: buffer, %out: buffer, %w: buffer" + (", %outq: buffer" if q8 else ""))
+            + _rows(G, eps) + (Q8_CONSTS if q8 else "") + _load_row(G, "x", "xv") + _rms("xv", "y", "%eps") + _store_row(G, "y", "out", "w")
+            + (_store_q8(G, "y", "outq", "w") if q8 else "") + "  kernel.return\n}\n")
 
 
 def cat_kernel(G, eps):
@@ -222,6 +225,16 @@ def cat_kernel(G, eps):
 """)
 
 
+CTRL_APPLY = """  %one32 = vector.splatf 1.0 : vector<32xf32>
+  %tg = vector.tanhf<afn> %gv : vector<32xf32>
+  %tf = vector.tanhf<afn> %fv : vector<32xf32>
+  %keep = vector.subf %one32, %tf : vector<32xf32>
+  %ka = vector.mulf %keep, %av : vector<32xf32>
+  %gm = vector.mulf %tg, %mv : vector<32xf32>
+  %cv = vector.addf %ka, %gm : vector<32xf32>
+"""
+
+
 def ctrl_kernel(G, eps, q8=False):
     """out = rmsnorm((1 - tanh(f)) * a + tanh(g) * m) * w: the loop controller's output (llama.cpp control()) and the
     input norm that follows it. q8: also its int8 copy into %outq (_store_q8)."""
@@ -229,15 +242,62 @@ def ctrl_kernel(G, eps, q8=False):
     return (f"// {name}: out = rmsnorm((1 - tanh f) a + tanh(g) m) * w\n"
             + _def(name, "%a: buffer, %m: buffer, %gn: buffer, %fg: buffer, %w: buffer, %out: buffer" + (", %outq: buffer" if q8 else ""))
             + _rows(G, eps) + (Q8_CONSTS if q8 else "")
-            + _load_row(G, "a", "av") + _load_row(G, "m", "mv") + _load_row(G, "gn", "gv") + _load_row(G, "fg", "fv") + """  %one32 = vector.splatf 1.0 : vector<32xf32>
-  %tg = vector.tanhf<afn> %gv : vector<32xf32>
-  %tf = vector.tanhf<afn> %fv : vector<32xf32>
-  %keep = vector.subf %one32, %tf : vector<32xf32>
-  %ka = vector.mulf %keep, %av : vector<32xf32>
-  %gm = vector.mulf %tg, %mv : vector<32xf32>
-  %cv = vector.addf %ka, %gm : vector<32xf32>
-""" + _rms("cv", "y", "%eps") + _store_row(G, "y", "out", "w") + (_store_q8(G, "y", "outq", "w") if q8 else "")
+            + _load_row(G, "a", "av") + _load_row(G, "m", "mv") + _load_row(G, "gn", "gv") + _load_row(G, "fg", "fv") + CTRL_APPLY
+            + _rms("cv", "y", "%eps") + _store_row(G, "y", "out", "w") + (_store_q8(G, "y", "outq", "w") if q8 else "")
             + "  kernel.return\n}\n")
+
+
+def ctrl_lr_kernel(G):
+    """g_ik_ctrl_lr: c = (1 - tanh(hd Wf^T)) a + tanh(hd Wg^T) m, the controller before its norm, with the two low-rank
+    up-projections (gain, forget: [H, rank] bf16 rows, the bf16-exact copies of gen_llm.BF16_EXACT) computed in place
+    from the down-projection hd[t, rank]: one thread per channel, H / 64 workgroups of 64 per token (one workgroup per
+    token streamed too few bytes per cycle: 12.9 us vs 3.9 us). g_ik_norm then applies the norm."""
+    H, R = G["H"], G["gate_rank"]
+    RG = R // 32
+    assert H % 64 == 0 and R % 32 == 0
+    t = [f"""// g_ik_ctrl_lr: c = (1 - tanh(hd Wf^T)) a + tanh(hd Wg^T) m, one thread per channel
+kernel.def export("g_ik_ctrl_lr") @g_ik_ctrl_lr(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c64 = index.constant 64 : index
+  %cb = index.constant {H // 64} : index
+  kernel.launch.config workgroups(%tokens, %cb, %c1) workgroup_size(%c64, %c1, %c1) : index
+}} launch(%tokens_arg: index, %a: buffer, %m: buffer, %hd: buffer, %wg: buffer, %wf: buffer, %out: buffer) {{
+{TOKEN_HEAD}  %blk = kernel.workgroup.id<y> : index
+  %tid = kernel.workitem.id<x> : index
+  %c64 = index.constant 64 : index
+  %cb0 = index.mul %blk, %c64 : index
+  %ch_raw = index.add %cb0, %tid : index
+  %ch = index.assume %ch_raw [range(%ch_raw, 0, {H - 1})] : index
+  %one_f = scalar.constant 1.0 : f32
+  %hd_view = buffer.view %hd[%zero] : buffer -> view<[%tokens]x{RG}x32xf32>
+  %wg_view = buffer.view %wg[%zero] : buffer -> view<{H}x{RG}x32xbf16>
+  %wf_view = buffer.view %wf[%zero] : buffer -> view<{H}x{RG}x32xbf16>
+  %a_view = buffer.view %a[%zero] : buffer -> view<[%tokens]x{H}xf32>
+  %m_view = buffer.view %m[%zero] : buffer -> view<[%tokens]x{H}xf32>
+  %o_view = buffer.view %out[%zero] : buffer -> view<[%tokens]x{H}xf32>
+"""]
+    acc = {0: "%zero_f", 1: "%zero_f"}
+    for k in range(RG):
+        t.append(f"  %hd{k} = vector.load %hd_view[%token, {k}, %c0] : view<[%tokens]x{RG}x32xf32> -> vector<32xf32>\n")
+        for j, wv in enumerate(("wg_view", "wf_view")):
+            t.append(f"""  %b{j}_{k} = vector.load %{wv}[%ch, {k}, %c0] : view<{H}x{RG}x32xbf16> -> vector<32xbf16>
+  %x{j}_{k} = vector.extf %b{j}_{k} : vector<32xbf16> to vector<32xf32>
+  %d{j}_{k} = vector.dotf<reassoc|contract> %x{j}_{k}, %hd{k}, {acc[j]} : vector<32xf32>, vector<32xf32>, f32
+""")
+            acc[j] = f"%d{j}_{k}"
+    t.append(f"""  %tg = scalar.tanhf<afn> {acc[0]} : f32
+  %tf = scalar.tanhf<afn> {acc[1]} : f32
+  %keep = scalar.subf %one_f, %tf : f32
+  %av = view.load %a_view[%token, %ch] : view<[%tokens]x{H}xf32> -> f32
+  %mv = view.load %m_view[%token, %ch] : view<[%tokens]x{H}xf32> -> f32
+  %ka = scalar.mulf %keep, %av : f32
+  %gm = scalar.mulf %tg, %mv : f32
+  %cv = scalar.addf %ka, %gm : f32
+  view.store %cv, %o_view[%token, %ch] : f32, view<[%tokens]x{H}xf32>
+  kernel.return
+}}
+""")
+    return "".join(t)
 
 
 def _ln(x, p):
@@ -1165,11 +1225,13 @@ def kernels(g):
         if kind == "mix":
             T.append(mix_kernel(G, eps, *args))
         elif kind == "norm":
-            T.append(norm_kernel(G, eps))
+            T.append(norm_kernel(G, eps, *args))
         elif kind == "cat":
             T.append(cat_kernel(G, eps))
         elif kind == "ctrl":
             T.append(ctrl_kernel(G, eps, *args))
+        elif kind == "ctrl_lr":
+            T.append(ctrl_lr_kernel(G))
         elif kind == "qr":
             T.append(qr_kernel(G, *args))
         elif kind == "kv":
@@ -1265,12 +1327,19 @@ def program(g):
         t += rows("%ik_cat", "%sik_cat", "%ik_cat16", "%ik_n2h")
         t += "  " + lin(fmt_of(dn), "%ik_cat", "%sik_cat", vd, tbytes(dn), "%ik_hd", "%ik_n2h", "%ik_nrank", 2 * H) + "\n"
         t += rows("%ik_hd", "%sik_hd", "%ik_hd16", "%ik_nrank")
-        t += "  " + lin(fmt_of(gn), "%ik_hd", "%sik_hd", vg, tbytes(gn), "%ik_gn", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
-        t += "  " + lin(fmt_of(fn), "%ik_hd", "%sik_hd", vf, tbytes(fn), "%ik_fg", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
         q, qt = (f", {outbuf}16q", ", buffer") if PQ else ("", "")
-        t += (f"  kernel.launch @g_ik_ctrl{'_q8' if PQ else ''}[%t](%t, {a}, {m}, %ik_gn, %ik_fg, {w}, {outbuf}{q}) : "
+        sfx = "_q8" if PQ else ""
+        up = ("  " + lin(fmt_of(gn), "%ik_hd", "%sik_hd", vg, tbytes(gn), "%ik_gn", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
+              + "  " + lin(fmt_of(fn), "%ik_hd", "%sik_hd", vf, tbytes(fn), "%ik_fg", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
+              + f"  kernel.launch @g_ik_ctrl{sfx}[%t](%t, {a}, {m}, %ik_gn, %ik_fg, {w}, {outbuf}{q}) : "
               f"[index](index, buffer, buffer, buffer, buffer, view<{H}xf32>, buffer{qt})\n")
-        return t
+        if not (fmt_of(gn) == fmt_of(fn) == "bf16"):
+            return t + up
+        USED.add(("ctrl_lr", ())); USED.add(("norm", (PQ,)))   # decode: the up-projections inside the apply (ctrl_lr_kernel), then the norm
+        return t + (f"  scf.if %gemm {{\n{up}  }} else {{\n"
+                    f"    kernel.launch @g_ik_ctrl_lr[%t](%t, {a}, {m}, %ik_hd, {vg}, {vf}, %ik_gn) : "
+                    f"[index](index, buffer, buffer, buffer, view<{tbytes(gn)}xi8>, view<{tbytes(fn)}xi8>, buffer)\n"
+                    f"    kernel.launch @g_ik_norm{sfx}[%t](%t, %ik_gn, {outbuf}, {w}{q}) : [index](index, buffer, buffer, view<{H}xf32>{qt})\n  }}\n")
 
     consts = set()
     st = dict(cur="%ik_s0", blocks=[], prelude_blocks=None, prelude_cur=None, bank=None, bank_last=None, ffn_inp=None, inp=None)
@@ -1311,7 +1380,7 @@ def program(g):
         has_q = b + "attn_res_query.weight" in TENS
         if not has_q:
             assert swa and not msgs
-            USED.add(("norm", ()))
+            USED.add(("norm", (False,)))
             T.append(f"  kernel.launch @g_ik_norm[%t](%t, {inp}, %ik_ia, {norms[0]}) : [index](index, buffer, buffer, view<{H}xf32>)\n")
             ins = ["%ik_ia"] * 3
         elif not msgs:
