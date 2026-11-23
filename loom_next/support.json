@@ -225,6 +225,18 @@
     "package": "https://huggingface.co/loom-fun/rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom"
    }
   },
+  "unsloth-Inkling-2-Mini-GGUF-loom": {
+   "arch": "inkling2",
+   "source": "loom-next",
+   "evidence": {
+    "kernel_tests": "61/61 passed",
+    "gates": "PASS level=fast {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS'}",
+    "loom_next": "c76b4b9",
+    "device": "gfx1151",
+    "date": "2026-11-22",
+    "repo": "unsloth/Inkling-2-Mini-GGUF"
+   }
+  },
   "unsloth-LFM2-1.2B-GGUF-loom": {
    "arch": "lfm2",
    "source": "loom-next",
@@ -441,6 +453,9 @@
   "arch:granite": [
    "unsloth-granite-4.1-3b-GGUF-loom"
   ],
+  "arch:inkling2": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "arch:laguna": [
    "ggml-org-Laguna-XS-2.1-loom"
   ],
@@ -522,6 +537,7 @@
   ],
   "fmt:bf16": [
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-gemma-4-E2B-it-loom",
    "unsloth-gemma-4-E4B-it-loom"
   ],
@@ -544,6 +560,7 @@
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
@@ -705,6 +722,7 @@
    "ggml-org-gemma-3-1b-it-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-Qwen3.5-0.8B-loom",
    "unsloth-Qwen3.5-2B-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
@@ -712,20 +730,45 @@
    "unsloth-Qwen3.5-9B-loom",
    "unsloth-gpt-oss-20b-loom"
   ],
+  "meta:activation.situ_beta": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "meta:activation.situ_linear_beta": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "meta:attention.key_length_swa": [
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-gemma-4-12B-it-loom",
    "unsloth-gemma-4-26B-A4B-it-qat-loom",
    "unsloth-gemma-4-31B-it-loom",
    "unsloth-gemma-4-E2B-it-loom",
    "unsloth-gemma-4-E4B-it-loom"
   ],
+  "meta:attention.log_scale_alpha": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "meta:attention.log_scale_floor": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "meta:attention.qk_clip": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "meta:attention.recurrent_layers[]": [
    "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
    "bartowski-Ornith-1.5-122B-loom",
    "bartowski-Qwen3.8-27B-loom",
    "ggml-org-Qwen3.6-35B-A3B-loom"
+  ],
+  "meta:attention.relative_clip": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "meta:attention.relative_extent": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "meta:attention.relative_length": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "meta:attention.rope_pattern[]": [
    "ggml-org-Flint-loom"
@@ -754,6 +797,7 @@
    "ggml-org-gemma-3-1b-it-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-gemma-4-12B-it-loom",
    "unsloth-gemma-4-26B-A4B-it-qat-loom",
    "unsloth-gemma-4-31B-it-loom",
@@ -771,6 +815,7 @@
    "ggml-org-Muse-Glimmer-30B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-gemma-4-12B-it-loom",
    "unsloth-gemma-4-26B-A4B-it-qat-loom",
    "unsloth-gemma-4-31B-it-loom",
@@ -783,11 +828,15 @@
   "meta:attention.value_length_swa": [
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-gemma-4-12B-it-loom",
    "unsloth-gemma-4-26B-A4B-it-qat-loom",
    "unsloth-gemma-4-31B-it-loom",
    "unsloth-gemma-4-E2B-it-loom",
    "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "meta:attn_res.block_size": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "meta:embedding_length_per_layer_input": [
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
@@ -814,6 +863,7 @@
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
@@ -841,6 +891,7 @@
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
@@ -853,12 +904,14 @@
   ],
   "meta:expert_weights_scale": [
    "ggml-org-Flint-loom",
-   "ggml-org-Laguna-XS-2.1-loom"
+   "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "meta:final_logit_softcapping": [
    "ggml-org-Muse-Glimmer-30B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-gemma-4-12B-it-loom",
    "unsloth-gemma-4-26B-A4B-it-qat-loom",
    "unsloth-gemma-4-31B-it-loom",
@@ -886,10 +939,22 @@
    "ggml-org-Muse-Glimmer-30B-loom",
    "unsloth-granite-4.1-3b-GGUF-loom"
   ],
+  "meta:loop.core_end": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "meta:loop.core_start": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "meta:loop.gate_rank": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "meta:n_deepstack_layers": [
    "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3-VL-4B-Instruct-loom",
    "unsloth-Qwen3-VL-8B-Instruct-loom"
+  ],
+  "meta:num_loops": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "meta:residual_scale": [
    "unsloth-granite-4.1-3b-GGUF-loom"
@@ -963,6 +1028,7 @@
    "bartowski-LFM3-1.7B-loom",
    "ggml-org-LFM2.5-24B-A2B-loom",
    "ggml-org-LFM3-Omni-2B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom"
   ],
@@ -1051,6 +1117,9 @@
    "unsloth-Qwen3.5-4B-loom",
    "unsloth-Qwen3.5-9B-loom"
   ],
+  "meta:vocab_size_unpadded": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "metakey:expert_weights_norm": [
    "ggml-org-Flint-loom",
    "ggml-org-Laguna-XS-2.1-loom"
@@ -1135,6 +1204,9 @@
   "moe:q5_k:1024:3072:256": [
    "bartowski-Ornith-1.5-122B-loom"
   ],
+  "moe:q5_k:2304:2304:128": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "moe:q5_k:2304:896:64": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
   ],
@@ -1167,6 +1239,9 @@
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
   ],
+  "moe:q8_0:1152:2304:128": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "moe:q8_0:2048:512:256": [
    "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
   ],
@@ -1181,6 +1256,12 @@
   ],
   "moe:q8_0:896:2304:64": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moe:t40:1152:2304:128": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "moe:t40:2304:2304:128": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "moeK:mxfp4:2880": [
    "unsloth-gpt-oss-20b-loom"
@@ -1250,7 +1331,8 @@
    "bartowski-Ornith-1.5-122B-loom"
   ],
   "moeK:q5_k:2304": [
-   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "moeK:q5_k:512": [
    "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
@@ -1281,6 +1363,9 @@
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom"
   ],
+  "moeK:q8_0:1152": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "moeK:q8_0:2048": [
    "bartowski-MiniCPM-V-4.7-35B-A3B-loom"
   ],
@@ -1295,6 +1380,12 @@
   ],
   "moeK:q8_0:896": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+  ],
+  "moeK:t40:1152": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "moeK:t40:2304": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "moefmt:mxfp4": [
    "unsloth-gpt-oss-20b-loom"
@@ -1328,6 +1419,7 @@
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
    "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
    "bartowski-Ornith-1.5-122B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom"
   ],
   "moefmt:q6_k": [
@@ -1344,17 +1436,36 @@
   "moefmt:q8_0": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
    "bartowski-MiniCPM-V-4.7-35B-A3B-loom",
-   "lmstudio-community-gemma-4-26B-A4B-it-loom"
+   "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "moefmt:t40": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "mv:bf16:1536:8960": [
    "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:bf16:2304:24": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "mv:bf16:2304:32": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "mv:bf16:2560:10752": [
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
    "unsloth-gemma-4-E4B-it-loom"
   ],
+  "mv:f32:128:24": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "mv:f32:1536:256": [
    "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mv:f32:16:1024": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "mv:f32:16:24": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "mv:f32:2048:128": [
    "ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom",
@@ -1380,6 +1491,15 @@
   ],
   "mv:f32:2048:64": [
    "ggml-org-LFM2.5-24B-A2B-loom"
+  ],
+  "mv:f32:2304:128": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "mv:f32:2304:24": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "mv:f32:2304:3": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "mv:f32:2304:64": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
@@ -1420,12 +1540,21 @@
    "bartowski-Ornith-1.5-9B-loom",
    "unsloth-Ornith-1.0-9B-loom"
   ],
+  "mv:f32:4608:64": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "mv:f32:4:1024": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "mv:f32:4:10240": [
    "bartowski-Qwen3.8-27B-loom",
    "ggml-org-Qwen3.6-27B-loom"
   ],
   "mv:f32:4:12288": [
    "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:f32:4:2304": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "mv:f32:4:6144": [
    "unsloth-Qwen3.5-0.8B-loom",
@@ -1445,6 +1574,9 @@
   ],
   "mv:f32:5120:48": [
    "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mv:f32:64:2304": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "mv:f32:7:2048": [
    "bartowski-LFM3-1.7B-loom",
@@ -2491,6 +2623,18 @@
   "mv:q8_0:2112:2816": [
    "lmstudio-community-gemma-4-26B-A4B-it-loom"
   ],
+  "mv:q8_0:2304:1024": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "mv:q8_0:2304:201024": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "mv:q8_0:2304:3072": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "mv:q8_0:2304:384": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "mv:q8_0:2304:4096": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
   ],
@@ -2520,6 +2664,9 @@
   ],
   "mv:q8_0:3072:16384": [
    "bartowski-Ornith-1.5-122B-loom"
+  ],
+  "mv:q8_0:3072:2304": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "mv:q8_0:3072:248320": [
    "bartowski-Ornith-1.5-122B-loom"
@@ -2609,12 +2756,21 @@
   "mvK:bf16:1536": [
    "unsloth-gemma-4-E2B-it-loom"
   ],
+  "mvK:bf16:2304": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "mvK:bf16:2560": [
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
    "unsloth-gemma-4-E4B-it-loom"
   ],
+  "mvK:f32:128": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "mvK:f32:1536": [
    "unsloth-gemma-4-E2B-it-loom"
+  ],
+  "mvK:f32:16": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "mvK:f32:2048": [
    "InternScience-Sage-A1.5-loom",
@@ -2632,7 +2788,8 @@
    "unsloth-Qwen3.5-35B-A3B-loom"
   ],
   "mvK:f32:2304": [
-   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "mvK:f32:256": [
    "unsloth-gemma-4-E2B-it-loom",
@@ -2667,6 +2824,7 @@
    "ggml-org-Qwen3.6-27B-loom",
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3.5-0.8B-loom",
    "unsloth-Qwen3.5-2B-loom",
@@ -2678,8 +2836,14 @@
    "bartowski-Ornith-1.5-9B-loom",
    "unsloth-Ornith-1.0-9B-loom"
   ],
+  "mvK:f32:4608": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "mvK:f32:5120": [
    "bartowski-Qwen3.8-27B-loom"
+  ],
+  "mvK:f32:64": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "mvK:f32:7": [
    "bartowski-LFM3-1.7B-loom",
@@ -3135,7 +3299,8 @@
    "lmstudio-community-gemma-4-26B-A4B-it-loom"
   ],
   "mvK:q8_0:2304": [
-   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom"
+   "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "mvK:q8_0:2560": [
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
@@ -3145,7 +3310,8 @@
    "unsloth-gpt-oss-20b-loom"
   ],
   "mvK:q8_0:3072": [
-   "bartowski-Ornith-1.5-122B-loom"
+   "bartowski-Ornith-1.5-122B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "mvK:q8_0:4096": [
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
@@ -3202,6 +3368,7 @@
    "ggml-org-Qwen3.6-27B-loom",
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3.5-0.8B-loom",
    "unsloth-Qwen3.5-2B-loom",
@@ -3248,6 +3415,7 @@
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
    "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
@@ -3272,6 +3440,15 @@
    "unsloth-gemma-4-E4B-it-loom",
    "unsloth-gpt-oss-20b-loom",
    "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.attn_k_conv.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.attn_k_conv_proj.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.attn_k_inp_norm.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "role:blk.attn_k_norm.weight": [
    "InternScience-Sage-A1.5-loom",
@@ -3351,6 +3528,7 @@
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
    "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
@@ -3412,6 +3590,7 @@
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
    "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
@@ -3436,6 +3615,9 @@
    "unsloth-gemma-4-E4B-it-loom",
    "unsloth-gpt-oss-20b-loom",
    "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.attn_post_conv.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "role:blk.attn_q.bias": [
    "bartowski-Qwen2.5-0.5B-Instruct-loom",
@@ -3476,6 +3658,7 @@
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
    "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
@@ -3500,6 +3683,12 @@
    "unsloth-gemma-4-E4B-it-loom",
    "unsloth-gpt-oss-20b-loom",
    "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.attn_q_clip.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.attn_q_inp_norm.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "role:blk.attn_q_norm.weight": [
    "InternScience-Sage-A1.5-loom",
@@ -3565,6 +3754,21 @@
    "unsloth-Qwen3.5-4B-loom",
    "unsloth-Qwen3.5-9B-loom"
   ],
+  "role:blk.attn_rel.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.attn_rel_bias.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.attn_rel_clip.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.attn_res_query.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.attn_sink_proj.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "role:blk.attn_sinks.weight": [
    "ggml-org-Flint-loom",
    "unsloth-gpt-oss-20b-loom"
@@ -3608,6 +3812,7 @@
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
    "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
@@ -3633,9 +3838,19 @@
    "unsloth-gpt-oss-20b-loom",
    "unsloth-granite-4.1-3b-GGUF-loom"
   ],
+  "role:blk.attn_v_conv.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.attn_v_conv_proj.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.attn_v_inp_norm.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "role:blk.exp_probs_b.bias": [
    "ggml-org-LFM2.5-24B-A2B-loom",
-   "ggml-org-Laguna-XS-2.1-loom"
+   "ggml-org-Laguna-XS-2.1-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "role:blk.ffn_down.weight": [
    "XHToken-Spark-X2.5-4B-loom",
@@ -3688,6 +3903,7 @@
   ],
   "role:blk.ffn_down_exps.scale": [
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-gemma-4-26B-A4B-it-qat-loom"
   ],
   "role:blk.ffn_down_exps.weight": [
@@ -3703,6 +3919,7 @@
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
@@ -3806,6 +4023,7 @@
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-VL-30B-A3B-Instruct-GGUF-loom",
    "unsloth-Qwen3.5-35B-A3B-loom",
@@ -3832,8 +4050,12 @@
    "lmstudio-community-Ornith-1.0-35B-loom",
    "unsloth-Qwen3.5-35B-A3B-loom"
   ],
+  "role:blk.ffn_gate_up_exps.scale": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "role:blk.ffn_gate_up_exps.weight": [
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-gemma-4-26B-A4B-it-qat-loom"
   ],
   "role:blk.ffn_norm.weight": [
@@ -3860,6 +4082,7 @@
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
    "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
@@ -3877,6 +4100,12 @@
    "unsloth-gemma-4-E2B-it-loom",
    "unsloth-gemma-4-E4B-it-loom",
    "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:blk.ffn_post_conv.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.ffn_res_query.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "role:blk.ffn_up.weight": [
    "XHToken-Spark-X2.5-4B-loom",
@@ -3968,6 +4197,42 @@
    "unsloth-gemma-4-31B-it-loom",
    "unsloth-gemma-4-E2B-it-loom",
    "unsloth-gemma-4-E4B-it-loom"
+  ],
+  "role:blk.loop_attn_down.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.loop_attn_forget.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.loop_attn_gain.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.loop_k_down.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.loop_k_forget.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.loop_k_gain.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.loop_mlp_down.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.loop_mlp_forget.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.loop_mlp_gain.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.loop_v_down.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.loop_v_forget.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:blk.loop_v_gain.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "role:blk.nextn.eh_proj.weight": [
    "InternScience-Sage-A1.5-loom",
@@ -4193,6 +4458,12 @@
    "unsloth-Qwen3.5-4B-loom",
    "unsloth-Qwen3.5-9B-loom"
   ],
+  "role:loop_kv_res_query.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
+  "role:loop_res_query.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
+  ],
   "role:output.weight": [
    "InternScience-Sage-A1.5-loom",
    "bartowski-Mellum2.1-12B-A2.5B-Thinking-loom",
@@ -4215,6 +4486,7 @@
    "ggml-org-Qwen3.6-35B-A3B-loom",
    "lmstudio-community-Ornith-1.0-35B-loom",
    "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
    "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
    "unsloth-Qwen3-8B-loom",
@@ -4256,6 +4528,7 @@
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
    "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
    "unsloth-Ministral-3-3B-Instruct-2512-GGUF-loom",
    "unsloth-Ornith-1.0-9B-loom",
@@ -4278,6 +4551,9 @@
    "unsloth-gemma-4-E4B-it-loom",
    "unsloth-gpt-oss-20b-loom",
    "unsloth-granite-4.1-3b-GGUF-loom"
+  ],
+  "role:output_res_query.weight": [
+   "unsloth-Inkling-2-Mini-GGUF-loom"
   ],
   "role:per_layer_model_proj.weight": [
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
@@ -4339,6 +4615,7 @@
    "lmstudio-community-gemma-4-26B-A4B-it-loom",
    "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom",
    "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom",
    "unsloth-Llama-3.2-3B-Instruct-loom",
@@ -4366,6 +4643,7 @@
   ],
   "role:token_embd_norm.weight": [
    "ggml-org-LFM2.5-24B-A2B-loom",
+   "unsloth-Inkling-2-Mini-GGUF-loom",
    "unsloth-LFM2-1.2B-GGUF-loom",
    "unsloth-LFM2-350M-GGUF-loom"
   ]
