@@ -7,6 +7,10 @@ are compared with the published package.
 loom-fun publishes 53 packages. The 53rd, amd-Qwen3.8-27B-Quark-AWQ-MXFP4, is built from a safetensors checkpoint
 rather than a GGUF, so it isn't part of the corpus.
 
+`evaluate` rebuilds every model of `loom_next/support.json`, the one list of validated models that `port` also reads:
+the 52 published ones, and the 5 ports loom-next validated on hardware itself (`record`). The results below are for the
+52 published models; the 5 others are [further down](#the-ports-loom-next-validated).
+
 ## Results
 
 By default `evaluate` builds each model exactly as `port` would: from its GGUF and mmproj headers and the added tokens
@@ -74,7 +78,7 @@ With every published input given back, six packages are identical in every kerne
   They are now tuning choices in `loom_next/choices/model/<slug>/scope.json`, so a build with the model's slug still
   applies them. Glimmer's `post_norm_eps` is the generator's default value written out.
 * **Nemotron-3.5-Bolt (`context_length`):** the header says 65536 and the package serves 131072. The served context is
-  a build setting (`corpus/models.json`), not a header fact.
+  a build setting (`loom_next/support.json`), not a header fact.
 * **The two Ornith-1.5 MoE models (`mtp`):** their GGUFs do have MTP layers, which the generator records. The published
   packages draft with DFlash instead, which `drafters.json` records.
 * **Qwen3.8-Flash-Next (`catalog`, `serve`, `mtp`, `mrope`):** a hand-written catalog package. `catalog.py` writes these
@@ -103,6 +107,26 @@ Two kinds of values were not derivable and are recorded as data:
   `exec.context_cap` rules in `loom_next/choices/model/<slug>/`.
 * **Nemotron-3.5-Bolt's 16 GB prefill chunk** (1024, against 2048 in its default preset): an `execution` override in
   its `results.json` entry.
+
+## The ports loom-next validated
+
+Five models were ported with `port --unvalidated`, run on a Strix Halo (gfx1151) and recorded once their kernel tests
+and gates passed: LFM2-1.2B, LFM2-350M, granite-4.1-3b, Ministral-3-3B-Instruct-2512 and Qwen3-VL-30B-A3B-Instruct.
+`evaluate` compares each with the package that passed, rebuilt with `port` at the commit that recorded it: its
+`llm_config.json` is the one recorded then, key for key.
+
+| published inputs given back (`--use`) | kernels identical | `model.json` presets identical |
+|---|---|---|
+| none: exactly what `port` builds today | 0/5 | 0/5 |
+| `all` | **5/5** | **5/5** |
+
+Each difference is an input `port` no longer has. Four were built with the context, pool and prefill chunk of a
+published model `port` took them from at the time, where it now uses build.py's defaults. Qwen3-VL-30B was validated
+text-only, and `port` now derives a vision block from its mmproj header.
+
+Judged as if new, `port` would stop on 3 of them, the only validated model of their architecture: granite, mistral3
+(Ministral) and qwen3vlmoe (Qwen3-VL-30B). The two LFM2 models cover each other. With the 52 published models, that
+makes 12/57.
 
 ## What `port` reads
 
@@ -142,7 +166,8 @@ turn, with the rules learned from the other 51: 46/52 came out identical, and th
 
 Every `.loom` file in a package is split into blocks: kernels, functions, templates and command programs. Comments
 and blank lines are removed, and each block is hashed. Two packages are identical when they contain the same set of
-block hashes.
+block hashes. A validated package's hashes and presets are saved in `corpus/headers/<slug>/expected.json.gz`: `record`
+writes them for a port it records, and `support --refresh` reads them from `hub/` for the published models.
 
 This comparison skips some parts of a package: `global.rodata` blocks (constant data, such as chat-template strings),
 and `config.def` blocks. Of the JSON metadata, only `model.json`'s `presets` block is compared, field by field and in
@@ -179,19 +204,19 @@ Measured on one desktop (32-thread CPU, Windows), with no GPU involved.
 From the repo root (see the [setup](../README.md#setup)):
 
 ```bash
-python -m loom_next evaluate                          # as port builds: 43/52
-python -m loom_next evaluate --use tuning,build       # 52/52
-python -m loom_next evaluate --use all                # the regression check: 52/52
+python -m loom_next evaluate                          # as port builds: 43/57 (published 43/52, loom-next 0/5)
+python -m loom_next evaluate --use tuning,build       # 56/57 (published 52/52, loom-next 4/5: Qwen3-VL-30B's vision)
+python -m loom_next evaluate --use all                # the regression check: 57/57
 ```
 
 Each run ends with a summary like:
 
 ```
-published inputs given back: none (exactly what port builds)
-generator alone, identical to the published package: 43/52
-model.json presets (default + per device) identical to the published ones: 2/52; of the 50 that differ, 50 were built from other inputs than the published package; unexplained: []
-port would stop for a review, judged as if new: 9/52 (1 of them not identical)
-not identical and not stopped: 8, 8 of them built from other inputs than the published package (drafter, build settings, tuning, vision); unexplained: []
+validated inputs given back: none (exactly what port builds)
+generator alone, identical to the validated package: 43/57 (loom-fun 43/52, loom-next 0/5)
+model.json presets (default + per device) identical to the validated ones: 2/57; of the 55 that differ, 55 were built from other inputs than the validated package; unexplained: []
+port would stop for a review, judged as if new: 12/57 (4 of them not identical)
+not identical and not stopped: 10, 10 of them built from other inputs than the validated package (drafter, build settings, tuning, vision); unexplained: []
 ```
 
 `--slugs A,B` rebuilds only some models, and `--jobs N` sets the parallelism. Per-model results, with the inputs

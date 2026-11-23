@@ -75,8 +75,10 @@ def import_corpus():
     from . import corpus
     models = {}
     for slug, m in sorted(corpus.models().items()):
+        if m["source"] != "loom-fun":
+            continue
         f = corpus.main_file(m)
-        e = entry_of(slug, corpus.published_config(slug))
+        e = entry_of(slug, corpus.validated_config(slug))
         if f and e:
             models[f["repo"]] = e
     global _DATA

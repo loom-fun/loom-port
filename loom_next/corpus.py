@@ -1,18 +1,19 @@
-"""Every GGUF model published on loom-fun: the test set `evaluate` rebuilds and compares with. Not an input of `port`.
+"""The test payload of every validated model (the models of loom_next/support.json): what `evaluate` rebuilds and compares
+with. Not an input of `port`.
 
-  corpus/models.json        slug -> {"model_id", "arch", "overlay", "build": {context, pool, ...},
-                                     "files": {name: {"origin", "repo", "revision", "path", "size", "header"}}}
-  corpus/headers/<slug>/    the GGUF header dumps (gguf_header.py), the published llm_config.json and tokenizer_min.json
+  corpus/headers/<slug>/    the GGUF header dumps (gguf_header.py), the validated package's llm_config.json and
+                            tokenizer_min.json, and expected.json.gz: its kernels (loom_ir.l0set) and model.json presets
   corpus/blobs/             large header values (vocabularies, chat templates), shared between dumps
-  hub/<slug>/               the published package (programs, model.json), without weights
+  hub/<slug>/               the published loom-fun packages (programs, model.json), without weights: where a loom-fun
+                            model's expected.json.gz comes from (`support --refresh`)
 
-Read by `evaluate`, by `triage SLUG` (a published model judged as if new) and by `support --import-corpus`, which
-records the published models' units in loom_next/support.json.
+Read by `evaluate`, by `triage SLUG` (a validated model judged as if new) and by `support --refresh`.
 """
+import gzip
 import json
 import os
 
-from . import gguf_header
+from . import gguf_header, loom_ir, support
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 CORPUS = os.path.join(ROOT, "corpus")
@@ -26,19 +27,13 @@ BUILD_INPUTS = ("vision", "draft", "drafter", "assistant", "model_id")
 # ... and keys that only record where a package came from
 PROVENANCE = ("generator", "sdk", "reference", "resolved", "tensors", "gguf", "name")
 
-_MODELS = None
-
 
 def models():
-    global _MODELS
-    if _MODELS is None:
-        with open(os.path.join(CORPUS, "models.json"), encoding="utf-8") as f:
-            _MODELS = json.load(f)
-    return _MODELS
+    return support.models()
 
 
 def header(f):
-    """The header dump of a corpus file entry (models()[slug]["files"][name])."""
+    """The header dump of a file entry (models()[slug]["files"][name])."""
     return gguf_header.load(os.path.join(HEADERS, f["header"]))
 
 
@@ -47,8 +42,8 @@ def main_file(m):
     return next((f for f in m["files"].values() if f["origin"] == "checkpoint" and "mmproj" not in f["path"].lower()), None)
 
 
-def published_config(slug):
-    """The package's llm_config.json as published."""
+def validated_config(slug):
+    """The validated package's llm_config.json."""
     with open(os.path.join(HEADERS, slug, "llm_config.json"), encoding="utf-8") as f:
         return json.load(f)
 
@@ -59,7 +54,7 @@ def config_diff(cfg, pcfg):
 
 
 def write_stubs(m, work):
-    """Header-only stubs of every GGUF of corpus model M in WORK."""
+    """Header-only stubs of every GGUF of model M in WORK."""
     for name, f in m["files"].items():
         gguf_header.write_stub(header(f), os.path.join(work, name))
 
@@ -68,12 +63,23 @@ def tokenizer(slug):
     return os.path.join(HEADERS, slug, "tokenizer_min.json")
 
 
-def programs(slug):
-    return os.path.join(HUB, slug, "program")
+def expected(slug):
+    """The validated package: {"kernels": {L0 hash: [block name, lines]}, "presets": its model.json presets}."""
+    with gzip.open(os.path.join(HEADERS, slug, "expected.json.gz"), "rb") as f:
+        return json.loads(f.read())
+
+
+def save_expected(slug, pkg):
+    """expected.json.gz of model SLUG from its validated package directory PKG."""
+    d = {"kernels": dict(sorted(loom_ir.l0set(os.path.join(pkg, "program")).items())),
+         "presets": json.load(open(os.path.join(pkg, "model.json"), encoding="utf-8"))["presets"]}
+    os.makedirs(os.path.join(HEADERS, slug), exist_ok=True)
+    with gzip.GzipFile(os.path.join(HEADERS, slug, "expected.json.gz"), "wb", mtime=0) as f:
+        f.write(json.dumps(d, separators=(",", ":")).encode())
 
 
 def build_args(m, slug=None):
-    """build.py's command line for a model's published build settings (tokenizer_min.json in the work dir)."""
+    """build.py's command line for a model's validated build settings (tokenizer_min.json in the work dir)."""
     b = m["build"]
     args = (["--slug", slug] if slug else []) + ["--tokenizer", "tokenizer_min.json", "--model-id", m["model_id"],
                                                  "--memory-gib", MEMORY_GIB]

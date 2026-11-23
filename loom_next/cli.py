@@ -3,15 +3,15 @@
   python -m loom_next triage SPEC...           what is already done, and whether an LLM is needed (header only, seconds)
   python -m loom_next port ORG/REPO [options]  build the package (no LLM); stops when the generator can't be trusted
   python -m loom_next evaluate [--slugs A,B] [--use INPUTS]
-                                               rebuild the published models as port would, and compare
+                                               rebuild the validated models as port would, and compare
   python -m loom_next record WORK --kernel-tests LOG --gates LOG
                                                add a port validated on hardware (real weights) to loom_next/support.json
-  python -m loom_next support [--import-corpus]
+  python -m loom_next support [--refresh]
                                                what the generator is trusted to build (the validated models)
   python -m loom_next drafters [--import-corpus]
                                                the drafter each model decodes with (measured on hardware)
 
-SPEC is ORG/REPO[:FILE.gguf] on Hugging Face, or a published package slug of corpus/ (judged as if it were new).
+SPEC is ORG/REPO[:FILE.gguf] on Hugging Face, or a validated model's slug of support.json (judged as if it were new).
 """
 import argparse
 import os
@@ -37,13 +37,13 @@ def main():
     r.add_argument("--device", default="gfx1151", help="the GPU the evidence comes from")
     e = sub.add_parser("evaluate")
     e.add_argument("--slugs", default="")
-    e.add_argument("--use", default="", help="published inputs to give back, comma-separated: build, drafter, vision, "
+    e.add_argument("--use", default="", help="validated inputs to give back, comma-separated: build, drafter, vision, "
                                              "tuning, model_id, tokenizer, or all (default: none, exactly what port builds)")
     e.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 2))
     e.add_argument("--out", default="evaluate_out")
     s = sub.add_parser("support")
-    s.add_argument("--import-corpus", action="store_true",
-                   help="re-read the loom-fun models of corpus/ into loom_next/support.json (the loom-next ones are kept)")
+    s.add_argument("--refresh", action="store_true",
+                   help="recompute every model's units from corpus/headers/ and the loom-fun expected packages from hub/")
     d = sub.add_parser("drafters")
     d.add_argument("--import-corpus", action="store_true",
                    help="re-read the drafters of the loom-fun packages of corpus/ into loom_next/drafters.json")
