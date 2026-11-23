@@ -33,6 +33,7 @@ update("README.md",
        "**Targets Loom 0.3.0** (`hrx-loom` 0.3.0). The generated packages use the version 1 controller ABI, which Loom 0.3.0 still supports for existing Loom 0.2 packages.")
 update("README.md", "Packages need Loom 0.2.0.", "The generated package documents its pinned Loom 0.3.0 runtime.")
 update("README.md", 'pip install "hrx-loom[hf]==0.2.0"', 'pip install "hrx-loom[hf]==0.3.0"')
+update("README.md", " --parameter_mode=preload", "")
 PY
 git rev-parse HEAD > "$WORK/out/loom-next.base"
 git diff --check
