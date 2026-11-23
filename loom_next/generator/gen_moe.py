@@ -788,6 +788,163 @@ kernel.def export("{name}") @{name}(%n: index, %tokens: index) {{
     return "\n".join(L)
 
 
+def expert_mv_w1(fmt, K, N, E, KU, R, mode, fused=False, iq=None, gscale=False, act=None, q8o=False):
+    """expert_mv's int8-activation kernel as one 32-lane wave per (assignment, R rows): each lane walks the 32-value
+    groups lane, lane + 32, ... accumulating R rows (x gate/up) in registers, then one subgroup reduction per output;
+    no workgroup memory or barrier (expert_mv: a lane per group, a wave per 32 groups, partial sums through LDS, which
+    leaves a 1152-wide down projection 28 of 64 lanes idle). act: as expert_mv's; kernel name g_moe_{mode}_{fmt}..._q8_w1_k{K}_r{R}.
+    q8o ('gu'): 32 / R waves cover one 32-row quant group and the first quantizes it into y in g_quant_q8's layout and
+    arithmetic (per-element divide and round, F16-rounded scale, code sum), replacing the down projection's g_quant_q8."""
+    assert iq and "+" not in fmt and (not gscale or mode == "gu") and (not q8o or (mode == "gu" and 32 % R == 0))
+    groups = K // 32
+    rb = row_bytes(fmt, K)
+    eb = rb * N
+    nw = 2 if mode == "gu" else 1
+    waves = 32 // R if q8o else 1
+    name = f"g_moe_{mode}_{fmt}{'_fused' if fused else ''}{'_gs' if gscale else ''}_q8_w1{'_q8o' if q8o else ''}_k{K}_r{R}"
+    wargs = ("%w: buffer, %w2: buffer" if nw == 2 else "%w: buffer") + (", %gs: buffer" if gscale else "")
+    xrows = "%xrows" if mode == "gu" else "%tokens"
+    accs = [(r, wi) for r in range(R) for wi in range(nw)]
+    L = [f"""
+kernel.def export("{name}") @{name}(%n: index, %tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c32 = index.constant 32 : index
+  %cWG = index.constant {32 * waves} : index
+  %rows_per = index.constant {R * waves} : index
+  %row_groups = index.div %n, %rows_per : index
+  kernel.launch.config workgroups(%tokens, %row_groups, %c1) workgroup_size(%cWG, %c1, %c1) : index
+}} launch(%n_arg: index, %tokens_arg: index, %ids: buffer, %x: buffer, {wargs}, %y: buffer) {{
+  %n = index.assume %n_arg [range(%n_arg, {R}, 262144), multiple_of(%n_arg, {R})] : index
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 65536)] : index
+  %group_id = kernel.workgroup.id<y> : index
+  %a_id = kernel.workgroup.id<x> : index
+  %a = index.assume %a_id [lt(%a_id, %tokens)] : index
+  %lane_id = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 31)] : index
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c32 = index.constant 32 : index
+  %cKU = index.constant {KU} : index
+  %cgroups = index.constant {groups} : index
+  %rows_per = index.constant {R} : index
+  %row_bytes = index.constant {rb} : offset
+  %expert_bytes = index.constant {2 * eb if fused else eb} : offset
+  %up_bytes = index.constant {eb} : offset
+  %block_bytes = index.constant {FMT[fmt]} : offset
+  %cgpb = index.constant {SB[fmt] // 32} : index
+  %true = scalar.constant true : i1
+  %zero_f = scalar.constant 0.0 : f32
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
+  %c0_i32 = scalar.constant 0 : i32
+  %cE1_i32 = scalar.constant {E - 1} : i32
+  %ids_view = buffer.view %ids[%zero] : buffer -> view<[%tokens]xi32>
+  %eid = view.load %ids_view[%a] : view<[%tokens]xi32> -> i32
+  %elo = scalar.maxsi %eid, %c0_i32 : i32
+  %ehi = scalar.minsi %elo, %cE1_i32 : i32
+  %eb32 = scalar.assume %ehi [range(%ehi, 0, {E - 1})] : i32
+  %e = index.cast %eb32 : i32 to index
+  %e_off = index.scale %e, %expert_bytes : index, offset -> offset"""]
+    if mode == "gu":
+        L.append("""  %xrows = index.div %tokens, %cKU : index
+  %xr_v = index.div %a, %cKU : index
+  %xr = index.assume %xr_v [lt(%xr_v, %xrows)] : index""")
+    else:
+        L.append("  %xr = index.assume %a [lt(%a, %tokens)] : index")
+    L.append(f"""  %xq_view = buffer.view %x[%zero] : buffer -> view<[{xrows}]x{groups}x8xi32>
+  %cK = index.constant {K} : index
+  %xm_bytes = index.cast %cK : index to offset
+  %xm_off = index.scale {xrows}, %xm_bytes : index, offset -> offset
+  %xm_view = buffer.view %x[%xm_off] : buffer -> view<[{xrows}]x{groups}x2xf32>""")
+    if q8o:
+        L.append(f"""  %wave_id = kernel.subgroup.id : index
+  %wave = index.assume %wave_id [range(%wave_id, 0, {waves - 1})] : index
+  %c32r = index.constant 32 : index
+  %grp_base = index.mul %group_id, %c32r : index
+  %wave_rows = index.mul %wave, %rows_per : index
+  %row_base = index.add %grp_base, %wave_rows : index
+  %lds_bytes = index.constant 128 : offset
+  %lds = buffer.alloca<workgroup> align(16) %lds_bytes : buffer
+  %lds_v = buffer.view %lds[%zero] : buffer -> view<32xf32>""")
+    else:
+        L.append("  %row_base = index.mul %group_id, %rows_per : index")
+    for r in range(R):
+        L.append(f"""  %row{r}_v = index.add %row_base, %c{r}r : index
+  %row{r} = index.assume %row{r}_v [lt(%row{r}_v, %n)] : index
+  %ro{r}_0 = index.scale %row{r}, %row_bytes : index, offset -> offset
+  %ro{r} = index.add %ro{r}_0, %e_off : offset""".replace(f"%c{r}r", f"%cr{r}"))
+        L.insert(-1, f"  %cr{r} = index.constant {r} : index")
+    L.append(f"""  {", ".join(f"%s{r}_{wi}" for r, wi in accs)} = scf.for %gi = [%lane to %cgroups step %c32]({", ".join(f"%acc{r}_{wi} = %zero_f : f32" for r, wi in accs)}) -> ({", ".join(["f32"] * len(accs))}) {{
+    %g = index.assume %gi [range(%gi, 0, {groups - 1})] : index
+    %blk = index.div %g, %cgpb : index
+    %within = index.rem %g, %cgpb : index
+    %ba = index.scale %blk, %block_bytes : index, offset -> offset""")
+    L.append(iq[2](0, "%true", "%xr", groups, xrows).replace("\n", "\n  "))
+    for r, wi in accs:
+        k = r * nw + wi
+        L.append(f"    %o{r} = index.add %ro{r}, %ba : offset" if wi == 0 else f"    %ou{r} = index.add %o{r}, %up_bytes : offset")
+        L.append(iq[0](fmt, k, "w" if wi == 0 or fused else "w2", "%true", f"%o{r}" if wi == 0 else f"%ou{r}", "%within"))
+        L.append(iq[1](fmt, k, 0, f"%d{k}"))
+        L.append(f"    %nx{r}_{wi} = scalar.addf %acc{r}_{wi}, %d{k} : f32")
+    L.append(f"""    scf.yield {", ".join(f"%nx{r}_{wi}" for r, wi in accs)} : {", ".join(["f32"] * len(accs))}
+  }}""")
+    for r, wi in accs:
+        L.append(f"  %t{r}_{wi} = kernel.subgroup.reduce<addf> %s{r}_{wi} : f32")
+    L.append("  %first = index.cmp eq, %lane, %c0 : index\n  scf.if %first {")
+    if gscale:
+        L.append(f"""    %gs_view = buffer.view %gs[%zero] : buffer -> view<{E}xf32>
+    %gs_e = view.load %gs_view[%e] : view<{E}xf32> -> f32""")
+    for r in range(R):
+        g, u = f"%t{r}_0", f"%t{r}_1"
+        if gscale:
+            L.append(f"""    %tg{r} = scalar.mulf {g}, %gs_e : f32
+    %tu{r} = scalar.mulf {u}, %gs_e : f32""")
+            g, u = f"%tg{r}", f"%tu{r}"
+        if nw == 2:
+            L.append(act_scalar(act, g, u, f"value{r}", f"oa{r}_"))
+        else:
+            L.append(f"    %value{r} = scalar.addf {g}, %zero_f : f32")
+        if q8o:
+            L.append(f"""    %lr{r}_v = index.add %wave_rows, %cr{r} : index
+    %lr{r} = index.assume %lr{r}_v [range(%lr{r}_v, 0, 31)] : index
+    view.store %value{r}, %lds_v[%lr{r}] : f32, view<32xf32>""")
+        else:
+            L.append(f"    func.call @g_store_row(%y, %tokens, %n, %a, %row{r}, %value{r}, %c0_i32) : (buffer, index, index, index, index, f32, i32)")
+    L.append("  }")
+    if q8o:
+        NG = N // 32
+        L.append(f"""  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+  %is_w0 = index.cmp eq, %wave, %c0 : index
+  scf.if %is_w0 {{
+    %qv = view.load %lds_v[%lane] : view<32xf32> -> f32
+    %qa = scalar.absf %qv : f32
+    %qamax = kernel.subgroup.reduce<maxnumf> %qa : f32
+    %c127 = scalar.constant 127.0 : f32
+    %qd = scalar.divf %qamax, %c127 : f32
+    %qnz = scalar.cmpf one, %qamax, %zero_f : f32
+    %qsc = scalar.divf %qv, %qd : f32
+    %qrd = scalar.roundf %qsc : f32
+    %qrs = scf.select %qnz, %qrd, %zero_f : f32
+    %qsum = kernel.subgroup.reduce<addf> %qrs : f32
+    %qi = scalar.fptosi %qrs : f32 to i8
+    %qg = index.assume %group_id [range(%group_id, 0, {NG - 1})] : index
+    %qov = buffer.view %y[%zero] : buffer -> view<[%tokens]x{NG}x32xi8>
+    view.store %qi, %qov[%a, %qg, %lane] : i8, view<[%tokens]x{NG}x32xi8>
+    scf.if %first {{
+      %qmb = index.constant {N} : offset
+      %qmo = index.scale %tokens, %qmb : index, offset -> offset
+      %qmv = buffer.view %y[%qmo] : buffer -> view<[%tokens]x{NG}x2xf32>
+      %qdh = scalar.fptrunc %qd : f32 to f16
+      %qda = scalar.extf %qdh : f16 to f32
+      view.store %qda, %qmv[%a, %qg, %c0] : f32, view<[%tokens]x{NG}x2xf32>
+      view.store %qsum, %qmv[%a, %qg, %c1] : f32, view<[%tokens]x{NG}x2xf32>
+    }}
+  }}""")
+    L.append("  kernel.return\n}\n")
+    return "\n".join(L)
+
+
 def combine(H, KU, acc=False):
     return f"""
 kernel.def export("g_moe_combine") @g_moe_combine(%tokens: index) {{

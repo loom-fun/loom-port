@@ -5298,6 +5298,19 @@ def moe_iq(gu, fd, x):
 # NVFP4 experts on int8 activations too (g_nvfp4_icodes: E2M1 codes are exact int8; integer dot4 instead of F32 dequant):
 # the 4-token decode / verify expert matvecs are ALU-bound on the F32 path (Inkling-2 4 streams: gate/up 396 us, down 258 us)
 MOE_NVFP4_Q8 = os.environ.get("MOE_NVFP4_Q8", "1") == "1"
+# MOE_W1: the int8 expert matvecs as one wave per (assignment, MOE_R_W1 rows) (gen_moe.expert_mv_w1)
+MOE_W1 = (os.environ.get("MOE_W1") or ("1" if KIT == "inkling2" else "0")) == "1" and not GELU
+MOE_R_W1 = int(os.environ.get("MOE_R_W1") or 4)
+# with MOE_W1: the gate/up kernel writes the down projection's int8 input itself (expert_mv_w1 q8o)
+MOE_Q8O = MOE_W1 and os.environ.get("MOE_Q8O", "1") == "1"
+
+
+def moe_mv_name(mode, fmt, K, iq, w1=False):
+    """Launch name of a decode expert matvec (gen_moe.expert_mv / expert_mv_w1: multi-token batches; one token keeps a
+    lane per group, whose wider workgroups have the parallelism the single-wave kernel lacks there)."""
+    if iq and w1:
+        return f"g_moe_{mode}_{fmt}_q8_w1{'_q8o' if MOE_Q8O and mode == 'gu' else ''}_k{K}_r{MOE_R_W1}"
+    return f"g_moe_{mode}_{fmt}{'_q8' if iq else ''}_k{K}_r{MOE_R_DN if mode == 'dn' else MOE_R}"
 
 
 
@@ -5386,6 +5399,11 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
     gate_up = (f"    kernel.launch @{ggu}[%max_rows, %nFE](%max_rows, %nH, %nFE, %t, %tile_info, %rowmap, %h16, %s_h, %wge_{i}, {wu}{gu_b}, "
                f"{'%act16, %s_rows' if big else '%act_sorted'}) : [index, index](index, index, index, index, buffer, buffer, buffer, buffer, "
                f"view<{sg}xi8>, view<{su}xi8>{gu_bt}, buffer{', buffer' if big else ''})\n")
+    def experts(w1):
+        q8o = w1 and MOE_Q8O
+        return (f"    kernel.launch @{moe_mv_name('gu', gun, H, iq, w1)}[%nFE, %ta](%nFE, %ta, %ids, {xa}, %wge_{i}, {wu}{gu_b}, {'%actq' if q8o else '%act'}) : [index, index](index, index, buffer, buffer, view<{sg}xi8>, view<{su}xi8>{gu_bt}, buffer)\n"
+                f"{'' if q8o else quant_act}    kernel.launch @{moe_mv_name('dn', fd, FE, iq, w1)}[%nH, %ta](%nH, %ta, %ids, {actd}, %wde_{i}{dn_b}, %ys) : [index, index](index, index, buffer, buffer, view<{sd}xi8>{dn_bt}, buffer)\n")
+    experts = (f"    scf.if %single {{\n{experts(False)}    }} else {{\n{experts(True)}    }}\n" if iq and MOE_W1 else experts(False))
     if not big:
         gate_up += "    kernel.launch @g_row_scale_f16_tiles[%max_rows](%max_rows, %nFE, %act_sorted, %s_rows, %act16, %tile_info) : [index](index, index, buffer, buffer, buffer, buffer)\n"
     return f"""  %router_{i} = command.parameter %weights, "{b}ffn_gate_inp.weight" : view<{E * H}x{rty}>
@@ -5401,9 +5419,7 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
 {x16}{gate_up}    kernel.launch @{gdn}[%max_rows, %nH](%max_rows, %nFE, %nH, %max_rows, %tile_info, %rowmap, %act16, %s_rows, %wde_{i}{dn_b}, %ys_sorted) : [index, index](index, index, index, index, buffer, buffer, buffer, buffer, view<{sd}xi8>{dn_bt}, buffer)
     kernel.launch @g_moe_combine_sorted[%t](%t, %max_rows, %ys_sorted, %pos, %wts, {sgarg}{out}) : [index](index, index, buffer, buffer, buffer, {sgty}buffer)
   }} else {{
-{route}{wsc}{hq}    kernel.launch @g_moe_gu_{gun}{q8}_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, {xa}, %wge_{i}, {wu}{gu_b}, %act) : [index, index](index, index, buffer, buffer, view<{sg}xi8>, view<{su}xi8>{gu_bt}, buffer)
-{quant_act}    kernel.launch @g_moe_dn_{fd}{q8}_k{FE}_r{MOE_R_DN}[%nH, %ta](%nH, %ta, %ids, {actd}, %wde_{i}{dn_b}, %ys) : [index, index](index, index, buffer, buffer, view<{sd}xi8>{dn_bt}, buffer)
-    kernel.launch @g_moe_combine[%t](%t, %ys, %wts, {sgarg}{out}) : [index](index, buffer, buffer, {sgty}buffer)
+{route}{wsc}{hq}{experts}    kernel.launch @g_moe_combine[%t](%t, %ys, %wts, {sgarg}{out}) : [index](index, buffer, buffer, {sgty}buffer)
   }}
 """
 
@@ -5473,6 +5489,10 @@ def moe_kernels(row_scale, gemm_fn):
       key = (fmt, K, N, mode)
       gs = mode == "gus"
       for iqf in ([None] if key in USED_MOEF or key not in USED_MOEQ else []) + ([(iq_decode, iq_dot, iq_load)] if key in USED_MOEQ else []):
+        if iqf and MOE_W1:
+            parts.append(GM.expert_mv_w1(fmt, K, N, MOE["experts"], MOE["used"], MOE_R_W1, "gu" if gs else mode,
+                                         fused=bool(MOE.get("gate_up_fused")) and mode in ("gu", "gus"), iq=iqf, gscale=gs, act=act,
+                                         q8o=MOE_Q8O and mode in ("gu", "gus")))
         mv = GM.expert_mv(fmt, K, N, MOE["experts"], MOE["used"], MOE_R_DN if mode == "dn" else MOE_R, "gu" if gs else mode,
                           fused=bool(MOE.get("gate_up_fused")) and mode in ("gu", "gus"), iq=iqf, gscale=gs, **xb)
         # GEGLU experts: the expert matvec's scalar silu, the grouped GEMM's vector silu, as gelu-tanh
