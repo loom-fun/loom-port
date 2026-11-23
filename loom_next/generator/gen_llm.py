@@ -5217,6 +5217,8 @@ def _moe_rows_per_workgroup():
 
 
 MOE_R = _moe_rows_per_workgroup()
+# the down projection's rows per workgroup (its K = FFN is short: Inkling-2's 128 x 1152 experts decode faster at 4 than 2)
+MOE_R_DN = int(os.environ.get("MOE_R_DN") or (4 if KIT == "inkling2" else MOE_R))
 # Prefill expert row tiles (gen_moe.bucket / grouped_gemm): 128 for inkling2 (128 experts, top-8: a 1-2k-token chunk gives
 # an expert 65-128 rows, which 64-row tiles dequantize its NVFP4 weights twice for), with f16 activations; MOE_TILE overrides.
 MOE_TILE = int(os.environ.get("MOE_TILE") or (128 if KIT == "inkling2" else 64))
@@ -5338,7 +5340,7 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
     kernel.launch @g_moe_combine_sorted[%t](%t, %max_rows, %ys_sorted, %pos, %wts, {sgarg}{out}) : [index](index, index, buffer, buffer, buffer, {sgty}buffer)
   }} else {{
 {route}{wsc}{hq}    kernel.launch @g_moe_gu_{gun}{q8}_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, {xa}, %wge_{i}, {wu}{gu_b}, %act) : [index, index](index, index, buffer, buffer, view<{sg}xi8>, view<{su}xi8>{gu_bt}, buffer)
-{quant_act}    kernel.launch @g_moe_dn_{fd}{q8}_k{FE}_r{R}[%nH, %ta](%nH, %ta, %ids, {actd}, %wde_{i}{dn_b}, %ys) : [index, index](index, index, buffer, buffer, view<{sd}xi8>{dn_bt}, buffer)
+{quant_act}    kernel.launch @g_moe_dn_{fd}{q8}_k{FE}_r{MOE_R_DN}[%nH, %ta](%nH, %ta, %ids, {actd}, %wde_{i}{dn_b}, %ys) : [index, index](index, index, buffer, buffer, view<{sd}xi8>{dn_bt}, buffer)
     kernel.launch @g_moe_combine[%t](%t, %ys, %wts, {sgarg}{out}) : [index](index, buffer, buffer, {sgty}buffer)
   }}
 """
@@ -5409,7 +5411,7 @@ def moe_kernels(row_scale, gemm_fn):
       key = (fmt, K, N, mode)
       gs = mode == "gus"
       for iqf in ([None] if key in USED_MOEF or key not in USED_MOEQ else []) + ([(iq_decode, iq_dot, iq_load)] if key in USED_MOEQ else []):
-        mv = GM.expert_mv(fmt, K, N, MOE["experts"], MOE["used"], MOE_R, "gu" if gs else mode,
+        mv = GM.expert_mv(fmt, K, N, MOE["experts"], MOE["used"], MOE_R_DN if mode == "dn" else MOE_R, "gu" if gs else mode,
                           fused=bool(MOE.get("gate_up_fused")) and mode in ("gu", "gus"), iq=iqf, gscale=gs, **xb)
         # GEGLU experts: the expert matvec's scalar silu, the grouped GEMM's vector silu, as gelu-tanh
         parts.append(mv.replace("    %silu = scalar.siluf<afn> %t0 : f32\n", gelu_scalar("silu", "t0", "    ") + "\n") if GELU else mv)
