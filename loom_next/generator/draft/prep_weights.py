@@ -18,8 +18,10 @@ one: one lane per 32-value block, llama.cpp's quantize_row_q8_0 / quantize_row_q
 #   restricted to rows [0, N) plus every row of the added tokens (ids >= the tokenizer's base vocabulary): a reduced draft
 #   vocabulary (FR-Spec / EAGLE-3 style). The converter dequantizes Q6_K (llama.cpp's dequantize_row_q6_K) and re-encodes
 #   Q4_0; the output block g reads input block g (g < split) or g + skip (the tail), so one pass copies both segments.
-SRC = {"bf16": 64, "f16": 64, "q8_0": 34, "bf16e": 2}     # bytes per 32 values of a source the converter reads (bf16e: per element)
-DST = {"q8_0": 34, "q4_0": 18, "q6_k": 210, "f32_copy": 4, "f32_add1": 4, "f32_negexp": 4}   # ... of a prepared format (f32_*: per element)
+SRC = {"bf16": 64, "f16": 64, "q8_0": 34, "bf16e": 2, "f32e": 4}     # bytes per 32 values of a source the converter reads (bf16e, f32e: per element)
+DST = {"q8_0": 34, "q4_0": 18, "q6_k": 210, "f32_copy": 4, "f32_add1": 4, "f32_negexp": 4, "bf16": 2}   # ... of a prepared format (f32_*, bf16: per element)
+# f32e -> bf16: a GGUF's f32 tensor whose values are all bf16 (the converter upcast a bf16 original: Inkling-2's router and loop
+# controller matrices) as the exact bf16 copy, half the bytes per matvec / GEMM (gen_llm BF16_EXACT)
 SRC_SUPER = {"q6_k": 210, "bf16r": 512}       # bytes per 256 values of a source with a row subset (see subset_entry); bf16r: a BF16 head (32-value units)
 
 # Elementwise bf16 -> f32 conversions of a safetensors checkpoint's small tensors (one lane per element; safetensors.py's name map
@@ -171,7 +173,22 @@ def _encode(dst):
 """
 
 
-def _element_decode_encode(dst):
+def _element_decode_encode(dst, src="bf16e"):
+    if src == "f32e":
+        assert dst == "bf16", dst
+        return """    %ib = index.constant 4 : offset
+    %io = index.scale %g, %ib : index, offset -> offset
+    %ia = index.add %in_origin, %io : offset
+    %src_view = buffer.view %input[%ia] : buffer -> view<1xi32>
+    %raw = view.load %src_view[0] : view<1xi32> -> i32
+    %c16 = scalar.constant 16 : i32
+    %hi = scalar.shrui %raw, %c16 : i32
+    %h16 = scalar.trunci %hi : i32 to i16
+    %ob = index.constant 2 : offset
+    %oo = index.scale %g, %ob : index, offset -> offset
+    %o_view = buffer.view %output[%oo] : buffer -> view<1xi16>
+    view.store %h16, %o_view[0] : i16, view<1xi16>
+"""
     return f"""    %zero_f = scalar.constant 0.0 : f32
     %ib = index.constant 2 : offset
     %io = index.scale %g, %ib : index, offset -> offset
@@ -339,7 +356,7 @@ kernel.def export("g_prep_{n}") @g_prep_{n}(%blocks: index) {{
   %g = index.add %base, %lane : index
   %live = index.cmp ult, %g, %blocks : index
   scf.if %live {{
-{_element_decode_encode(dst) if src == "bf16e" else _decode(src) + _encode(dst)}  }}
+{_element_decode_encode(dst, src) if src in ("bf16e", "f32e") else _decode(src) + _encode(dst)}  }}
   kernel.return
 }}
 

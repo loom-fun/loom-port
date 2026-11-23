@@ -112,20 +112,57 @@ def _store_row(G, val, buf, w=None):
     return t + f"    vector.store %{val}, %{buf}_sv[%token, %bl, %c0] : vector<32xf32>, view<[%tokens]x{HG}x32xf32>\n  }}\n"
 
 
-def mix_name(N, Q, weighted):
-    return f"g_ik_mix_n{N}_q{Q}" + ("_w" if weighted else "")
+Q8_CONSTS = """  %pq_c127 = scalar.constant 127.0 : f32
+  %pq_ones8 = vector.splati 1 : vector<32xi8>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero_i = scalar.constant 0 : i32
+"""
 
 
-def mix_kernel(G, eps, N, Q, weighted):
+def _store_q8(G, val, buf, w=None):
+    """The int8 copy of the row _store_row(G, val, ., w) stores, into %buf in g_quant_q8's layout and arithmetic
+    (gen_pstep.quant_lines: the lane's 32 values are one quant group, so the codes are bit-identical): replaces a
+    g_quant_q8 launch. The kernel defines Q8_CONSTS once."""
+    from gen_pstep import quant_lines
+    H, HG = G["H"], G["H"] // 32
+    p = f"{buf}_q"
+    t = ""
+    if w:
+        t += (f"  %{p}wv = buffer.view %{w}[%zero] : buffer -> view<{HG}x32xf32>\n"
+              f"  %{p}ww = vector.load %{p}wv[%bl, %c0] : view<{HG}x32xf32> -> vector<32xf32>\n"
+              f"  %{p}v = vector.mulf %{val}, %{p}ww : vector<32xf32>\n")
+        val = f"{p}v"
+    return t + quant_lines(p, val) + f"""
+  scf.if %active {{
+    %{p}qv = buffer.view %{buf}[%zero] : buffer -> view<[%tokens]x{HG}x8xi32>
+    %{p}mb = index.constant {H} : offset
+    %{p}mo = index.scale %tokens, %{p}mb : index, offset -> offset
+    %{p}mv = buffer.view %{buf}[%{p}mo] : buffer -> view<[%tokens]x{HG}x2xf32>
+    %{p}qw = vector.bitcast %q{p} : vector<32xi8> to vector<8xi32>
+    vector.store %{p}qw, %{p}qv[%token, %bl, %c0] : vector<8xi32>, view<[%tokens]x{HG}x8xi32>
+    %{p}meta = vector.from_elements %da{p}, %xs{p} : vector<2xf32>
+    vector.store %{p}meta, %{p}mv[%token, %bl, %c0] : vector<2xf32>, view<[%tokens]x{HG}x2xf32>
+  }}
+"""
+
+
+def mix_name(N, Q, weighted, q8=False):
+    return f"g_ik_mix_n{N}_q{Q}" + ("_w" if weighted else "") + ("_q8" if q8 else "")
+
+
+def mix_kernel(G, eps, N, Q, weighted, q8=False):
     """out_j[t] = sum_n softmax_n(rms(s_n[t]) . query_j / sqrt(H)) rms(s_n[t]) (llama.cpp inkling2 mix(): the states
     are the earlier blocks and the current state, each RMS-normalized with eps 1e-6); weighted: out_j times
-    rmsnorm(out_j) * w_j instead (the input norm that follows the mix). Query rows qrow.. of the query tensor."""
+    rmsnorm(out_j) * w_j instead (the input norm that follows the mix). Query rows qrow.. of the query tensor.
+    q8 (weighted): also the int8 copy of each out_j into %oq_j (_store_q8)."""
     H, HG = G["H"], G["H"] // 32
-    name = mix_name(N, Q, weighted)
+    assert weighted or not q8
+    name = mix_name(N, Q, weighted, q8)
     params = ("%qrow_arg: index, " + ", ".join(f"%s{n}: buffer" for n in range(N)) + ", %query: buffer, "
-              + ", ".join(f"%o{j}: buffer" for j in range(Q)) + "".join(f", %w{j}: buffer" for j in range(Q) if weighted))
+              + ", ".join(f"%o{j}: buffer" for j in range(Q)) + "".join(f", %w{j}: buffer" for j in range(Q) if weighted)
+              + "".join(f", %oq{j}: buffer" for j in range(Q) if q8))
     t = [f"// {name}: depth attention over {N} states with {Q} queries" + (" (then RMSNorm * w)" if weighted else "") + "\n",
-         _def(name, params) + _rows(G, eps) + f"""  %qrow = index.assume %qrow_arg [range(%qrow_arg, 0, 63)] : index
+         _def(name, params) + _rows(G, eps) + (Q8_CONSTS if q8 else "") + f"""  %qrow = index.assume %qrow_arg [range(%qrow_arg, 0, 63)] : index
   %qbytes = index.constant {H * 4} : offset
   %qoff = index.scale %qrow, %qbytes : index, offset -> offset
   %q_view = buffer.view %query[%qoff] : buffer -> view<{Q}x{HG}x32xf32>
@@ -160,6 +197,8 @@ def mix_kernel(G, eps, N, Q, weighted):
             t.append(_rms(out, f"y{j}", "%eps"))
             out = f"y{j}"
         t.append(_store_row(G, out, f"o{j}", f"w{j}" if weighted else None))
+        if q8:
+            t.append(_store_q8(G, out, f"oq{j}", f"w{j}"))
     t.append("  kernel.return\n}\n")
     return "".join(t)
 
@@ -183,11 +222,13 @@ def cat_kernel(G, eps):
 """)
 
 
-def ctrl_kernel(G, eps):
+def ctrl_kernel(G, eps, q8=False):
     """out = rmsnorm((1 - tanh(f)) * a + tanh(g) * m) * w: the loop controller's output (llama.cpp control()) and the
-    input norm that follows it."""
-    return ("// g_ik_ctrl: out = rmsnorm((1 - tanh f) a + tanh(g) m) * w\n"
-            + _def("g_ik_ctrl", "%a: buffer, %m: buffer, %gn: buffer, %fg: buffer, %w: buffer, %out: buffer") + _rows(G, eps)
+    input norm that follows it. q8: also its int8 copy into %outq (_store_q8)."""
+    name = "g_ik_ctrl_q8" if q8 else "g_ik_ctrl"
+    return (f"// {name}: out = rmsnorm((1 - tanh f) a + tanh(g) m) * w\n"
+            + _def(name, "%a: buffer, %m: buffer, %gn: buffer, %fg: buffer, %w: buffer, %out: buffer" + (", %outq: buffer" if q8 else ""))
+            + _rows(G, eps) + (Q8_CONSTS if q8 else "")
             + _load_row(G, "a", "av") + _load_row(G, "m", "mv") + _load_row(G, "gn", "gv") + _load_row(G, "fg", "fv") + """  %one32 = vector.splatf 1.0 : vector<32xf32>
   %tg = vector.tanhf<afn> %gv : vector<32xf32>
   %tf = vector.tanhf<afn> %fv : vector<32xf32>
@@ -195,7 +236,8 @@ def ctrl_kernel(G, eps):
   %ka = vector.mulf %keep, %av : vector<32xf32>
   %gm = vector.mulf %tg, %mv : vector<32xf32>
   %cv = vector.addf %ka, %gm : vector<32xf32>
-""" + _rms("cv", "y", "%eps") + _store_row(G, "y", "out", "w") + "  kernel.return\n}\n")
+""" + _rms("cv", "y", "%eps") + _store_row(G, "y", "out", "w") + (_store_q8(G, "y", "outq", "w") if q8 else "")
+            + "  kernel.return\n}\n")
 
 
 def _ln(x, p):
@@ -1101,6 +1143,10 @@ kernel.def export("g_ik_commit") @g_ik_commit(%spans: index) {{
 
 USED = set()   # (kind, args) of the kernels program() launched
 
+# GGUF f32 tensors that hold bf16 values (llama.cpp's converter upcasts the bf16 router and loop-controller matrices;
+# checked on unsloth/Inkling-2-Mini-GGUF UD-Q4_K_XL: every element's low 16 bits are zero): gen_llm.BF16_EXACT
+BF16_EXACT = (r"blk\.\d+\.ffn_gate_inp\.weight$", r"blk\.\d+\.loop_(attn|k|v|mlp)_(down|gain|forget)\.weight$")
+
 
 def flash2_env(cfg):
     """gen_flash2's options for the prefill tiles: the relative bias, per-token sinks and the output gate."""
@@ -1123,7 +1169,7 @@ def kernels(g):
         elif kind == "cat":
             T.append(cat_kernel(G, eps))
         elif kind == "ctrl":
-            T.append(ctrl_kernel(G, eps))
+            T.append(ctrl_kernel(G, eps, *args))
         elif kind == "qr":
             T.append(qr_kernel(G, *args))
         elif kind == "kv":
@@ -1152,6 +1198,7 @@ def program(g):
     G = geometry(cfg)
     H, QH, KVH, D, NR = G["H"], G["QH"], G["KVH"], G["D"], G["nrel"]
     TENS, lin, lin_mv, fmt_of, tbytes, NVAL = g["TENS"], g["lin"], g["lin_mv"], g["fmt_of"], g["tensor_bytes"], g["NVAL"]
+    lin_multi = g["lin_multi"]
     NVAL.update({"%ik_n384": QH * NR, "%ik_nqh": QH, "%ik_ndyn": KVH * G["K"], "%ik_nrank": G["gate_rank"], "%ik_n2h": 2 * H})
     pat = G["swa_pattern"]
     cs, ce, loops, BLOCK = G["core_start"], G["core_end"], G["loops"], G["block"]
@@ -1170,6 +1217,13 @@ def program(g):
 
     rows = lambda x, s, x16, n="%nH": (f"  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, {n}, {x}, {s}, {x16}) : "
                                        "[index](index, index, buffer, buffer, buffer)\n  }\n")
+    PQ = g["ACT_Q8"]   # the int8 activation copies come from the producing mix / controller (gen_llm.quant_wiring: Q8_PRODUCED)
+
+    def rows_pq(x, s, x16, n="%nH"):
+        if not PQ:
+            return rows(x, s, x16, n)
+        return (f"  scf.if %gemm {{\n    {g['Q8_PRODUCED']} {x16}q\n    kernel.launch @g_row_scale_f16[%t](%t, {n}, {x}, {s}, {x16}) : "
+                "[index](index, index, buffer, buffer, buffer)\n  }\n")
     pool, free_check = [], []
 
     def live_states():
@@ -1186,21 +1240,23 @@ def program(g):
         pool.append(p)
         return p
 
-    def mix(states, qtensor, qrow, Q, outs, weights=None):
+    def mix(states, qtensor, qrow, Q, outs, weights=None, q8=False):
         N = len(states)
-        USED.add(("mix", (N, Q, bool(weights))))
+        q8 = q8 and PQ
+        USED.add(("mix", (N, Q, bool(weights), q8)))
         qv = f"%ik_q_{qtensor.replace('.', '_')}"
         rows_n = tbytes(qtensor) // 4 // H
         t = fpar(qv, qtensor)
-        args = ["%t", f"%ik_c{qrow}"] + list(states) + [qv] + list(outs) + list(weights or [])
+        args = (["%t", f"%ik_c{qrow}"] + list(states) + [qv] + list(outs) + list(weights or [])
+                + [f"{o}16q" for o in outs if q8])
         types = (["index", "index"] + ["buffer"] * N + [f"view<{rows_n * H}xf32>"] + ["buffer"] * Q
-                 + [f"view<{H}xf32>"] * len(weights or []))
+                 + [f"view<{H}xf32>"] * len(weights or []) + ["buffer"] * (Q if q8 else 0))
         consts.add(qrow)
-        return t + f"  kernel.launch @{mix_name(N, Q, bool(weights))}[%t]({', '.join(args)}) : [index]({', '.join(types)})\n"
+        return t + f"  kernel.launch @{mix_name(N, Q, bool(weights), q8)}[%t]({', '.join(args)}) : [index]({', '.join(types)})\n"
 
     def control(il, b, a, m, module, w, outbuf):
-        """outbuf = rmsnorm(control(a, m)) * w (llama.cpp control() with the next input norm)."""
-        USED.add(("cat", ())); USED.add(("ctrl", ()))
+        """outbuf = rmsnorm(control(a, m)) * w (llama.cpp control() with the next input norm), and its int8 copy (PQ)."""
+        USED.add(("cat", ())); USED.add(("ctrl", (PQ,)))
         nmod = ("attn", "k", "v", "mlp")[module]
         dn, gn, fn = (f"{b}loop_{nmod}_{x}.weight" for x in ("down", "gain", "forget"))
         vd, vg, vf = (f"%ik_l{x}_{il}_{module}" for x in ("d", "g", "f"))
@@ -1211,8 +1267,9 @@ def program(g):
         t += rows("%ik_hd", "%sik_hd", "%ik_hd16", "%ik_nrank")
         t += "  " + lin(fmt_of(gn), "%ik_hd", "%sik_hd", vg, tbytes(gn), "%ik_gn", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
         t += "  " + lin(fmt_of(fn), "%ik_hd", "%sik_hd", vf, tbytes(fn), "%ik_fg", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
-        t += (f"  kernel.launch @g_ik_ctrl[%t](%t, {a}, {m}, %ik_gn, %ik_fg, {w}, {outbuf}) : "
-              f"[index](index, buffer, buffer, buffer, buffer, view<{H}xf32>, buffer)\n")
+        q, qt = (f", {outbuf}16q", ", buffer") if PQ else ("", "")
+        t += (f"  kernel.launch @g_ik_ctrl{'_q8' if PQ else ''}[%t](%t, {a}, {m}, %ik_gn, %ik_fg, {w}, {outbuf}{q}) : "
+              f"[index](index, buffer, buffer, buffer, buffer, view<{H}xf32>, buffer{qt})\n")
         return t
 
     consts = set()
@@ -1260,7 +1317,7 @@ def program(g):
         elif not msgs:
             nq = 1 if swa else 3
             outs = ["%ik_ia", "%ik_ib", "%ik_ic"][:nq]
-            T.append(mix(states, b + "attn_res_query.weight", 0, nq, outs, norms[:nq]))
+            T.append(mix(states, b + "attn_res_query.weight", 0, nq, outs, norms[:nq], q8=True))
             ins = outs * 3 if swa else outs
         else:
             nq = 1 if swa else 3
@@ -1271,7 +1328,7 @@ def program(g):
                 T.append(control(il, b, raws[0] if swa else raws[j], m, j, norms[j], ins[j]))
         x0, x1, x2 = ins[0], ins[1], ins[2]
         for x in dict.fromkeys(ins):
-            T.append(rows(x, f"%s{x[1:]}", f"{x}16"))
+            T.append((rows_pq if has_q else rows)(x, f"%s{x[1:]}", f"{x}16"))
         nm = lambda n: b + n + ".weight"
         sz = lambda n: tbytes(nm(n))
         w = lambda n: f"%ik_w{n}_{ip}"
@@ -1281,12 +1338,13 @@ def program(g):
             T.append(par(w("attn_k_conv_proj"), nm("attn_k_conv_proj")) + par(w("attn_v_conv_proj"), nm("attn_v_conv_proj")))
         for n in ("attn_k_conv", "attn_v_conv", "attn_post_conv", "ffn_post_conv", "attn_q_clip", "attn_rel_clip", "attn_rel_bias"):
             T.append(fpar(w(n), nm(n)))
-        T.append("  " + lin(fmt_of(nm("attn_q")), x0, f"%s{x0[1:]}", w("attn_q"), sz("attn_q"), "%q", "%nH", "%nQ", H) + "\n")
-        T.append("  " + lin(fmt_of(nm("attn_rel")), x0, f"%s{x0[1:]}", w("attn_rel"), sz("attn_rel"), "%ik_r", "%nH", "%ik_n384", H) + "\n")
-        T.append("  " + lin(fmt_of(nm("attn_gate")), x0, f"%s{x0[1:]}", w("attn_gate"), sz("attn_gate"), "%ik_gate", "%nH", "%nQ", H) + "\n")
+        groups = {}   # projections of one input and format: one multi-matrix decode launch (lin_multi)
+        for x, n, y, nout in ((x0, "attn_q", "%q", "%nQ"), (x0, "attn_rel", "%ik_r", "%ik_n384"), (x0, "attn_gate", "%ik_gate", "%nQ"),
+                              (x1, "attn_k", "%ik_kraw", "%nKV"), (x2, "attn_v", "%ik_vraw", "%nKV")):
+            groups.setdefault((x, fmt_of(nm(n))), []).append((w(n), sz(n), y, nout, None))
+        for (x, fmt), mats in groups.items():
+            T.append("  " + lin_multi(fmt, x, f"%s{x[1:]}", mats, "%nH", H) + "\n")
         T.append("  " + lin_mv(fmt_of(nm("attn_sink_proj")), x0, w("attn_sink_proj"), sz("attn_sink_proj"), "%ik_sink", "%ik_nqh", H) + "\n")
-        T.append("  " + lin(fmt_of(nm("attn_k")), x1, f"%s{x1[1:]}", w("attn_k"), sz("attn_k"), "%ik_kraw", "%nH", "%nKV", H) + "\n")
-        T.append("  " + lin(fmt_of(nm("attn_v")), x2, f"%s{x2[1:]}", w("attn_v"), sz("attn_v"), "%ik_vraw", "%nH", "%nKV", H) + "\n")
         if not swa:
             T.append("  " + lin_mv(fmt_of(nm("attn_k_conv_proj")), x1, w("attn_k_conv_proj"), sz("attn_k_conv_proj"), "%ik_dk", "%ik_ndyn", H) + "\n")
             T.append("  " + lin_mv(fmt_of(nm("attn_v_conv_proj")), x2, w("attn_v_conv_proj"), sz("attn_v_conv_proj"), "%ik_dv", "%ik_ndyn", H) + "\n")
@@ -1332,11 +1390,11 @@ def program(g):
         # FFN: mix (+ the mlp message's controller) and ffn_norm into %h, the MoE into %y
         T.append(fpar(f"%ik_fn_{ip}", b + "ffn_norm.weight"))
         if not msgs:
-            T.append(mix(st["blocks"] + [new], b + "ffn_res_query.weight", 0, 1, ["%h"], [f"%ik_fn_{ip}"]))
+            T.append(mix(st["blocks"] + [new], b + "ffn_res_query.weight", 0, 1, ["%h"], [f"%ik_fn_{ip}"], q8=True))
         else:
             T.append(mix(st["blocks"] + [new], b + "ffn_res_query.weight", 0, 1, ["%ik_m0"]))
             T.append(control(il, b, "%ik_m0", "%ik_mm", 3, f"%ik_fn_{ip}", "%h"))
-        T.append(rows("%h", "%s_h", "%h16"))
+        T.append(rows_pq("%h", "%s_h", "%h16"))
         T.append(g["moe_routed"](il, b))
         fin = alloc()
         USED.add(("pconv", (True,)))
