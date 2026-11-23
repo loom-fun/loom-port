@@ -27,6 +27,7 @@ def main():
     p = sub.add_parser("port")
     p.add_argument("repo")
     p.add_argument("--quant", default="Q4_K_M")
+    p.add_argument("--revision", default="main", help="the GGUF repo's revision (a commit pins the exact files)")
     p.add_argument("--out", default=None, help="output directory (default out/<repo>-loom)")
     p.add_argument("--tokenizer", default=None, help="full HF tokenizer.json (default: found from the GGUF's base model)")
     p.add_argument("--weights", default=None, help="the real GGUF: placed in pkg/parameter/ instead of the header stub")

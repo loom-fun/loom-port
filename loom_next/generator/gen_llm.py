@@ -5106,12 +5106,18 @@ def lin_mv(fmt, x, w, wsize, y, n, kval):
         a = f"({n}, %t, %zero_i32, {x}, {w}, {y}) : [index, index](index, index, i32, buffer, view<{wsize}xi8>, buffer)"
     few = f"kernel.launch @{mv_name(fmt, kval, False, n, 4)}[{n}, %t]{a}"
     nv = NVAL.get(n, None) if isinstance(n, str) else n
-    if nv and nv % 16 == 0 and mv_name(fmt, kval, False, n, 4).endswith(("_r1", "_r2", "_r4", "_r8")):
-        # Prefill: 16 rows per workgroup. The decode-tuned R (as few as 1 row) re-reads each 4-token activation
-        # block once per row: Qwen3.8-27B's 48-row ssm_alpha/beta were ~5 % of 2k prefill at R=1.
-        USED_MV.add((fmt, kval, False, 4))
+    r_dec = pick_r(nv, kval, 4) if nv else 16
+    r_pre = next((r for r in (16, 8, 4, 2) if nv and nv % r == 0), 1)
+    if r_pre > r_dec:
+        # Prefill: up to 16 rows per workgroup. The decode-tuned R (as few as 1 row) re-reads each 4-token activation
+        # block once per row: Qwen3.8-27B's 48-row ssm_alpha/beta were ~5 % of 2k prefill at R=1, Inkling-2's 24-row
+        # attn_sink_proj 6 % (R=8).
+        if r_pre == 16:
+            USED_MV.add((fmt, kval, False, 4))
+        else:
+            USED_MV_R.add((fmt, kval, False, r_pre, 4))
         few = f"""scf.if %gemm {{
-      kernel.launch @g_mv_{fmt}_k{kval}_t4[{n}, %t]{a}
+      kernel.launch @g_mv_{fmt}_k{kval}_t4{'' if r_pre == 16 else f'_r{r_pre}'}[{n}, %t]{a}
     }} else {{
       {few}
     }}"""

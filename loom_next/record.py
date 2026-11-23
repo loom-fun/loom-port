@@ -37,7 +37,8 @@ def record(a):
     d = support.load()
     if d["models"].get(slug, {}).get("source") == "loom-fun":
         sys.exit(f"{slug} is published: nothing to record")
-    arch, U = coverage.units(gguf_header.dump(hf.url(p["repo"], p["files"][p["main"]]), gguf_header.CACHE))
+    rev = p.get("revision", "main")
+    arch, U = coverage.units(gguf_header.dump(hf.url(p["repo"], p["files"][p["main"]], rev), gguf_header.CACHE))
     try:
         commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
                                 text=True).stdout.strip()
@@ -46,6 +47,7 @@ def record(a):
     if not commit and os.path.exists(os.path.join(ROOT, "COMMIT")):   # a copy of the tree without .git
         commit = open(os.path.join(ROOT, "COMMIT"), encoding="utf-8").read().strip()
     support.add(d, slug, arch, U, "loom-next", dict(ev, loom_next=commit, device=a.device,
-                                                    date=datetime.date.today().isoformat(), repo=p["repo"]))
+                                                    date=datetime.date.today().isoformat(), repo=p["repo"],
+                                                    **({"revision": rev} if rev != "main" else {})))
     support.save(d)
     print(f"recorded {slug}: {ev['kernel_tests']}, gates {ev['gates'][:60]}")

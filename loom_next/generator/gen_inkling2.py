@@ -1141,7 +1141,7 @@ def program(g):
     G = geometry(cfg)
     H, QH, KVH, D, NR = G["H"], G["QH"], G["KVH"], G["D"], G["nrel"]
     TENS, lin, lin_mv, fmt_of, tbytes, NVAL = g["TENS"], g["lin"], g["lin_mv"], g["fmt_of"], g["tensor_bytes"], g["NVAL"]
-    NVAL.update({"%ik_n384": QH * NR, "%ik_nqh": QH, "%ik_ndyn": KVH * G["K"], "%ik_nrank": G["gate_rank"]})
+    NVAL.update({"%ik_n384": QH * NR, "%ik_nqh": QH, "%ik_ndyn": KVH * G["K"], "%ik_nrank": G["gate_rank"], "%ik_n2h": 2 * H})
     pat = G["swa_pattern"]
     cs, ce, loops, BLOCK = G["core_start"], G["core_end"], G["loops"], G["block"]
     core = ce - cs
@@ -1195,9 +1195,11 @@ def program(g):
         vd, vg, vf = (f"%ik_l{x}_{il}_{module}" for x in ("d", "g", "f"))
         t = par(vd, dn) + par(vg, gn) + par(vf, fn)
         t += f"  kernel.launch @g_ik_cat[%t](%t, {a}, {m}, %ik_cat) : [index](index, buffer, buffer, buffer)\n"
-        t += "  " + lin_mv(fmt_of(dn), "%ik_cat", vd, tbytes(dn), "%ik_hd", "%ik_nrank", 2 * H) + "\n"
-        t += "  " + lin_mv(fmt_of(gn), "%ik_hd", vg, tbytes(gn), "%ik_gn", "%nH", G["gate_rank"]) + "\n"
-        t += "  " + lin_mv(fmt_of(fn), "%ik_hd", vf, tbytes(fn), "%ik_fg", "%nH", G["gate_rank"]) + "\n"
+        t += rows("%ik_cat", "%sik_cat", "%ik_cat16", "%ik_n2h")
+        t += "  " + lin(fmt_of(dn), "%ik_cat", "%sik_cat", vd, tbytes(dn), "%ik_hd", "%ik_n2h", "%ik_nrank", 2 * H) + "\n"
+        t += rows("%ik_hd", "%sik_hd", "%ik_hd16", "%ik_nrank")
+        t += "  " + lin(fmt_of(gn), "%ik_hd", "%sik_hd", vg, tbytes(gn), "%ik_gn", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
+        t += "  " + lin(fmt_of(fn), "%ik_hd", "%sik_hd", vf, tbytes(fn), "%ik_fg", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
         t += (f"  kernel.launch @g_ik_ctrl[%t](%t, {a}, {m}, %ik_gn, %ik_fg, {w}, {outbuf}) : "
               f"[index](index, buffer, buffer, buffer, buffer, view<{H}xf32>, buffer)\n")
         return t
@@ -1344,6 +1346,12 @@ def program(g):
         head += f"  {p} = buffer.alloca<global> align(256) %ik_z{n} : buffer\n"
     for x in ("%ik_ia", "%ik_ib", "%ik_ic"):
         head += f"  {x}16 = buffer.alloca<global> align(256) %h16_size : buffer\n  %s{x[1:]} = buffer.alloca<global> align(256) %scale_size : buffer\n"
+    if loops > 1:   # the controllers' GEMM inputs: f16 copies of [a, m] and of the rank-wide hidden
+        head += (f"  %ik_b16c = index.constant {2 * H * 2} : offset\n  %ik_z16c = index.scale %t, %ik_b16c : index, offset -> offset\n"
+                 f"  %ik_b16r = index.constant {G['gate_rank'] * 2} : offset\n  %ik_z16r = index.scale %t, %ik_b16r : index, offset -> offset\n"
+                 "  %ik_cat16 = buffer.alloca<global> align(256) %ik_z16c : buffer\n  %sik_cat = buffer.alloca<global> align(256) %scale_size : buffer\n"
+                 "  %ik_hd16 = buffer.alloca<global> align(256) %ik_z16r : buffer\n  %sik_hd = buffer.alloca<global> align(256) %scale_size : buffer\n"
+                 f"  %ik_n2h = index.constant {2 * H} : index\n")
     head += (f"  %ik_n384 = index.constant {QH * NR} : index\n  %ik_nqh = index.constant {QH} : index\n"
              f"  %ik_ndyn = index.constant {KVH * G['K']} : index\n  %ik_nrank = index.constant {G['gate_rank']} : index\n"
              f"  %ik_ch_o = index.constant {G['CH_O']} : index\n  %ik_ch_f = index.constant {G['CH_F']} : index\n")

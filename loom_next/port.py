@@ -62,7 +62,8 @@ def compare_published(got):
 
 
 def port(a):
-    main_f, mmproj_f = hf.pick_gguf(a.repo, a.quant)
+    rev = a.revision
+    main_f, mmproj_f = hf.pick_gguf(a.repo, a.quant, rev)
     slug = a.repo.replace("/", "-") + "-loom"
     work = os.path.abspath(a.out or os.path.join(os.getcwd(), "out", slug))
     shutil.rmtree(work, ignore_errors=True)
@@ -72,9 +73,9 @@ def port(a):
     print(f"[1] header of {main_f}" + (f" (+ {len(split) - 1} more parts)" if len(split) > 1 else "")
           + (f" + {mmproj_f}" if mmproj_f else ""))
     main_name = os.path.basename(main_f)
-    dumps = {os.path.basename(p): gguf_header.dump(hf.url(a.repo, p), gguf_header.CACHE) for p in split}
+    dumps = {os.path.basename(p): gguf_header.dump(hf.url(a.repo, p, rev), gguf_header.CACHE) for p in split}
     if mmproj_f:
-        dumps[os.path.basename(mmproj_f)] = gguf_header.dump(hf.url(a.repo, mmproj_f), gguf_header.CACHE)
+        dumps[os.path.basename(mmproj_f)] = gguf_header.dump(hf.url(a.repo, mmproj_f, rev), gguf_header.CACHE)
     arch, U = coverage.units(dumps[main_name])
     s = coverage.score(U, support.pool())
     print(f"    {arch}: {100 * s['have']:.0f}% of kernels already validated, {100 * s['regen']:.0f}% re-specialized, "
@@ -133,7 +134,7 @@ def port(a):
         errs = [ln for ln in o.splitlines() if re.match(r"\w+(Error|Exception|Interrupt)\b", ln)]
         sys.exit("[5] build.py failed: " + (f"{errs[0]}\n" if errs else "") + o.strip()[-600:])
     b = sizing(o)
-    json.dump({"repo": a.repo, "files": {os.path.basename(p): p for p in split + ([mmproj_f] if mmproj_f else [])},
+    json.dump({"repo": a.repo, "revision": rev, "files": {os.path.basename(p): p for p in split + ([mmproj_f] if mmproj_f else [])},
                "main": main_name, "arch": arch, "kit": kit, "model_id": model_id,
                "drafter_files": [{"repo": repo, "file": f} for repo, f in drafter_files],
                "build": dict(b, memory_gib=workspace.build_memory_gib()), "stops": todo},
@@ -147,7 +148,7 @@ def port(a):
         if os.path.lexists(dst):
             os.remove(dst)
         try:
-            os.link(a.weights, dst)
+            os.link(os.path.realpath(a.weights), dst)   # an HF cache snapshot is a relative symlink: link its blob
         except OSError:
             shutil.copy(a.weights, dst)
         print(f"    weights: {dst}")
