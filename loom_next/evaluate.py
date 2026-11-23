@@ -1,17 +1,18 @@
-"""`evaluate`: rebuild every published model from its GGUF header with the generator alone and compare its kernels with
-the published package. The stops `port` would make are judged as if each model were new (against the other models).
+"""`evaluate`: rebuild every validated model (loom_next/support.json: the loom-fun packages and the ports loom-next
+recorded) from its GGUF header with the generator alone and compare its kernels with the validated package. The stops
+`port` would make are judged as if each model were new (against the other validated models).
 
 By default each model is built exactly as `port` builds it: its GGUF and mmproj headers, the added tokens of its GGUF
 vocabulary, build.py's default settings at the default device's budget, the drafter drafters.json records for its GGUF
-repo and no per-model tuning. --use gives back some of the published package's own inputs, to measure what each is worth:
-  build      its build settings (corpus/models.json: context, pool, prefill, rows, max tokens)
-  drafter    its drafter block as published (llm_config draft/drafter/assistant), instead of drafters.json's
+repo and no per-model tuning. --use gives back some of the validated package's own inputs, to measure what each is worth:
+  build      its build settings (support.json: context, pool, prefill, rows, max tokens)
+  drafter    its drafter block as validated (llm_config draft/drafter/assistant), instead of drafters.json's
   vision     its llm_config vision block, instead of the one add_vision.py derives from the mmproj header
   tuning     its slug, so the measured per-model data applies: choices/model/<slug>/ and its entries in the devices'
              results.json (the 16 GB and 890M presets)
-  model_id   its published model id
-  tokenizer  its published tokenizer_min.json
-  all        every one of them: the regression check of the published packages
+  model_id   its validated model id
+  tokenizer  its validated tokenizer_min.json
+  all        every one of them: the regression check of the validated packages
 """
 import concurrent.futures as cf
 import json
@@ -28,22 +29,22 @@ DRAFT_INPUTS = ("draft", "drafter", "assistant")
 
 
 def presets_diff(got, want):
-    """What differs between two model.json "presets" blocks: ["chat-r9700.execution.context_capacity: 35840, published 36864", ...]."""
-    out = [f"{p}: not published" for p in got if p not in want] + [f"{p}: missing" for p in want if p not in got]
+    """What differs between two model.json "presets" blocks: ["chat-r9700.execution.context_capacity: 35840, validated 36864", ...]."""
+    out = [f"{p}: not validated" for p in got if p not in want] + [f"{p}: missing" for p in want if p not in got]
     if [p for p in got if p in want] != [p for p in want if p in got]:
-        out.append(f"order {list(got)}, published {list(want)}")
+        out.append(f"order {list(got)}, validated {list(want)}")
     for p in (p for p in want if p in got):
         for k in sorted(set(got[p]) | set(want[p])):
             g, w = got[p].get(k), want[p].get(k)
             if isinstance(g, dict) and isinstance(w, dict):
-                out += [f"{p}.{k}.{f}: {g.get(f)}, published {w.get(f)}" for f in sorted(set(g) | set(w)) if g.get(f) != w.get(f)]
+                out += [f"{p}.{k}.{f}: {g.get(f)}, validated {w.get(f)}" for f in sorted(set(g) | set(w)) if g.get(f) != w.get(f)]
             elif g != w:
-                out.append(f"{p}.{k}: {g}, published {w}")
+                out.append(f"{p}.{k}: {g}, validated {w}")
     return out
 
 
 def drafted(pcfg):
-    """The published package's drafter kind, or None."""
+    """The validated package's drafter kind, or None."""
     kind = (pcfg.get("drafter") or {}).get("kind") or (pcfg.get("draft") or {}).get("kind")
     return kind if kind and kind != "none" else None
 
@@ -59,9 +60,9 @@ def tuned(slug):
 
 
 def rebuild(slug, out, use):
-    """inspect_gguf.py + build.py on the model's header stubs, with the published inputs USE -> (slug, result, seconds)."""
+    """inspect_gguf.py + build.py on the model's header stubs, with the validated inputs USE -> (slug, result, seconds)."""
     t0 = time.time()
-    m, pcfg = corpus.models()[slug], corpus.published_config(slug)
+    m, pcfg = corpus.models()[slug], corpus.validated_config(slug)
     main = os.path.basename(pcfg["gguf"])
     work = os.path.join(out, "_work", slug)
     shutil.rmtree(work, ignore_errors=True)
@@ -104,24 +105,24 @@ def rebuild(slug, out, use):
         rc, o = workspace.build(kit, work, cfg, args)
         if rc:
             return slug, dict(res, error="build: " + o.strip().splitlines()[-1][-200:]), time.time() - t0
-        got, want = loom_ir.l0set(os.path.join(work, "pkg", "program")), loom_ir.l0set(corpus.programs(slug))
+        exp = corpus.expected(slug)
+        got, want = loom_ir.l0set(os.path.join(work, "pkg", "program")), exp["kernels"]
         presets = json.load(open(os.path.join(work, "pkg", "model.json"), encoding="utf-8"))["presets"]
         b = sizing(o)
         b["prefill"] = (next(iter(presets.values())).get("execution") or {}).get("prefill_capacity")
-        inputs = []   # the published inputs this build did not get, and that differ from what it used
+        inputs = []   # the validated package's inputs this build did not get, and that differ from what it used
         if "build" not in use and any(m["build"].get(k) is not None and m["build"][k] != v for k, v in b.items()):
-            inputs.append("build " + ", ".join(f"{k} {v} (published {m['build'][k]})" for k, v in b.items()
+            inputs.append("build " + ", ".join(f"{k} {v} (validated {m['build'][k]})" for k, v in b.items()
                                                if m["build"].get(k) is not None and m["build"][k] != v))
         if "drafter" not in use and drafted(pcfg) and not drafters.lookup(repo):
             inputs.append(f"drafter {drafted(pcfg)}")
         if "vision" not in use and ("vision" in pcfg) != ("vision" in cfg):
-            inputs.append(f"vision {'not derived' if 'vision' in pcfg else 'not published'}")
+            inputs.append(f"vision {'not derived' if 'vision' in pcfg else 'not validated'}")
         if "tuning" not in use and tuned(slug):
             inputs.append("tuning")
         res.update(identical=set(got) == set(want), want=len(want), hit=len(set(got) & set(want)), inputs=inputs,
                    build=b, missing=sorted({want[h][0] for h in set(want) - set(got)})[:12],
-                   presets=presets_diff(presets, json.load(open(os.path.join(corpus.HUB, slug, "model.json"),
-                                                                encoding="utf-8"))["presets"]))
+                   presets=presets_diff(presets, exp["presets"]))
         return slug, res, time.time() - t0
     except Exception as e:  # noqa: BLE001
         return slug, {"error": repr(e)[:300]}, time.time() - t0
@@ -136,7 +137,7 @@ def evaluate(a):
     slugs = [s for s in a.slugs.split(",") if s] or sorted(corpus.models())
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
-    print(f"published inputs given back: {', '.join(sorted(use)) or 'none (exactly what port builds)'}")
+    print(f"validated inputs given back: {', '.join(sorted(use)) or 'none (exactly what port builds)'}")
     results, t0 = {}, time.time()
     with cf.ProcessPoolExecutor(a.jobs) as ex:
         for f in cf.as_completed([ex.submit(rebuild, s, out, use) for s in slugs]):
@@ -148,7 +149,7 @@ def evaluate(a):
     shutil.rmtree(os.path.join(out, "_work"), ignore_errors=True)
     for s, r in results.items():
         m = corpus.models()[s]
-        new = (coverage.score(coverage.units(corpus.header(f))[1], support.pool(s, sources=("loom-fun",)))["new_units"]
+        new = (coverage.score(coverage.units(corpus.header(f))[1], support.pool(s))["new_units"]
                if (f := corpus.main_file(m)) else [])
         r["stops"] = stops({"chat": r.get("chat")}, r.get("warnings", []), new)
     n = len(results)
@@ -160,11 +161,11 @@ def evaluate(a):
     for s in sorted(results):
         r = results[s]
         if s not in same:
-            why = f"; published inputs it lacks: {'; '.join(r['inputs'])}" if r.get("inputs") else ""
+            why = f"; validated inputs it lacks: {'; '.join(r['inputs'])}" if r.get("inputs") else ""
             print(f"  {s[:50]:50} {r.get('error') or 'differs: ' + ', '.join(r['missing'][:6])}"[:220] + why[:200])
     for s in sorted(results):
         if results[s].get("identical") and results[s]["config_diff"]:
-            print(f"  {s[:50]:50} identical; its published llm_config.json also differs in {results[s]['config_diff']}")
+            print(f"  {s[:50]:50} identical; its validated llm_config.json also differs in {results[s]['config_diff']}")
     for s in stopped:
         print(f"  {s[:50]:50} port would stop: {'; '.join(t[:70] for t in results[s]['stops'][:4])}"[:220])
     for s in sorted(results):
@@ -173,14 +174,16 @@ def evaluate(a):
     presets_same = sorted(s for s, r in results.items() if "presets" in r and not r["presets"])
     presets_off = sorted(s for s, r in results.items() if r.get("presets"))
     presets_explained = [s for s in presets_off if results[s].get("inputs")]
-    print(f"\npublished inputs given back: {', '.join(sorted(use)) or 'none (exactly what port builds)'}")
-    print(f"generator alone, identical to the published package: {len(same)}/{n}")
-    print(f"model.json presets (default + per device) identical to the published ones: {len(presets_same)}/{n}; of the "
-          f"{len(presets_off)} that differ, {len(presets_explained)} were built from other inputs than the published package; "
+    by_source = ", ".join(f"{src} {sum(corpus.models()[s]['source'] == src for s in same)}/"
+                          f"{sum(corpus.models()[s]['source'] == src for s in results)}" for src in support.SOURCES)
+    print(f"\nvalidated inputs given back: {', '.join(sorted(use)) or 'none (exactly what port builds)'}")
+    print(f"generator alone, identical to the validated package: {len(same)}/{n} ({by_source})")
+    print(f"model.json presets (default + per device) identical to the validated ones: {len(presets_same)}/{n}; of the "
+          f"{len(presets_off)} that differ, {len(presets_explained)} were built from other inputs than the validated package; "
           f"unexplained: {sorted(set(presets_off) - set(presets_explained))}")
     print(f"port would stop for a review, judged as if new: {len(stopped)}/{n} ({len(set(stopped) - set(same))} of them not identical)")
     print(f"not identical and not stopped: {len(silent)}, {len(explained)} of them built from other inputs than the "
-          f"published package (drafter, build settings, tuning, vision); unexplained: {sorted(set(silent) - set(explained))}")
+          f"validated package (drafter, build settings, tuning, vision); unexplained: {sorted(set(silent) - set(explained))}")
     secs = sorted(r["seconds"] for r in results.values())
     print(f"time: {n} builds in {time.time() - t0:.0f} s wall clock ({a.jobs} jobs); per model median {secs[n // 2]:.0f} s, "
           f"min {secs[0]:.0f} s, max {secs[-1]:.0f} s")

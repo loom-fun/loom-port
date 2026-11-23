@@ -29,12 +29,12 @@ def stops(cfg, warns, new_units):
 
 
 def triage(spec):
-    """SPEC: ORG/REPO[:FILE.gguf], or a published slug of corpus/ (judged as if it were new: against the other models)."""
+    """SPEC: ORG/REPO[:FILE.gguf], or a validated model's slug (judged as if it were new: against the other models)."""
     exclude, blobs, truth = None, gguf_header.CACHE, None
     if "/" not in spec:
         from . import corpus
         m = corpus.models()[spec]
-        exclude, blobs, truth = spec, corpus.BLOBS, corpus.published_config(spec)
+        exclude, blobs, truth = spec, corpus.BLOBS, corpus.validated_config(spec)
         dumps = {n: corpus.header(f) for n, f in m["files"].items()}
         main_name = os.path.basename(truth["gguf"])
     else:
@@ -69,4 +69,4 @@ def triage(spec):
         print(f"verdict : LLM needed for {len(todo)} item(s): " + "; ".join(t[:80] for t in todo[:10]))
     if truth:
         from .corpus import config_diff
-        print(f"truth   : the published config differs in {config_diff(cfg, truth) or 'nothing'}")
+        print(f"truth   : the validated config differs in {config_diff(cfg, truth) or 'nothing'}")

@@ -1,4 +1,4 @@
-"""Kernel identity in Loom IR, for comparing a build with the published packages.
+"""Kernel identity in Loom IR, for comparing a build with the validated packages.
 
 A .loom file is a sequence of top-level blocks starting at column 0. A block's L0 hash is its text with comments and blank
 lines stripped: two packages share a kernel exactly when they share its L0 hash.
@@ -53,14 +53,3 @@ def l0set(d):
                 body = [ln for ln in (re.sub(r"//.*$", "", x).rstrip() for x in b) if ln.strip()]
                 s[hashlib.sha1("\n".join(body).encode()).hexdigest()[:16]] = (_name(b[0], kind), len(b))
     return s
-
-
-def published_l0():
-    """L0 hash -> slug of the first published package (hub/) that has it."""
-    from .corpus import HUB
-    pub = {}
-    for p in sorted(os.listdir(HUB)):
-        if os.path.isdir(os.path.join(HUB, p, "program")):
-            for h in l0set(os.path.join(HUB, p, "program")):
-                pub.setdefault(h, p)
-    return pub

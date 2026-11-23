@@ -1,18 +1,22 @@
-"""`record WORK`: add a port validated on hardware to loom_next/support.json, so coverage counts its kernels.
+"""`record WORK`: add a port validated on hardware to the validated models (loom_next/support.json), so coverage counts its
+kernels and `evaluate` rebuilds it.
 
-WORK is a `port` output (port.json, cfg.json), built with the real weights. The evidence is the two logs of that
-package's hardware run, and both must pass:
+WORK is a `port` output (port.json, the header stubs, pkg/), built with the real weights. The evidence is the two logs of
+that package's hardware run, and both must pass:
   --kernel-tests LOG   run_kernel_tests.sh's output, ending "N/N passed" (numpy references from the real GGUF)
   --gates LOG          loom-benchmark gates.sh's output, with "GATES PASS level=..." (golden, agent, ... vs llama.cpp)
+The model's test payload goes to corpus/headers/<slug>/: its header dumps (read from WORK's stubs), the package's
+llm_config.json, tokenizer_min.json and expected.json.gz.
 """
 import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
-from . import coverage, gguf_header, hf, support
+from . import corpus, coverage, gguf_header, support
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
@@ -37,7 +41,6 @@ def record(a):
     d = support.load()
     if d["models"].get(slug, {}).get("source") == "loom-fun":
         sys.exit(f"{slug} is published: nothing to record")
-    arch, U = coverage.units(gguf_header.dump(hf.url(p["repo"], p["files"][p["main"]]), gguf_header.CACHE))
     try:
         commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
                                 text=True).stdout.strip()
@@ -45,7 +48,27 @@ def record(a):
         commit = ""
     if not commit and os.path.exists(os.path.join(ROOT, "COMMIT")):   # a copy of the tree without .git
         commit = open(os.path.join(ROOT, "COMMIT"), encoding="utf-8").read().strip()
-    support.add(d, slug, arch, U, "loom-next", dict(ev, loom_next=commit, device=a.device,
-                                                    date=datetime.date.today().isoformat(), repo=p["repo"]))
+
+    pkg, dst = os.path.join(work, "pkg"), os.path.join(corpus.HEADERS, slug)
+    shutil.rmtree(dst, ignore_errors=True)
+    os.makedirs(os.path.join(dst, "gguf"))
+    files = {}
+    for name, path in p["files"].items():
+        dump = gguf_header.dump(os.path.join(work, name), corpus.BLOBS)
+        gguf_header.save(dump, os.path.join(dst, "gguf", name + ".json.gz"))
+        files[name] = {"origin": "checkpoint", "repo": p["repo"], "path": path, "size": dump["size"],
+                       "header": f"{slug}/gguf/{name}.json.gz"}
+    shutil.copy(os.path.join(pkg, "llm_config.json"), dst)
+    shutil.copy(os.path.join(work, "tokenizer_min.json"), dst)
+    corpus.save_expected(slug, pkg)
+    presets = json.load(open(os.path.join(pkg, "model.json"), encoding="utf-8"))["presets"]
+    build = {k: p["build"][k] for k in ("context", "pool") if k in p["build"]}
+    build["prefill"] = (next(iter(presets.values())).get("execution") or {}).get("prefill_capacity")
+
+    arch, U = coverage.units(gguf_header.load(os.path.join(dst, "gguf", p["main"] + ".json.gz")))
+    support.add(d, slug, {"source": "loom-next", "arch": arch, "model_id": p["model_id"], "overlay": p["overlay"],
+                          "build": build, "files": files,
+                          "evidence": dict(ev, loom_next=commit, device=a.device, date=datetime.date.today().isoformat(),
+                                           repo=p["repo"])}, U)
     support.save(d)
-    print(f"recorded {slug}: {ev['kernel_tests']}, gates {ev['gates'][:60]}")
+    print(f"recorded {slug}: {ev['kernel_tests']}, gates {ev['gates'][:60]}; test payload in {dst}")
