@@ -14,9 +14,9 @@ g_moe_combine      y[t, H]   = sg[t] * y[t, :] + sum_k wts[t, k] ys[t*KU + k, :]
 """
 import os
 import re
-FMT = {"q4_0": 18, "q4_k": 144, "q5_k": 176, "q6_k": 210, "q8_0": 34, "q5_0": 22, "mxfp4": 17}
+FMT = {"q4_0": 18, "q4_k": 144, "q5_k": 176, "q6_k": 210, "q8_0": 34, "q5_0": 22, "mxfp4": 17, "nvfp4": 36}
 ROUTE_TR = int(__import__("os").environ.get("ROUTE_TR", "0"))   # router tokens per workgroup (0: largest of 1/2/4/8 whose LDS fits 48 KiB)
-SB = {"q4_0": 32, "q4_k": 256, "q5_k": 256, "q6_k": 256, "q8_0": 32, "q5_0": 32, "mxfp4": 32}
+SB = {"q4_0": 32, "q4_k": 256, "q5_k": 256, "q6_k": 256, "q8_0": 32, "q5_0": 32, "mxfp4": 32, "nvfp4": 64}
 GATE_NAME = {1: "softmax(logits)", 2: "sigmoid(logit)", 3: "logit"}   # llama.cpp's expert_gating_func values
 # gating 3 (SOFTMAX_WEIGHT): `bias` is the router's own bias (ffn_gate_inp.bias, added to the logits before the top-k)
 # and the k weights are a softmax over the k picked logits.
@@ -25,10 +25,26 @@ GATE_NAME = {1: "softmax(logits)", 2: "sigmoid(logit)", 3: "logit"}   # llama.cp
 
 
 def act_scalar(act, g, u, out, pre):
-    """Loom lines computing %out = act(%g, %u) on f32 scalars (act: None/"silu" or ("swiglu_oai", alpha, limit))."""
+    """Loom lines computing %out = act(%g, %u) on f32 scalars (act: None/"silu", ("swiglu_oai", alpha, limit) or
+    ("situ", beta, linear_beta): beta tanh(g / beta) sigmoid(g) * lb tanh(u / lb), llama.cpp LLM_FFN_SITU)."""
     if not act or act == "silu":
         return f"""    %{pre}silu = scalar.siluf<afn> {g} : f32
     %{out} = scalar.mulf %{pre}silu, {u} : f32"""
+    if act[0] == "situ":
+        _, beta, lb = act
+        return f"""    %{pre}ib = scalar.constant {1.0 / float(beta)!r} : f32
+    %{pre}b = scalar.constant {float(beta)!r} : f32
+    %{pre}ilb = scalar.constant {1.0 / float(lb)!r} : f32
+    %{pre}lb = scalar.constant {float(lb)!r} : f32
+    %{pre}gs = scalar.mulf {g}, %{pre}ib : f32
+    %{pre}gt = scalar.tanhf<afn> %{pre}gs : f32
+    %{pre}gb = scalar.mulf %{pre}gt, %{pre}b : f32
+    %{pre}sg = scalar.logisticf<afn> {g} : f32
+    %{pre}ga = scalar.mulf %{pre}gb, %{pre}sg : f32
+    %{pre}us = scalar.mulf {u}, %{pre}ilb : f32
+    %{pre}ut = scalar.tanhf<afn> %{pre}us : f32
+    %{pre}ub = scalar.mulf %{pre}ut, %{pre}lb : f32
+    %{out} = scalar.mulf %{pre}ga, %{pre}ub : f32"""
     _, alpha, limit = act
     return f"""    %{pre}lim = scalar.constant {float(limit)!r} : f32
     %{pre}nlim = scalar.constant {-float(limit)!r} : f32
@@ -49,6 +65,21 @@ def act_vector(act, g, u, out, pre, n=8):
     if not act or act == "silu":
         return f"""  %{pre}sg = vector.siluf<afn> {g} : vector<{n}xf32>
   %{out} = vector.mulf %{pre}sg, {u} : vector<{n}xf32>"""
+    if act[0] == "situ":
+        _, beta, lb = act
+        return f"""  %{pre}ib = vector.splatf {1.0 / float(beta)!r} : vector<{n}xf32>
+  %{pre}b = vector.splatf {float(beta)!r} : vector<{n}xf32>
+  %{pre}ilb = vector.splatf {1.0 / float(lb)!r} : vector<{n}xf32>
+  %{pre}lb = vector.splatf {float(lb)!r} : vector<{n}xf32>
+  %{pre}gs = vector.mulf {g}, %{pre}ib : vector<{n}xf32>
+  %{pre}gt = vector.tanhf<afn> %{pre}gs : vector<{n}xf32>
+  %{pre}gb = vector.mulf %{pre}gt, %{pre}b : vector<{n}xf32>
+  %{pre}sg = vector.logisticf<afn> {g} : vector<{n}xf32>
+  %{pre}ga = vector.mulf %{pre}gb, %{pre}sg : vector<{n}xf32>
+  %{pre}us = vector.mulf {u}, %{pre}ilb : vector<{n}xf32>
+  %{pre}ut = vector.tanhf<afn> %{pre}us : vector<{n}xf32>
+  %{pre}ub = vector.mulf %{pre}ut, %{pre}lb : vector<{n}xf32>
+  %{out} = vector.mulf %{pre}ga, %{pre}ub : vector<{n}xf32>"""
     _, alpha, limit = act
     return f"""  %{pre}lim = vector.splatf {float(limit)!r} : vector<{n}xf32>
   %{pre}nlim = vector.splatf {-float(limit)!r} : vector<{n}xf32>
@@ -543,27 +574,31 @@ def route(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
     return route_decode(H, E, KU, gating, norm, bias, wty, scale) + route_prefill(H, E, KU, gating, norm, bias, wty, scale)
 
 
-def expert_mv(fmt, K, N, E, KU, R, mode, fused=False, bias=False, act=None, iq=None):
+def expert_mv(fmt, K, N, E, KU, R, mode, fused=False, bias=False, act=None, iq=None, gscale=False):
     """mode 'gu': act[a] = silu(Wg[e] x[a/KU]) * Wu[e] x[a/KU]; mode 'dn': ys[a] = Wd[e] x[a].
     fmt "GATE+UP" ('gu'): gate and up weights in different formats, each with its own strides and dequant.
     fused ('gu'): one gate_up tensor passed as both weights, expert e's N gate rows then its N up rows.
     bias: per-expert output biases (gpt-oss ffn_{gate,up,down}_exps.bias, [E, N] f32) added before the activation;
     act: the gate/up activation (see act_scalar).
+    gscale ('gu'): a per-expert scale ([E] f32, llama.cpp's gate_up_exps scale) multiplying gate and up before the activation.
     iq: (iq_decode, iq_dot, iq_load) of gen_llm (ACT_Q8): the activation is read as int8 codes + (scale, code sum) written by
     g_quant_q8 (layout: rows x groups x 32 int8, then rows x groups x (d, sum)) and contracted with the weight codes by
     integer dot4, as llama.cpp's mul_mat_vec_q does for expert matvecs; kernel name g_moe_{mode}_{fmt}_q8_k{K}_r{R}."""
     fmt, _, fmt2 = fmt.partition("+")
     assert iq is None or (not fmt2 and not bias), "int8 expert matvecs: one weight format, no biases"
+    assert not gscale or mode == "gu"
     groups = K // 32
     lanes = (groups + 31) // 32 * 32
     waves = lanes // 32
     rb = row_bytes(fmt, K)
     eb = rb * N
     nw = 2 if mode == "gu" else 1
-    name = f"g_moe_{mode}_{fmt}{'_' + fmt2 if fmt2 else ''}{'_fused' if fused else ''}{'_q8' if iq else ''}_k{K}_r{R}"
+    name = f"g_moe_{mode}_{fmt}{'_' + fmt2 if fmt2 else ''}{'_fused' if fused else ''}{'_gs' if gscale else ''}{'_q8' if iq else ''}_k{K}_r{R}"
     wargs = "%w: buffer, %w2: buffer" if nw == 2 else "%w: buffer"
     if bias:
         wargs += ", %bg: buffer, %bu: buffer" if nw == 2 else ", %bd: buffer"
+    if gscale:
+        wargs += ", %gs: buffer"
     xrows = "%xrows" if mode == "gu" else "%tokens"
     L = [f"""
 kernel.def export("{name}") @{name}(%n: index, %tokens: index) {{
@@ -722,6 +757,12 @@ kernel.def export("{name}") @{name}(%n: index, %tokens: index) {{
     %bval{wi} = view.load %bview{wi}[%e, %brow] : view<{E}x{N}xf32> -> f32
     %tb{wi} = scalar.addf %t{wi}, %bval{wi} : f32""")
     t0, t1 = ("%tb0", "%tb1") if bias else ("%t0", "%t1")
+    if gscale:
+        L.append(f"""    %gs_view = buffer.view %gs[%zero] : buffer -> view<{E}xf32>
+    %gs_e = view.load %gs_view[%e] : view<{E}xf32> -> f32
+    %tg0 = scalar.mulf {t0}, %gs_e : f32
+    %tg1 = scalar.mulf {t1}, %gs_e : f32""")
+        t0, t1 = "%tg0", "%tg1"
     if nw == 2 and act and act != "silu":
         L.append(act_scalar(act, t0, t1, "value", "oa_"))
     elif nw == 2:
@@ -966,9 +1007,14 @@ kernel.def export("g_moe_bucket") @g_moe_bucket(%tokens: index) {{
 """
 
 
-def _gemm_bias_act(text, mode, N, E, bias, act):
+def _gemm_bias_act(text, mode, N, E, bias, act, gscale=False):
     """grouped_gemm's epilogue with per-expert output biases ([E, N] f32, staged as 16 equal rows so a result
-    fragment load gives each lane its columns' bias) and the expert activation (act_vector)."""
+    fragment load gives each lane its columns' bias), the per-expert gate/up scale (gscale, before the activation) and
+    the expert activation (act_vector)."""
+    assert not (gscale and bias)
+    if gscale:
+        assert mode == "swiglu"
+        text = _rep1(text, "%w2: buffer, %y: buffer) {", "%w2: buffer, %gs: buffer, %y: buffer) {")
     names = (["bg", "bu"] if mode == "swiglu" else ["bd"]) if bias else []
     if names:
         text = _rep1(text, "%w2: buffer, %y: buffer) {" if mode == "swiglu" else "%w: buffer, %y: buffer) {",
@@ -1005,6 +1051,16 @@ def _gemm_bias_act(text, mode, N, E, bias, act):
   %u1b = vector.addf %u1, %bu_f1 : vector<8xf32>
 """
             g0, g1, u0, u1 = "%g0b", "%g1b", "%u0b", "%u1b"
+        if gscale:
+            pre = f"""  %gs_v = buffer.view %gs[%origin] : buffer -> view<{E}xf32>
+  %gs_s = view.load %gs_v[%expert] : view<{E}xf32> -> f32
+  %gs8 = vector.splat %gs_s : vector<8xf32>
+  %g0s = vector.mulf %g0, %gs8 : vector<8xf32>
+  %g1s = vector.mulf %g1, %gs8 : vector<8xf32>
+  %u0s = vector.mulf %u0, %gs8 : vector<8xf32>
+  %u1s = vector.mulf %u1, %gs8 : vector<8xf32>
+"""
+            g0, g1, u0, u1 = "%g0s", "%g1s", "%u0s", "%u1s"
         text = _rep1(text, """  %sg0 = vector.siluf<afn> %g0 : vector<8xf32>
   %sg1 = vector.siluf<afn> %g1 : vector<8xf32>
   %act0 = vector.mulf %sg0, %u0 : vector<8xf32>
@@ -1134,13 +1190,13 @@ def _prefetch_stages(text):
     return "\n".join(lines[:head] + pre + [hdr] + kept + [lines[bar]] + nxt + lines[bar + 1:end] + [yld] + lines[end + 1:])
 
 
-def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=None):
+def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=None, gscale=False):
     """The grouped GEMM kernel (_grouped_gemm), then its gfx12 kernel K_rdna4 (gen_gemm_rdna4.targets())."""
     import gen_gemm_rdna4
-    return "\n".join(_grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused, bias, act, T) for T in gen_gemm_rdna4.targets())
+    return "\n".join(_grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused, bias, act, T, gscale) for T in gen_gemm_rdna4.targets())
 
 
-def _grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused, bias, act, T):
+def _grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused, bias, act, T, gscale=False):
     """64x64-tile WMMA GEMM over the bucketed rows of one expert per row tile (rows = max_tiles*64).
     mode 'swiglu' (gate/up): A rows gathered from x16[token = rowmap/KU]; 'store' (down): A = sorted rows.
     fmt "GATE+UP" (swiglu): gate and up weights in different formats (gen_gemm.gemm's fmt2).
@@ -1155,7 +1211,7 @@ def _grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused, bias, act, T):
         from moe_q4_0 import specialize_grouped
         text = specialize_grouped(text, fmt, mode, fmt2)
     base = f"g_gemm_{fmt}_{fmt2}_{mode}" if fmt2 else f"g_gemm_{fmt}_{mode}"
-    name = f"g_moe_g{'gu' if mode == 'swiglu' else 'dn'}_{fmt}{'_' + fmt2 if fmt2 else ''}{'_fused' if fused else ''}_k{K}"
+    name = f"g_moe_g{'gu' if mode == 'swiglu' else 'dn'}_{fmt}{'_' + fmt2 if fmt2 else ''}{'_fused' if fused else ''}{'_gs' if gscale else ''}_k{K}"
     def rep(a, b, cnt=1):
         nonlocal text
         assert text.count(a) == cnt, (name, a, text.count(a))
@@ -1239,8 +1295,8 @@ def _grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused, bias, act, T):
         rep("workgroups(%row_tiles, %out_tiles, %c1)", "workgroups(%out_tiles, %row_tiles, %c1)")
         rep("  %row_group_id = kernel.workgroup.id<x> : index\n  %out_group_id = kernel.workgroup.id<y> : index",
             "  %row_group_id = kernel.workgroup.id<y> : index\n  %out_group_id = kernel.workgroup.id<x> : index")
-    if bias or (act and act != "silu"):
-        text = _gemm_bias_act(text, mode, N, E, bias, act)
+    if bias or (act and act != "silu") or gscale:
+        text = _gemm_bias_act(text, mode, N, E, bias, act, gscale)
     return text
 
 

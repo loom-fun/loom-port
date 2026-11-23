@@ -20,7 +20,7 @@ import kits  # noqa: E402
 
 # Architectures whose RoPE type and layout the generator was checked against (llama.cpp src/models/<arch>.cpp).
 KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3", "qwen3moe",
-               "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3", "flint", "lfm2", "lfm2moe", "lfm3"}
+               "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3", "flint", "lfm2", "lfm2moe", "lfm3", "inkling2"}
 
 path, out = sys.argv[1], sys.argv[2]
 r = gguf_file.read(path)
@@ -333,7 +333,26 @@ MOE_DEFAULTS = {"qwen3moe": {"gating": 1, "norm_weights": True}, "qwen35moe": {"
                 "qwen3vlmoe": {"gating": 1, "norm_weights": True},
                 "gemma4": {"gating": 1, "norm_weights": True}, "mellum": {"gating": 1, "norm_weights": True},
                 # gpt-oss: SOFTMAX_WEIGHT (top-k of the biased logits, softmax over the k), LLM_FFN_SWIGLU_OAI_MOE
-                "gpt-oss": {"gating": 3, "norm_weights": False, "act": "swiglu_oai", "swiglu_alpha": 1.702, "swiglu_limit": 7.0}}
+                "gpt-oss": {"gating": 3, "norm_weights": False, "act": "swiglu_oai", "swiglu_alpha": 1.702, "swiglu_limit": 7.0},
+                # inkling2: sigmoid router with selection bias, normalized weights, LLM_FFN_SITU (betas from the GGUF below)
+                "inkling2": {"gating": 2, "norm_weights": True, "act": "situ"}}
+if KIT == "inkling2":
+    # llama.cpp src/models/inkling2.cpp: block_count counts layer visits (the looped core unrolled), each with its own KV
+    # and conv state; the embedding and head are padded past the vocabulary; no RoPE (relative-position bias instead)
+    _phys = 1 + max(int(n.split(".")[1]) for n in tensors if n.startswith("blk."))
+    cfg["inkling2"] = {"physical_layers": _phys, "loops": A("num_loops", 1), "core_start": A("loop.core_start", 0),
+                       "core_end": A("loop.core_end", 0), "gate_rank": A("loop.gate_rank", 0), "block": A("attn_res.block_size"),
+                       "conv": A("shortconv.l_cache"), "nrel": A("attention.relative_length"), "extent": A("attention.relative_extent"),
+                       "window": A("attention.sliding_window"), "qk_clip": A("attention.qk_clip"), "rel_clip": A("attention.relative_clip"),
+                       "log_floor": A("attention.log_scale_floor"), "log_alpha": A("attention.log_scale_alpha"),
+                       "swa_pattern": [bool(x) for x in A("attention.sliding_window_pattern")]}
+    cfg["vocab"] = A("vocab_size_unpadded") or cfg["vocab"]
+    cfg["logit_softcap"] = A("final_logit_softcapping")
+    cfg["kv_layers"] = L
+    cfg["attn_gate"] = False   # the kit's own attention kernels apply attn_gate, attn_sink_proj and the clips
+    cfg["qk_norm"] = False
+    print(f"inkling2: {L} visits of {_phys} layers (core [{cfg['inkling2']['core_start']}, {cfg['inkling2']['core_end']}) "
+          f"x {cfg['inkling2']['loops']}), vocab {cfg['vocab']} of {vocab} rows")
 if KIT == "lfm2moe":
     # LFM2 / LFM2-MoE: short-conv layers (head_count_kv == 0) carry a conv history instead of KV;
     # MoE FFN (sigmoid router + expert bias, normalized top-k weights, gen_moe_lfm.py) after the leading dense layers;
@@ -363,6 +382,8 @@ if A("expert_count") and KIT != "lfm2moe":
                   "scale": A("expert_weights_scale", 1.0) or 1.0,
                   "probs_bias": any(k.endswith("exp_probs_b.bias") for k in tensors)}
     cfg["moe"].update({k: v for k, v in d.items() if k in ("act", "swiglu_alpha", "swiglu_limit")})
+    if cfg["moe"].get("act") == "situ":   # beta tanh(g / beta) sigmoid(g) * linear_beta tanh(u / linear_beta)
+        cfg["moe"].update(situ_beta=A("activation.situ_beta"), situ_linear_beta=A("activation.situ_linear_beta"))
     _ld = cfg["moe"]["leading_dense"]
     if f"blk.{_ld}.ffn_gate_inp.bias" in tensors:   # the router's own bias, added to its logits (gen_moe gating 3)
         cfg["moe"]["router_bias"] = True

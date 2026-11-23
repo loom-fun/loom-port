@@ -909,6 +909,99 @@ func.def inline @g_mxfp4_values(%w: buffer, %origin: offset, %group: index) -> (
 }
 """
 
+# emitted only when an NVFP4 tensor is used (ggml block_nvfp4, 64 values in 36 bytes): d[4] UE4M3 scales (one per 16
+# values), then 32 bytes of E2M1 nibbles; sub-block s holds values 16s + j (low nibble of qs[8s + j]) and 16s + 8 + j
+# (high nibble); value = kvalues_mxfp4[nibble] * ue4m3(d[s]) / 2 (ggml_ue4m3_to_fp32: 0 and 0x7F decode to 0).
+NVFP4 = r"""
+func.def inline @g_ue4m3_half(%x8: i8) -> (f32) {
+  %x = scalar.extui %x8 : i8 to i32
+  %c3 = scalar.constant 3 : i32
+  %c7 = scalar.constant 7 : i32
+  %c15 = scalar.constant 15 : i32
+  %c20 = scalar.constant 20 : i32
+  %c23 = scalar.constant 23 : i32
+  %c119 = scalar.constant 119 : i32
+  %c127 = scalar.constant 127 : i32
+  %zero_i = scalar.constant 0 : i32
+  %zero_f = scalar.constant 0.0 : f32
+  %sub_scale = scalar.constant 9.765625e-4 : f32
+  %xs = scalar.shrui %x, %c3 : i32
+  %e = scalar.andi %xs, %c15 : i32
+  %m = scalar.andi %x, %c7 : i32
+  %eb = scalar.addi %e, %c119 : i32
+  %eh = scalar.shli %eb, %c23 : i32
+  %mh = scalar.shli %m, %c20 : i32
+  %bits = scalar.ori %eh, %mh : i32
+  %normal = scalar.bitcast %bits : i32 to f32
+  %mf = scalar.uitofp %m : i32 to f32
+  %subnormal = scalar.mulf %mf, %sub_scale : f32
+  %is_sub = scalar.cmpi eq, %e, %zero_i : i32
+  %d0 = scf.select %is_sub, %subnormal, %normal : f32
+  %is_nan = scalar.cmpi eq, %x, %c127 : i32
+  %d = scf.select %is_nan, %zero_f, %d0 : f32
+  func.return %d : f32
+}
+
+func.def inline @g_nvfp4_values(%w: buffer, %origin: offset, %group: index) -> (vector<32xf32>) {
+  %c2 = index.constant 2 : index
+  %c4 = index.constant 4 : index
+  %c16 = index.constant 16 : index
+  %bounded = index.assume %group [range(%group, 0, 1)] : index
+  %s_index = index.mul %bounded, %c2 : index
+  %s_add = index.cast %s_index : index to offset
+  %d_origin = index.add %origin, %s_add : offset
+  %d_view = buffer.view %w[%d_origin] : buffer -> view<2xi8>
+  %dv = vector.load %d_view[0] : view<2xi8> -> vector<2xi8>
+  %d0_8 = vector.extract %dv[0] : vector<2xi8> -> i8
+  %d1_8 = vector.extract %dv[1] : vector<2xi8> -> i8
+  %d0 = func.call @g_ue4m3_half(%d0_8) : (i8) -> (f32)
+  %d1 = func.call @g_ue4m3_half(%d1_8) : (i8) -> (f32)
+  %q_index0 = index.mul %bounded, %c16 : index
+  %q_index = index.add %q_index0, %c4 : index
+  %q_add = index.cast %q_index : index to offset
+  %code_origin = index.add %origin, %q_add : offset
+  %code_view = buffer.view %w[%code_origin] : buffer -> view<16xi8>
+  %payload = vector.load %code_view[0] : view<16xi8> -> vector<16xi8>
+  %mask = vector.splati 15 : vector<16xi8>
+  %four = vector.splati 4 : vector<16xi8>
+  %lower = vector.andi %payload, %mask : vector<16xi8>
+  %shifted = vector.shrui %payload, %four : vector<16xi8>
+  %upper = vector.andi %shifted, %mask : vector<16xi8>
+  %k0 = scalar.constant 0 : i8
+  %k1 = scalar.constant 1 : i8
+  %k2 = scalar.constant 2 : i8
+  %k3 = scalar.constant 3 : i8
+  %k4 = scalar.constant 4 : i8
+  %k5 = scalar.constant 6 : i8
+  %k6 = scalar.constant 8 : i8
+  %k7 = scalar.constant 12 : i8
+  %k9 = scalar.constant -1 : i8
+  %k10 = scalar.constant -2 : i8
+  %k11 = scalar.constant -3 : i8
+  %k12 = scalar.constant -4 : i8
+  %k13 = scalar.constant -6 : i8
+  %k14 = scalar.constant -8 : i8
+  %k15 = scalar.constant -12 : i8
+  %codebook = vector.from_elements %k0, %k1, %k2, %k3, %k4, %k5, %k6, %k7, %k0, %k9, %k10, %k11, %k12, %k13, %k14, %k15 : vector<16xi8>
+  %lo_codes = vector.table.lookup %codebook[%lower] : vector<16xi8>, vector<16xi8> -> vector<16xi8>
+  %hi_codes = vector.table.lookup %codebook[%upper] : vector<16xi8>, vector<16xi8> -> vector<16xi8>
+  %lo = vector.sitofp %lo_codes : vector<16xi8> to vector<16xf32>
+  %hi = vector.sitofp %hi_codes : vector<16xi8> to vector<16xf32>
+  %lo_a = vector.slice %lo[0] : vector<16xf32> -> vector<8xf32>
+  %lo_b = vector.slice %lo[8] : vector<16xf32> -> vector<8xf32>
+  %hi_a = vector.slice %hi[0] : vector<16xf32> -> vector<8xf32>
+  %hi_b = vector.slice %hi[8] : vector<16xf32> -> vector<8xf32>
+  %sub_a = vector.concat<0> %lo_a, %hi_a : vector<8xf32>, vector<8xf32> -> vector<16xf32>
+  %sub_b = vector.concat<0> %lo_b, %hi_b : vector<8xf32>, vector<8xf32> -> vector<16xf32>
+  %da = vector.splat %d0 : vector<16xf32>
+  %db = vector.splat %d1 : vector<16xf32>
+  %va = vector.mulf %sub_a, %da : vector<16xf32>
+  %vb = vector.mulf %sub_b, %db : vector<16xf32>
+  %values = vector.concat<0> %va, %vb : vector<16xf32>, vector<16xf32> -> vector<32xf32>
+  func.return %values : vector<32xf32>
+}
+"""
+
 
 # emitted only when a split-plane MXFP4 tensor (safetensors, Quark; format mxfp4s) is used. The nibble plane holds 16 bytes per
 # 32 values (byte j: value 2j in the low nibble, 2j+1 in the high one: vLLM's mxfp4_w4a8_gemv_rdna3 and Quark's dq_mxfp4 read
@@ -5092,11 +5185,15 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
     sg, su, sd = tensor_bytes(gn), tensor_bytes(un), tensor_bytes(b + "ffn_down_exps.weight")
     # Gate and up in different formats (MiniCPM-V-4.7's Q4_K_M: Q4_K gate, Q6_K up): kernels "GATE+UP" (gen_moe.py)
     gu = fg if fg == fu else f"{fg}+{fu}"
-    gun = gu.replace("+", "_") + ("_fused" if fused else "")
-    USED_MOE.add((gu, H, FE, "gu")); USED_MOE.add((fd, FE, H, "dn"))
+    # per-expert gate/up scale of a fused gate_up tensor (inkling2's NVFP4 layers: ffn_gate_up_exps.scale), per layer
+    gscale = bool(fused) and b + "ffn_gate_up_exps.scale" in TENS
+    dscale = MOE.get("down_scale") and b + "ffn_down_exps.scale" in TENS
+    gmode = "gus" if gscale else "gu"
+    gun = gu.replace("+", "_") + ("_fused" if fused else "") + ("_gs" if gscale else "")
+    USED_MOE.add((gu, H, FE, gmode)); USED_MOE.add((fd, FE, H, "dn"))
     R = MOE_R
     iq = moe_iq(gu, fd, x)
-    for key, ok in (((gu, H, FE, "gu"), iq), ((fd, FE, H, "dn"), iq)):
+    for key, ok in (((gu, H, FE, gmode), iq), ((fd, FE, H, "dn"), iq)):
         (USED_MOEQ if ok else USED_MOEF).add(key)
     q8 = "_q8" if iq else ""
     xa = f"{x}16q" if iq else x
@@ -5116,15 +5213,18 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
     eb = {p: f'  %{p}be_{i} = command.parameter %weights, "{b}ffn_{n}_exps.bias" : view<{E * (FE if p != "d" else H)}xf32>\n'
           for p, n in (("g", "gate"), ("u", "up"), ("d", "down"))} if MOE.get("expert_bias") else {}
     gu_b, gu_bt = (f", %gbe_{i}, %ube_{i}", f", view<{E * FE}xf32>, view<{E * FE}xf32>") if eb else ("", "")
+    if gscale:
+        gu_b, gu_bt = gu_b + f", %gsc_{i}", gu_bt + f", view<{E}xf32>"
     dn_b, dn_bt = (f", %dbe_{i}", f", view<{E * H}xf32>") if eb else ("", "")
     wu = f"%wge_{i}" if fused else f"%wue_{i}"
     wsc = (f"    kernel.launch @g_moe_wscale[%t](%t, %ids, %wts, %dsc_{i}) : [index](index, buffer, buffer, view<{E}xf32>)\n"
-           if MOE.get("down_scale") else "")
+           if dscale else "")
     x16 = "" if x == "%h" else f"    kernel.launch @g_row_scale_f16[%t](%t, %nH, {x}, %s_h, %h16) : [index](index, index, buffer, buffer, buffer)\n"
     return f"""  %router_{i} = command.parameter %weights, "{b}ffn_gate_inp.weight" : view<{E * H}x{rty}>
 """ + (f"""  %ebias_{i} = command.parameter %weights, "{b}exp_probs_b.bias" : view<{E}xf32>
 """ if MOE["probs_bias"] else "") + rbias + "".join(eb.values()) + (f"""  %dsc_{i} = command.parameter %weights, "{b}ffn_down_exps.scale" : view<{E}xf32>
-""" if MOE.get("down_scale") else "") + f"""  %wge_{i} = command.parameter %weights, "{gn}" : view<{sg}xi8>
+""" if dscale else "") + (f"""  %gsc_{i} = command.parameter %weights, "{b}ffn_gate_up_exps.scale" : view<{E}xf32>
+""" if gscale else "") + f"""  %wge_{i} = command.parameter %weights, "{gn}" : view<{sg}xi8>
 """ + ("" if fused else f"""  %wue_{i} = command.parameter %weights, "{un}" : view<{su}xi8>
 """) + f"""  %wde_{i} = command.parameter %weights, "{b}ffn_down_exps.weight" : view<{sd}xi8>
   scf.if %gemm {{
@@ -5198,11 +5298,15 @@ def moe_kernels(row_scale, gemm_fn):
     parts = [GM.route(*a, scale=MOE.get("scale", 1.0)), GM.route_prefill_live(*a, scale=MOE.get("scale", 1.0)), GM.row_scale_tiles(row_scale)]
     # gate/up activation: silu (default) or gpt-oss's clamped swiglu (cfg moe.act, alpha and limit from llama.cpp)
     act = ("swiglu_oai", MOE.get("swiglu_alpha", 1.702), MOE.get("swiglu_limit", 7.0)) if MOE.get("act") == "swiglu_oai" else None
+    if MOE.get("act") == "situ":
+        act = ("situ", MOE["situ_beta"], MOE["situ_linear_beta"])
     xb = dict(bias=True, act=act) if MOE.get("expert_bias") else dict(act=act) if act else {}
     for fmt, K, N, mode in sorted(USED_MOE):
       key = (fmt, K, N, mode)
+      gs = mode == "gus"
       for iqf in ([None] if key in USED_MOEF or key not in USED_MOEQ else []) + ([(iq_decode, iq_dot, iq_load)] if key in USED_MOEQ else []):
-        mv = GM.expert_mv(fmt, K, N, MOE["experts"], MOE["used"], MOE_R, mode, fused=bool(MOE.get("gate_up_fused")) and mode == "gu", iq=iqf, **xb)
+        mv = GM.expert_mv(fmt, K, N, MOE["experts"], MOE["used"], MOE_R, "gu" if gs else mode,
+                          fused=bool(MOE.get("gate_up_fused")) and mode in ("gu", "gus"), iq=iqf, gscale=gs, **xb)
         # GEGLU experts: the expert matvec's scalar silu, the grouped GEMM's vector silu, as gelu-tanh
         parts.append(mv.replace("    %silu = scalar.siluf<afn> %t0 : f32\n", gelu_scalar("silu", "t0", "    ") + "\n") if GELU else mv)
     comb, comb_s = GM.combine(H, MOE["used"], acc=bool(FS)), GM.combine_sorted(H, MOE["used"], acc=bool(FS))
@@ -5213,8 +5317,8 @@ def moe_kernels(row_scale, gemm_fn):
                          .replace('export("g_moe_shared_gate")', f'export("g_moe_shared_gate_{sty}")'))
     parts += [comb, GM.bucket(MOE["experts"], MOE["used"]), comb_s] + ([GM.wscale(MOE["experts"], MOE["used"])] if MOE.get("down_scale") else [])
     for fmt, K, N, mode in sorted(USED_MOE):
-        gg = GM.grouped_gemm(fmt, "swiglu" if mode == "gu" else "store", N, K, MOE["experts"], MOE["used"], gemm_fn,
-                             fused=bool(MOE.get("gate_up_fused")) and mode == "gu", **xb)
+        gg = GM.grouped_gemm(fmt, "swiglu" if mode in ("gu", "gus") else "store", N, K, MOE["experts"], MOE["used"], gemm_fn,
+                             fused=bool(MOE.get("gate_up_fused")) and mode in ("gu", "gus"), gscale=mode == "gus", **xb)
         parts.append(gelu_vectors(gg) if GELU else gg)
     if MOE_GEMMA:
         parts.append(gemma_moe_kernels())
@@ -5994,8 +6098,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
     kernel.launch @g_attention_fallback_list[%t](%t, %info, %flash_tiles, %fallback_list, %fallback_count) : [index](index, buffer, buffer, buffer, buffer)
   }}
   %embedding = command.parameter %weights, "token_embd.weight" : view<{esize}xi8>
-  %first_norm = command.parameter %weights, "blk.0.attn_norm.weight" : view<{H}xf32>
-  kernel.launch @g_embed[%t](%t, %tokens{", %metadata, %info" if VISION else ""}, %embedding, %first_norm, %x, %h) : [index](index, buffer{", buffer, buffer" if VISION else ""}, view<{esize}xi8>, view<{H}xf32>, buffer, buffer)
+  %first_norm = command.parameter %weights, "{"token_embd_norm.weight" if KIT == "inkling2" else "blk.0.attn_norm.weight"}" : view<{H}xf32>
+{"  %ik_s0 = buffer.alloca<global> align(256) %x_size : buffer" + chr(10) if KIT == "inkling2" else ""}  kernel.launch @g_embed[%t](%t, %tokens{", %metadata, %info" if VISION else ""}, %embedding, %first_norm, %x, {"%ik_s0" if KIT == "inkling2" else "%h"}) : [index](index, buffer{", buffer, buffer" if VISION else ""}, view<{esize}xi8>, view<{H}xf32>, buffer, buffer)
   %output_norm = command.parameter %weights, "{OUT_NORM}" : view<{H}xf32>
 """)
     if KIT == "gemma4":
@@ -6099,6 +6203,9 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
                 T.append("  " + lin(fmt_of(nm("proj")), "%pg", "%s_o", f"%w_pproj_{i}", sz("proj"), "%y", "%nP", "%nH", PLE["dim"]) + "\n")
                 T.append(f"  kernel.launch @g_post_add_norm_s[%t](%t, %y, %post_ple_{i}, %x, {nn}, %h, %lscale_{i}) : [index](index, buffer, view<{H}xf32>, buffer, view<{H}xf32>, buffer, view<1xf32>)\n")
             L_.append("".join(T).replace("\n    %", "\n  %").replace("\n      ", "\n    "))
+    elif KIT == "inkling2":
+        import gen_inkling2
+        L_.append(gen_inkling2.program(globals()))
     else:
         gate0 = "%gate" if GATE else "%q"
         attn_ordinal = {i: n for n, i in enumerate(j for j in range(L) if j not in NONATT)}
@@ -6364,6 +6471,8 @@ if __name__ == "__main__":
         COMMON += Q5_0
     if any(t["type"] == "mxfp4" for t in TENS.values()):
         COMMON += MXFP4
+    if any(t["type"] == "nvfp4" for t in TENS.values()):
+        COMMON += NVFP4
     if any(t["type"] in SPLIT for t in TENS.values()):
         COMMON += MXFP4S
     if (CFG.get("source") or {}).get("kind") == "safetensors" and any(t["type"] == "bf16" for t in TENS.values()) and "func.def inline @g_bf16_values" not in COMMON:   # bf16 embedding / head / MTP block (safetensors)
@@ -6453,6 +6562,9 @@ if __name__ == "__main__":
     if SCONV:
         from gen_sconv import sconv_kernels
         parts.append(sconv_kernels(CFG, with_slot=not RECUR))
+    if KIT == "inkling2":
+        import gen_inkling2
+        parts.append(gen_inkling2.kernels(globals()))
     if OUT_BIAS:
         parts.append(BIAS_ADD)
     if MOE:

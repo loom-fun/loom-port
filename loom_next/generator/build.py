@@ -146,6 +146,9 @@ recurrent_bytes = gdn_geometry(cfg)["slot_bytes"] if cfg.get("recurrent_layers")
 if cfg.get("shortconv_layers"):  # LFM2 short-conv history lives in the recurrent slots too (gen_sconv.py)
     from gen_sconv import sconv_geometry  # noqa: E402
     recurrent_bytes += sconv_geometry(cfg)["slot_bytes"]
+if cfg.get("inkling2"):  # inkling2: every visit's conv history (gen_inkling2.py)
+    from gen_inkling2 import geometry as inkling2_geometry  # noqa: E402
+    recurrent_bytes += inkling2_geometry(cfg)["slot_bytes"]
 def program_scratch(path, tokens, spans):
     """Bytes of scratch (buffer.alloca<global>) of the largest command program in an llm.loom, for an invocation of
     `tokens` tokens in `spans` spans. loom-serve charges the largest program's workspace against --memory_bytes at
@@ -307,6 +310,7 @@ def chat_switches():
                                  selects the request effort's text (@reasoning_instructions)
       instructions_in_block      ... and opens the system block with it, merging the first system message into that block
                                  (else chat.reasoning_after_lead: appended to the system lead)
+      instructions_after         ... after the first system message instead (chat.reasoning_after_system, Inkling)
       system_lead(_after)        the first system block always opens (closes) with the template's default system prompt
                                  (chat_probe.system_lead, Spark-X2.5; system_lead_after: Qwythos), the system message merged
       has_system_preamble        Llama-3-style always-printed system block opening with chat.system_preamble (the tools
@@ -328,6 +332,7 @@ def chat_switches():
     return dict(chat,
                 instructions=bool(instructions),
                 instructions_in_block=bool(instructions) and not chat.get("reasoning_after_lead"),
+                instructions_after=bool(instructions) and bool(chat.get("reasoning_after_system")),
                 system_lead=lead,
                 system_lead_after=lead and bool(chat.get("system_lead_after")),
                 has_system_preamble="system_preamble" in chat,

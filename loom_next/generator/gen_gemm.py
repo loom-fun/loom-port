@@ -30,6 +30,7 @@ FMT = {
     "iq3_s": dict(block_bytes=110, block_values=256),
     "f16": dict(block_bytes=64, block_values=32),
     "mxfp4": dict(block_bytes=17, block_values=32),
+    "nvfp4": dict(block_bytes=36, block_values=64),
     # MXFP4 split planes (safetensors, Quark): the kernel takes the nibble plane as %w (16 bytes per 32 values) and the E8M0
     # scale plane as %ws (one byte per 32 values); @g_mxfp4s_values reads both.
     "mxfp4s": dict(block_bytes=16, block_values=32),
@@ -39,7 +40,7 @@ FMT = {
     # directly, rounded to F16 for the MMA
     "f32": dict(block_bytes=128, block_values=32),
 }
-HELPER = {"q4_0", "q5_0", "iq4_nl", "iq4_xs", "q3_k", "iq3_s", "f16", "mxfp4", "mxfp4s"}
+HELPER = {"q4_0", "q5_0", "iq4_nl", "iq4_xs", "q3_k", "iq3_s", "f16", "mxfp4", "mxfp4s", "nvfp4"}
 
 def dequant16(fmt, w, view_name, out):
     """Loom snippet: dequantize 16 consecutive weights of row %w_row at column %w_col into F16 vector %{out}."""

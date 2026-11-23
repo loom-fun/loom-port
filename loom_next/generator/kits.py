@@ -6,12 +6,13 @@ KIT = of(cfg["arch"]). Every model of an architecture listed here takes that cod
   glimmer    muse-glimmer: the atem chat format (chat/atem.loom)
   lfm2moe    lfm2, lfm2moe, lfm3: short-conv layers (gen_sconv.py), the LFM MoE (gen_moe_lfm.py)
   gemma4     gemma4: per-layer embeddings, shared KV, head_dim 512 global attention (chat/gemma4.loom)
+  inkling2   inkling2: depth-attention residuals, looped core, short convs, relative-bias attention (gen_inkling2.py)
 
 The catalog architectures (hand-written programs, not generated) are in ../catalogs/<arch>/ (catalog.py).
 Standard library only.
 """
 KIT_OF = {"flint": "flint", "gemma4": "gemma4", "muse-glimmer": "glimmer", "gpt-oss": "gpt-oss", "lfm2moe": "lfm2moe",
-          "lfm2": "lfm2moe", "lfm3": "lfm2moe"}
+          "lfm2": "lfm2moe", "lfm3": "lfm2moe", "inkling2": "inkling2"}
 
 # What a kit's kernels decode beyond formats.DECODES and lack of it, by architecture (pick_gguf.py ranks files with it).
 FORMATS = {

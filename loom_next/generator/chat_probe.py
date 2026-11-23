@@ -377,6 +377,10 @@ def role_suffixes(T, chat, r, gap, up, single, kw0, notes):
 def derive(template_text, bos="", eos=""):
     if is_harmony(template_text):
         return harmony_chat(), ["OpenAI harmony channel format: chat/harmony.loom renders the conversation (no 'Current date' line)"]
+    if is_inkling(template_text):
+        return inkling_chat(Template(template_text, bos, eos)), [
+            "Inkling message format: the model writes its own turn headers; the generation prompt prefills "
+            "'<|message_model|><|content_thinking|>' (deliberate), the thinking-effort message follows the system message; chat-only"]
     T = Template(template_text, bos, eos)
     if "<|turn>" in template_text and "<|tool_call>call:" in template_text:
         return derive_gemma4(T, bos)
@@ -882,6 +886,8 @@ def simulate(chat, messages, tools=None, gen=False, enable_thinking=None, reason
     table = chat.get("reasoning_instructions") or {}
     instr = table.get(reasoning_effort, table.get(chat.get("reasoning_effort_default"), "")) if on else ""
     instructed = lambda b: instr + chat["reasoning_separator"] + b if instr and b else instr or b
+    if chat.get("reasoning_after_system"):   # Inkling: the instructions follow the system message
+        instructed = lambda b: b + chat["reasoning_separator"] + instr if instr and b else instr or b
     preamble = "system_preamble" in chat   # Llama 3: the system block is always printed, opening with fixed text
     in_user = bool(tools) and chat.get("tools_in_user", False)   # Llama 3: tools open the first user message
     system_lead = chat.get("system_lead", "")   # the default prompt that always opens the first system block
@@ -1423,6 +1429,9 @@ def compare(T, chat, label, msgs, tools, kw):
     # The thinking prompt may deliberately append think_open.
     if got != ref and chat["thinking"] != "never" and got.endswith(chat["think_open"]) and got[:-len(chat["think_open"])] == ref:
         return label, True, "exact except the deliberate think_open in the generation prompt"
+    # ... or the whole generation prompt, for a template that has none (Inkling: the model writes its own turn header)
+    if got != ref and chat.get("generation_prefill") and got == ref + chat["generation_prompt"]:
+        return label, True, "exact except the deliberate generation prompt (prefilled turn header + think_open)"
     if got == ref:
         return label, True, "exact"
     k = next((i for i, (a, b) in enumerate(zip(got, ref)) if a != b), min(len(got), len(ref)))
@@ -1458,6 +1467,44 @@ def thinking_never(chat):
     chat.update(thinking="never", thinking_default=False, starts_in_reasoning=False,
                 generation_prompt=prompt, generation_prompt_plain=prompt)
     return chat
+
+
+# ---- Inkling message format (inkling2) -------------------------------------------------------
+# Every message is <|message_ROLE|><|content_KIND|>TEXT<|end_message|>; an assistant turn is a thinking message and a
+# text message, then <|content_model_end_sampling|> (the stop token). The template has no generation prompt: the model
+# writes <|message_model|><|content_thinking|> itself, and Loom prefills it (starts_in_reasoning; the generation prompt
+# is the turn header + think_open, chat.generation_prefill). Reasoning ends at <|end_message|> (kept visible,
+# nonspecial_tokens); the answer's own <|end_message|> is cut as the call marker of a chat-only block (parse_tools
+# drops it). A "Thinking effort level: X" system message follows the system message: reasoning instructions with
+# reasoning_after_system. Tools (tool_declare JSON, <|content_invoke_tool_json|> calls) are not modeled.
+def is_inkling(template_text):
+    return all(s in template_text for s in ("<|message_model|>", "<|content_model_end_sampling|>", "Thinking effort level"))
+
+
+def inkling_chat(T):
+    head = lambda **kw: (lambda r: r[:r.index("USERPROBE1")])(T.render([{"role": "user", "content": "USERPROBE1"}], **kw))
+    prefix, user_prefix, end = "<|message_system|><|content_text|>", "<|message_user|><|content_text|>", "<|end_message|>"
+    cut = lambda h: h[len(prefix):len(h) - len(end + user_prefix)]
+    table = {}
+    for e in EFFORT_LEVELS:
+        try:
+            table[e] = cut(head(reasoning_effort=e))
+        except ProbeError:
+            pass
+    table.pop("none", None)   # effort 0 may answer without thinking: the prefilled thinking header would force it
+    default = next(e for e in sorted(table, key=EFFORT_LEVELS.get, reverse=True) if table[e] == cut(head()))
+    return dict(CHAT_ONLY,
+                bos="", system_prefix=prefix, suffix=end, user_prefix=user_prefix,
+                assistant_prefix="<|message_model|>", assistant_suffix=end + "<|content_model_end_sampling|>",
+                default_system="", trim_content=False,
+                think_open="<|content_thinking|>", think_close=end + "<|message_model|><|content_text|>",
+                think_empty="<|content_text|>", history_think="always", history_think_scope="all",
+                generation_prompt="<|message_model|><|content_thinking|>", generation_prompt_plain="<|message_model|><|content_thinking|>",
+                generation_prefill=True, thinking="always", thinking_default=True, starts_in_reasoning=True, think_end=end,
+                reasoning_instructions=table, reasoning_effort_default=default,
+                reasoning_separator=end + prefix, reasoning_after_system=True,
+                terminal="<|content_model_end_sampling|>", nonspecial_tokens=[end], call_marker=end,
+                tools_unsupported=True)
 
 
 # ---- OpenAI harmony channel format (call_format "harmony", gpt-oss) ----------------------------
@@ -1918,13 +1965,32 @@ def atem_verify(template_text, chat, bos="", eos=""):
 
 
 def raw_from_chat(chat, message, finished, thinking=None, prompt=None):
-    """Benchmark hook (agent_golden.py): the model's raw output rebuilt from a parsed reply, for the channel formats
-    (harmony, atem) whose raw text the generic parts don't spell."""
+    """Benchmark hook (bench_common.Package.raw_from_chat, LOOM_KIT=this dir): the model's raw output rebuilt from a
+    parsed reply, by the formats whose raw text the generic parts don't spell (harmony, atem, Gemma 4, Inkling)."""
     if chat.get("call_format") == "harmony":
         return _harmony_raw(chat, message, finished, thinking, prompt)
     if chat.get("call_format") == "atem":
         return atem_raw_from_chat(chat, message, finished, thinking, prompt)
-    raise TypeError("raw_from_chat is for the harmony and atem formats")
+    if chat.get("format") == "gemma4":
+        return gemma4_raw_from_chat(chat, message, finished, thinking, prompt)
+    if chat.get("generation_prefill"):   # Inkling: reasoning, then the answer as its own model message
+        content = message.get("content") or ""
+        text = (message.get("reasoning_content") or "")
+        if content or finished:
+            text += chat["think_close"] + content
+        return text + (chat["think_end"] if finished else "")
+    # every other format: loom-benchmark's own rebuild (bench_common.Package.raw_from_chat)
+    on = chat.get("thinking_default", chat.get("starts_in_reasoning")) if thinking is None else thinking
+    calls = render_calls(chat, message.get("tool_calls") or [])
+    content = message.get("content") or ""
+    answer = content + (chat["content_call_separator"] if content and calls else "") + calls
+    if not (chat.get("starts_in_reasoning") and on):
+        return answer
+    end = chat.get("think_end", "</think>")
+    text = message.get("reasoning_content") or ""
+    if answer or finished:
+        text += end + (chat["think_close"].split(end, 1)[1] if end in chat["think_close"] else "") + answer
+    return text
 
 
 def main():
@@ -1970,8 +2036,8 @@ if __name__ == "__main__":
     main()
 
 
-def raw_from_chat(chat, message, finished, thinking=None, prompt=None):
-    """The benchmark scripts' hook (LOOM_KIT=this dir): rebuild Gemma 4's raw output from Loom's channels.
+def gemma4_raw_from_chat(chat, message, finished, thinking=None, prompt=None):
+    """raw_from_chat for Gemma 4: rebuild its raw output from Loom's channels.
     The model opens <|channel>thought\\n itself, except after tool results with thinking on, where the
     prompt ends with it. It closes reasoning with a bare <channel|> (the template re-renders it as
     "\\n<channel|>"); Loom's reasoning keeps every byte before it."""

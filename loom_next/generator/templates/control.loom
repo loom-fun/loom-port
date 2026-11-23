@@ -724,7 +724,11 @@ func.def @with_instructions(%instructions: buffer, %body: buffer) -> (buffer) {
   %both = scalar.andi %has_instructions, %has_body : i1
   %separator_value = global.load @reasoning_separator : buffer
   %separator = scf.select %both, %separator_value, %empty : buffer
+  // @@IF_CHAT:instructions_after@@
+  %value = func.call @join4(%body, %separator, %instructions, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+  // @@ELSE_CHAT@@
   %value = func.call @join4(%instructions, %separator, %body, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+  // @@END_CHAT@@
   func.return %value : buffer
 }
 
