@@ -1,0 +1,1351 @@
+"""Inkling-2 (llama.cpp src/models/inkling2.cpp, unsloth fork b12588-mix-c0c3de8): kernels and the layer program
+gen_llm.py splices between its prologue (embedding, normalized by token_embd_norm) and its head.
+
+The model has no RoPE: positions enter through a learned relative-position bias (attn_rel R, attn_rel_bias table,
+d = query - key < extent) and log-scaled queries on the full-attention layers. Every layer visit:
+  * reads its inputs as an attention over the depth (mix: softmax of rms(state) . query / sqrt(H) over the earlier
+    block outputs and the current state; cfg inkling2.block, attn_res_query / ffn_res_query),
+  * in passes 2.. of the looped core [core_start, core_end), takes messages from the previous pass (mix over its
+    blocks with loop_res_query / loop_kv_res_query rows) through a gated controller (loop_*_down/gain/forget),
+  * convolves K, V (with input-dependent taps on full-attention layers), the attention output and the FFN output
+    causally over the last l_cache - 1 inputs, which live in the recurrent slots (gen_gdn.SLOT protocol),
+  * attends with a per-head sink logit (attn_sink_proj), an output gate, and a sliding window on the SWA visits,
+  * runs the MoE FFN (gen_llm.moe_routed: sigmoid router, SITU experts, per-expert gate_up / down scales).
+The looped core is unrolled: visit il runs physical layer loop_layer(il) with its own KV plane and conv state.
+"""
+import math
+
+C_K, C_V = 0, None   # channel offsets of the conv state, set by geometry()
+
+
+def geometry(cfg):
+    g = cfg["inkling2"]
+    H, KVH, D = cfg["hidden"], cfg["kv_heads"], cfg["head_dim"]
+    K = g["conv"]
+    kd = KVH * D
+    C = 2 * kd + 2 * H
+    layer_bytes = ((K - 1) * C * 4 + 255) // 256 * 256
+    return dict(g, H=H, QH=cfg["heads"], KVH=KVH, D=D, K=K, KD=kd, C=C, CH_K=0, CH_V=kd, CH_O=2 * kd, CH_F=2 * kd + H,
+                layer_bytes=layer_bytes, slot_bytes=layer_bytes * cfg["layers"], visits=cfg["layers"])
+
+
+def loop_layer(g, il):
+    n, cs, ce = g["loops"], g["core_start"], g["core_end"]
+    core = ce - cs
+    if n < 2 or il < cs:
+        return il
+    if il < cs + n * core:
+        return cs + (il - cs) % core
+    return il - (n - 1) * core
+
+
+TOKEN_HEAD = """  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %token_id = kernel.workgroup.id<x> : index
+  %token = index.assume %token_id [lt(%token_id, %tokens)] : index
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %zero_f = scalar.constant 0.0 : f32
+"""
+
+
+def _def(name, params, grid_y="%c1"):
+    return f"""kernel.def export("{name}") @{name}(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %cgy = index.constant {grid_y} : index
+  kernel.launch.config workgroups(%tokens, %cgy, %c1) workgroup_size(%c256, %c1, %c1) : index
+}} launch(%tokens_arg: index, {params}) {{
+""" if grid_y != "%c1" else f"""kernel.def export("{name}") @{name}(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
+}} launch(%tokens_arg: index, {params}) {{
+"""
+
+
+def _rows(G, eps):
+    """Lane-per-32-values preamble of the row kernels (lane l < HG holds values 32l..32l+31)."""
+    HG = G["H"] // 32
+    return TOKEN_HEAD + f"""  %lane_id = kernel.workitem.id<x> : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 255)] : index
+  %groups = index.constant {HG} : index
+  %glast = index.constant {HG - 1} : index
+  %bl_c = index.min %lane, %glast : index
+  %bl = index.assume %bl_c [range(%bl_c, 0, {HG - 1})] : index
+  %active = index.cmp ult, %lane, %groups : index
+  %zero32 = vector.splatf 0.0 : vector<32xf32>
+  %count = scalar.constant {float(G['H'])!r} : f32
+  %eps6 = scalar.constant 1.0e-06 : f32
+  %eps = scalar.constant {eps!r} : f32
+"""
+
+
+def _load_row(G, buf, dst, ind="  "):
+    HG = G["H"] // 32
+    return (f"{ind}%{dst}_view = buffer.view %{buf}[%zero] : buffer -> view<[%tokens]x{HG}x32xf32>\n"
+            f"{ind}%{dst}_raw = vector.load %{dst}_view[%token, %bl, %c0] : view<[%tokens]x{HG}x32xf32> -> vector<32xf32>\n"
+            f"{ind}%{dst} = scf.select %active, %{dst}_raw, %zero32 : vector<32xf32>\n")
+
+
+def _rms(src, dst, eps="%eps6", ind="  "):
+    """%dst = %src / sqrt(mean(src^2) + eps) (ggml_rms_norm over the H values of the row)."""
+    return (f"{ind}%{dst}_sq = vector.mulf %{src}, %{src} : vector<32xf32>\n"
+            f"{ind}%{dst}_ls = vector.reduce<addf> %{dst}_sq, %zero_f : vector<32xf32>, f32\n"
+            f"{ind}%{dst}_sum = kernel.workgroup.reduce<addf> %{dst}_ls : f32\n"
+            f"{ind}%{dst}_mean = scalar.divf %{dst}_sum, %count : f32\n"
+            f"{ind}%{dst}_st = scalar.addf %{dst}_mean, {eps} : f32\n"
+            f"{ind}%{dst}_inv = scalar.rsqrtf %{dst}_st : f32\n"
+            f"{ind}%{dst}_invs = vector.splat %{dst}_inv : vector<32xf32>\n"
+            f"{ind}%{dst} = vector.mulf %{src}, %{dst}_invs : vector<32xf32>\n")
+
+
+def _store_row(G, val, buf, w=None):
+    """Store %val (times the weight row %w when given) to row %token of %buf."""
+    HG = G["H"] // 32
+    t = f"  scf.if %active {{\n    %{buf}_sv = buffer.view %{buf}[%zero] : buffer -> view<[%tokens]x{HG}x32xf32>\n"
+    if w:
+        t += (f"    %{w}_wv = buffer.view %{w}[%zero] : buffer -> view<{HG}x32xf32>\n"
+              f"    %{w}_ww = vector.load %{w}_wv[%bl, %c0] : view<{HG}x32xf32> -> vector<32xf32>\n"
+              f"    %{buf}_wd = vector.mulf %{val}, %{w}_ww : vector<32xf32>\n")
+        val = f"{buf}_wd"
+    return t + f"    vector.store %{val}, %{buf}_sv[%token, %bl, %c0] : vector<32xf32>, view<[%tokens]x{HG}x32xf32>\n  }}\n"
+
+
+def mix_name(N, Q, weighted):
+    return f"g_ik_mix_n{N}_q{Q}" + ("_w" if weighted else "")
+
+
+def mix_kernel(G, eps, N, Q, weighted):
+    """out_j[t] = sum_n softmax_n(rms(s_n[t]) . query_j / sqrt(H)) rms(s_n[t]) (llama.cpp inkling2 mix(): the states
+    are the earlier blocks and the current state, each RMS-normalized with eps 1e-6); weighted: out_j times
+    rmsnorm(out_j) * w_j instead (the input norm that follows the mix). Query rows qrow.. of the query tensor."""
+    H, HG = G["H"], G["H"] // 32
+    name = mix_name(N, Q, weighted)
+    params = ("%qrow_arg: index, " + ", ".join(f"%s{n}: buffer" for n in range(N)) + ", %query: buffer, "
+              + ", ".join(f"%o{j}: buffer" for j in range(Q)) + "".join(f", %w{j}: buffer" for j in range(Q) if weighted))
+    t = [f"// {name}: depth attention over {N} states with {Q} queries" + (" (then RMSNorm * w)" if weighted else "") + "\n",
+         _def(name, params) + _rows(G, eps) + f"""  %qrow = index.assume %qrow_arg [range(%qrow_arg, 0, 63)] : index
+  %qbytes = index.constant {H * 4} : offset
+  %qoff = index.scale %qrow, %qbytes : index, offset -> offset
+  %q_view = buffer.view %query[%qoff] : buffer -> view<{Q}x{HG}x32xf32>
+  %qscale = scalar.constant {1.0 / math.sqrt(H)!r} : f32
+"""]
+    for n in range(N):
+        t.append(_load_row(G, f"s{n}", f"x{n}") + _rms(f"x{n}", f"S{n}"))
+    for j in range(Q):
+        t.append(f"  %q{j}_raw = vector.load %q_view[{j}, %bl, %c0] : view<{Q}x{HG}x32xf32> -> vector<32xf32>\n"
+                 f"  %q{j} = scf.select %active, %q{j}_raw, %zero32 : vector<32xf32>\n")
+        for n in range(N):
+            t.append(f"  %d{n}_{j} = vector.dotf<reassoc|contract> %S{n}, %q{j}, %zero_f : vector<32xf32>, vector<32xf32>, f32\n"
+                     f"  %e{n}_{j} = kernel.workgroup.reduce<addf> %d{n}_{j} : f32\n"
+                     f"  %c{n}_{j} = scalar.mulf %e{n}_{j}, %qscale : f32\n")
+        prev = f"%c0_{j}"
+        for n in range(1, N):
+            t.append(f"  %mx{n}_{j} = scalar.maxnumf {prev}, %c{n}_{j} : f32\n")
+            prev = f"%mx{n}_{j}"
+        for n in range(N):
+            t.append(f"  %sh{n}_{j} = scalar.subf %c{n}_{j}, {prev} : f32\n  %ex{n}_{j} = scalar.expf<afn> %sh{n}_{j} : f32\n")
+        tot = f"%ex0_{j}"
+        for n in range(1, N):
+            t.append(f"  %tt{n}_{j} = scalar.addf {tot}, %ex{n}_{j} : f32\n")
+            tot = f"%tt{n}_{j}"
+        acc = "%zero32"
+        for n in range(N):
+            t.append(f"  %p{n}_{j} = scalar.divf %ex{n}_{j}, {tot} : f32\n  %pv{n}_{j} = vector.splat %p{n}_{j} : vector<32xf32>\n"
+                     f"  %a{n}_{j} = vector.fmaf %pv{n}_{j}, %S{n}, {acc} : vector<32xf32>\n")
+            acc = f"%a{n}_{j}"
+        out = f"a{N - 1}_{j}"
+        if weighted:
+            t.append(_rms(out, f"y{j}", "%eps"))
+            out = f"y{j}"
+        t.append(_store_row(G, out, f"o{j}", f"w{j}" if weighted else None))
+    t.append("  kernel.return\n}\n")
+    return "".join(t)
+
+
+def norm_kernel(G, eps):
+    return ("// g_ik_norm: out = rmsnorm(x) * w\n" + _def("g_ik_norm", "%x: buffer, %out: buffer, %w: buffer") + _rows(G, eps)
+            + _load_row(G, "x", "xv") + _rms("xv", "y", "%eps") + _store_row(G, "y", "out", "w") + "  kernel.return\n}\n")
+
+
+def cat_kernel(G, eps):
+    """cat[t] = [rms(a[t]); rms(m[t])] (the loop controller's input, eps 1e-6)."""
+    HG = G["H"] // 32
+    return ("// g_ik_cat: cat = [rms(a); rms(m)]\n" + _def("g_ik_cat", "%a: buffer, %m: buffer, %cat: buffer") + _rows(G, eps)
+            + _load_row(G, "a", "av") + _rms("av", "an") + _load_row(G, "m", "mv") + _rms("mv", "mn") + f"""  scf.if %active {{
+    %cat_v = buffer.view %cat[%zero] : buffer -> view<[%tokens]x2x{HG}x32xf32>
+    vector.store %an, %cat_v[%token, 0, %bl, %c0] : vector<32xf32>, view<[%tokens]x2x{HG}x32xf32>
+    vector.store %mn, %cat_v[%token, 1, %bl, %c0] : vector<32xf32>, view<[%tokens]x2x{HG}x32xf32>
+  }}
+  kernel.return
+}}
+""")
+
+
+def ctrl_kernel(G, eps):
+    """out = rmsnorm((1 - tanh(f)) * a + tanh(g) * m) * w: the loop controller's output (llama.cpp control()) and the
+    input norm that follows it."""
+    return ("// g_ik_ctrl: out = rmsnorm((1 - tanh f) a + tanh(g) m) * w\n"
+            + _def("g_ik_ctrl", "%a: buffer, %m: buffer, %gn: buffer, %fg: buffer, %w: buffer, %out: buffer") + _rows(G, eps)
+            + _load_row(G, "a", "av") + _load_row(G, "m", "mv") + _load_row(G, "gn", "gv") + _load_row(G, "fg", "fv") + """  %one32 = vector.splatf 1.0 : vector<32xf32>
+  %tg = vector.tanhf<afn> %gv : vector<32xf32>
+  %tf = vector.tanhf<afn> %fv : vector<32xf32>
+  %keep = vector.subf %one32, %tf : vector<32xf32>
+  %ka = vector.mulf %keep, %av : vector<32xf32>
+  %gm = vector.mulf %tg, %mv : vector<32xf32>
+  %cv = vector.addf %ka, %gm : vector<32xf32>
+""" + _rms("cv", "y", "%eps") + _store_row(G, "y", "out", "w") + "  kernel.return\n}\n")
+
+
+def _ln(x, p):
+    """%{p}ln = ln(x) for a normal positive f32 x: exponent * ln 2 + 2 atanh((m - 1)/(m + 1)), m in [1, 2)."""
+    coef = [2.0 / (2 * k + 1) for k in range(7)]
+    t = f"""  %{p}b = scalar.bitcast {x} : f32 to i32
+  %{p}c23 = scalar.constant 23 : i32
+  %{p}c127 = scalar.constant 127 : i32
+  %{p}mm = scalar.constant 8388607 : i32
+  %{p}one_bits = scalar.constant 1065353216 : i32
+  %{p}eb = scalar.shrui %{p}b, %{p}c23 : i32
+  %{p}ei = scalar.subi %{p}eb, %{p}c127 : i32
+  %{p}ef = scalar.sitofp %{p}ei : i32 to f32
+  %{p}mb = scalar.andi %{p}b, %{p}mm : i32
+  %{p}m1 = scalar.ori %{p}mb, %{p}one_bits : i32
+  %{p}m = scalar.bitcast %{p}m1 : i32 to f32
+  %{p}one = scalar.constant 1.0 : f32
+  %{p}num = scalar.subf %{p}m, %{p}one : f32
+  %{p}den = scalar.addf %{p}m, %{p}one : f32
+  %{p}s = scalar.divf %{p}num, %{p}den : f32
+  %{p}s2 = scalar.mulf %{p}s, %{p}s : f32
+  %{p}k6 = scalar.constant {coef[6]!r} : f32
+"""
+    prev = f"%{p}k6"
+    for k in range(5, -1, -1):
+        t += f"  %{p}k{k} = scalar.constant {coef[k]!r} : f32\n  %{p}h{k} = scalar.fmaf {prev}, %{p}s2, %{p}k{k} : f32\n"
+        prev = f"%{p}h{k}"
+    t += f"""  %{p}poly = scalar.mulf {prev}, %{p}s : f32
+  %{p}ln2 = scalar.constant 0.6931471805599453 : f32
+  %{p}ln = scalar.fmaf %{p}ef, %{p}ln2, %{p}poly : f32
+"""
+    return t
+
+
+def qr_kernel(G, tau):
+    """Clip the queries (per channel attn_q_clip, then L2 norm <= qk_clip per head) and the relative-position
+    projections R (attn_rel_clip, <= relative_clip); full-attention layers (tau) multiply both by
+    1 + alpha ln(max(1, (pos + 1) / floor)). In place."""
+    QH, D, NR = G["QH"], G["D"], G["nrel"]
+    DL = D // 32
+    name = "g_ik_qr" + ("_tau" if tau else "")
+    t = [f"// {name}: query / relative-projection clip" + (" and log-position scale" if tau else "") + "\n",
+         _def(name, "%info: buffer, %q: buffer, %r: buffer, %qclip: buffer, %rclip: buffer") + TOKEN_HEAD + f"""  %wave_id = kernel.subgroup.id : index
+  %wave = index.assume %wave_id [range(%wave_id, 0, 7)] : index
+  %lane_id = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 31)] : index
+  %c8 = index.constant 8 : index
+  %cqh = index.constant {QH} : index
+  %one_f = scalar.constant 1.0 : f32
+  %tiny = scalar.constant 1.0e-06 : f32
+  %qthr = scalar.constant {float(G['qk_clip'])!r} : f32
+  %rthr = scalar.constant {float(G['rel_clip'])!r} : f32
+  %q_view = buffer.view %q[%zero] : buffer -> view<[%tokens]x{QH}x{D}xf32>
+  %qc_view = buffer.view %qclip[%zero] : buffer -> view<{QH}x{D}xf32>
+  %r_view = buffer.view %r[%zero] : buffer -> view<[%tokens]x{QH}x{NR}xf32>
+  %rc_view = buffer.view %rclip[%zero] : buffer -> view<{QH}x{NR}xf32>
+  %rlast = index.constant {NR - 1} : index
+  %cnr = index.constant {NR} : index
+  %ri_c = index.min %lane, %rlast : index
+  %ri = index.assume %ri_c [range(%ri_c, 0, {NR - 1})] : index
+  %r_on = index.cmp ult, %lane, %cnr : index
+"""]
+    if tau:
+        t.append(f"""  %info_view = buffer.view %info[%zero] : buffer -> view<[%tokens]x4xi32>
+  %pos32 = view.load %info_view[%token, 1] : view<[%tokens]x4xi32> -> i32
+  %c0_i32 = scalar.constant 0 : i32
+  %pos_low = scalar.maxsi %pos32, %c0_i32 : i32
+  %pos_f = scalar.sitofp %pos_low : i32 to f32
+  %pos1 = scalar.addf %pos_f, %one_f : f32
+  %inv_floor = scalar.constant {1.0 / G['log_floor']!r} : f32
+  %ratio = scalar.mulf %pos1, %inv_floor : f32
+  %ratio1 = scalar.maxnumf %ratio, %one_f : f32
+""" + _ln("%ratio1", "lg_") + f"""  %alpha = scalar.constant {float(G['log_alpha'])!r} : f32
+  %tau = scalar.fmaf %lg_ln, %alpha, %one_f : f32
+""")
+    t.append("  scf.for %head = [%wave to %cqh step %c8] {\n"
+             f"    %h = index.assume %head [range(%head, 0, {QH - 1})] : index\n")
+    for j in range(DL):
+        t.append(f"""    %dc{j} = index.constant {32 * j} : index
+    %d{j} = index.add %lane, %dc{j} : index
+    %qv{j} = view.load %q_view[%token, %h, %d{j}] : view<[%tokens]x{QH}x{D}xf32> -> f32
+    %qw{j} = view.load %qc_view[%h, %d{j}] : view<{QH}x{D}xf32> -> f32
+    %qx{j} = scalar.mulf %qv{j}, %qw{j} : f32
+""")
+    t.append("    %qs0 = scalar.mulf %qx0, %qx0 : f32\n" + "".join(f"    %qs{j} = scalar.fmaf %qx{j}, %qx{j}, %qs{j - 1} : f32\n" for j in range(1, DL)))
+    t.append(f"""    %qss = kernel.subgroup.reduce<addf> %qs{DL - 1} : f32
+    %qn0 = scalar.sqrtf %qss : f32
+    %qn = scalar.addf %qn0, %tiny : f32
+    %qf0 = scalar.divf %qthr, %qn : f32
+    %qf1 = scalar.minnumf %qf0, %one_f : f32
+    %qf = scalar.maxnumf %qf1, %zero_f : f32
+""")
+    for j in range(DL):
+        t.append(f"    %qy{j} = scalar.mulf %qx{j}, %qf : f32\n")
+        if tau:
+            t.append(f"    %qz{j} = scalar.mulf %qy{j}, %tau : f32\n")
+        t.append(f"    view.store %q{'z' if tau else 'y'}{j}, %q_view[%token, %h, %d{j}] : f32, view<[%tokens]x{QH}x{D}xf32>\n")
+    t.append(f"""    %rv = view.load %r_view[%token, %h, %ri] : view<[%tokens]x{QH}x{NR}xf32> -> f32
+    %rw = view.load %rc_view[%h, %ri] : view<{QH}x{NR}xf32> -> f32
+    %rx0 = scalar.mulf %rv, %rw : f32
+    %rx = scf.select %r_on, %rx0, %zero_f : f32
+    %rsq = scalar.mulf %rx, %rx : f32
+    %rss = kernel.subgroup.reduce<addf> %rsq : f32
+    %rn0 = scalar.sqrtf %rss : f32
+    %rn = scalar.addf %rn0, %tiny : f32
+    %rf0 = scalar.divf %rthr, %rn : f32
+    %rf1 = scalar.minnumf %rf0, %one_f : f32
+    %rf = scalar.maxnumf %rf1, %zero_f : f32
+    %ry = scalar.mulf %rx, %rf : f32
+""" + ("    %rz = scalar.mulf %ry, %tau : f32\n" if tau else "") + f"""    scf.if %r_on {{
+      view.store %r{'z' if tau else 'y'}, %r_view[%token, %h, %ri] : f32, view<[%tokens]x{QH}x{NR}xf32>
+    }}
+  }}
+  kernel.return
+}}
+""")
+    return "".join(t)
+
+
+def _taps(G, src_view, width, ch, choff, p, ind):
+    """%{p}x{b} (b = 0..K-1) = the conv input b steps before the token at channel %ch (of a `width`-channel raw
+    projection): the span's own rows, else the reader slot's history row (K-1-b)+rel at state channel choff + ch,
+    zeros at position 0. choff: a constant or an index SSA name."""
+    K, C = G["K"], G["C"]
+    t = f"{ind}%{p}x0 = view.load {src_view}[%token, {ch}] : view<[%tokens]x{width}xf32> -> f32\n"
+    if isinstance(choff, str):
+        t += f"{ind}%{p}hc_raw = index.add {ch}, {choff} : index\n"
+    else:
+        t += f"{ind}%{p}hc_off = index.constant {choff} : index\n{ind}%{p}hc_raw = index.add {ch}, %{p}hc_off : index\n"
+    t += f"{ind}%{p}hc = index.assume %{p}hc_raw [range(%{p}hc_raw, 0, {C - 1})] : index\n"
+    for b in range(1, K):
+        t += f"""{ind}%{p}hr{b} = index.cmp uge, %rel, %cb{b} : index
+{ind}%{p}ht{b} = index.cmp uge, %token, %cb{b} : index
+{ind}%{p}hs{b} = scalar.andi %{p}hr{b}, %{p}ht{b} : i1
+{ind}%{p}x{b} = scf.if %{p}hs{b} -> (f32) {{
+{ind}  %{p}src{b} = index.sub %token, %cb{b} : index
+{ind}  %{p}bs{b} = index.assume %{p}src{b} [lt(%{p}src{b}, %tokens)] : index
+{ind}  %{p}own{b} = view.load {src_view}[%{p}bs{b}, {ch}] : view<[%tokens]x{width}xf32> -> f32
+{ind}  scf.yield %{p}own{b} : f32
+{ind}}} else {{
+{ind}  %{p}old{b} = scf.if %fresh -> (f32) {{
+{ind}    scf.yield %zero_f : f32
+{ind}  }} else {{
+{ind}    %{p}hk{b}a = index.add %rel, %ck{K - 1 - b} : index
+{ind}    %{p}hk{b} = index.assume %{p}hk{b}a [range(%{p}hk{b}a, 0, {K - 2})] : index
+{ind}    %{p}hv{b} = view.load %hist[%{p}hk{b}, %{p}hc] : view<{K - 1}x{C}xf32> -> f32
+{ind}    scf.yield %{p}hv{b} : f32
+{ind}  }}
+{ind}  scf.yield %{p}old{b} : f32
+{ind}}}
+"""
+    return t
+
+
+def _conv(G, wview, width, ch, p, ind, dyn=None):
+    """%{p}y = (x0 + sum_j w[ch, j] x_{K-1-j} [+ sum_lag tap_lag x_lag]) / sqrt((dyn ? 2 : 1) K + 1) from %{p}x*."""
+    K = G["K"]
+    t = ""
+    prev = None
+    for j in range(K):
+        t += f"{ind}%{p}w{j} = view.load {wview}[{ch}, {j}] : view<{width}x{K}xf32> -> f32\n"
+        t += (f"{ind}%{p}a{j} = scalar.mulf %{p}w{j}, %{p}x{K - 1 - j} : f32\n" if prev is None else
+              f"{ind}%{p}a{j} = scalar.fmaf %{p}w{j}, %{p}x{K - 1 - j}, {prev} : f32\n")
+        prev = f"%{p}a{j}"
+    if dyn:
+        for lag in range(K):
+            t += f"{ind}%{p}dt{lag} = view.load {dyn[0]}[%token, {dyn[1]}, {lag}] : {dyn[2]} -> f32\n"
+            t += f"{ind}%{p}dd{lag} = scalar.fmaf %{p}dt{lag}, %{p}x{lag}, {prev} : f32\n"
+            prev = f"%{p}dd{lag}"
+    t += (f"{ind}%{p}sum = scalar.addf %{p}x0, {prev} : f32\n"
+          f"{ind}%{p}isq = scalar.constant {1.0 / math.sqrt((2 if dyn else 1) * K + 1)!r} : f32\n"
+          f"{ind}%{p}y = scalar.mulf %{p}sum, %{p}isq : f32\n")
+    return t
+
+
+def _slot_head(G):
+    """Span, slot and relative position of %token (needs %live, %info_view, %spans, %layer)."""
+    K = G["K"]
+    return f"""    %span32 = view.load %info_view[%token, 3] : view<[%tokens]x4xi32> -> i32
+    %span_bound = scalar.assume %span32 [range(%span32, 0, 8191)] : i32
+    %span = index.cast %span_bound : i32 to index
+    %sp_active, %sp_length, %start32, %sp_row, %first = func.call @g_gdn_span(%metadata, %spans, %span) : (buffer, index, index) -> (i1, index, i32, index, index)
+    %layer_stride = index.constant {G['layer_bytes']} : offset
+    %layer_bytes = index.scale %layer, %layer_stride : index, offset -> offset
+    %reader, %writer, %fresh = func.call @g_gdn_slots(%origins, %sp_row, %start32, %layer_bytes) : (buffer, index, i32, offset) -> (offset, offset, i1)
+    %hist = buffer.view %arena[%reader] : buffer -> view<{K - 1}x{G['C']}xf32>
+    %rel_value = index.sub %token, %first : index
+    %rel = index.assume %rel_value [range(%rel_value, 0, 8191)] : index
+""" + "".join(f"    %cb{b} = index.constant {b} : index\n" for b in range(1, K)) + "".join(
+        f"    %ck{k} = index.constant {k} : index\n" for k in range(K - 1))
+
+
+def kv_kernel(G, eps, dyn, pos_bytes):
+    """K and V of one visit: the causal conv (+ input-dependent taps on full-attention layers: dk/dv, one tap per KV
+    head and lag), then K clipped to L2 norm <= qk_clip per head and V RMS-normalized per head, stored as F16 into
+    the visit's KV planes at the token's (row, position)."""
+    KVH, D, KD, K = G["KVH"], G["D"], G["KD"], G["K"]
+    DL = D // 32
+    name = "g_ik_kv" + ("_dyn" if dyn else "")
+    params = ("%spans_arg: index, %layer_arg: index, %context_arg: index, %pool_arg: index, %metadata: buffer, %info: buffer, "
+              "%origins: buffer, %arena: buffer, %kraw: buffer, %vraw: buffer, %kconv: buffer, %vconv: buffer"
+              + (", %dk: buffer, %dv: buffer" if dyn else ""))
+    t = [f"// {name}: K/V short conv" + (" with input-dependent taps" if dyn else "") + ", K clip, V norm, F16 KV store\n",
+         _def(name, params) + TOKEN_HEAD + f"""  %spans = index.assume %spans_arg [range(%spans_arg, 1, 8192)] : index
+  %layer = index.assume %layer_arg [range(%layer_arg, 0, {G['visits'] - 1})] : index
+  %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
+  %wave_id = kernel.subgroup.id : index
+  %wave = index.assume %wave_id [range(%wave_id, 0, {KVH - 1})] : index
+  %lane_id = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 31)] : index
+  %c2 = index.constant 2 : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %c0_i32 = scalar.constant 0 : i32
+  %one_f = scalar.constant 1.0 : f32
+  %tiny = scalar.constant 1.0e-06 : f32
+  %kthr = scalar.constant {float(G['qk_clip'])!r} : f32
+  %eps = scalar.constant {eps!r} : f32
+  %dims = scalar.constant {float(D)!r} : f32
+  %info_view = buffer.view %info[%zero] : buffer -> view<[%tokens]x4xi32>
+  %live32 = view.load %info_view[%token, 2] : view<[%tokens]x4xi32> -> i32
+  %live = scalar.cmpi ne, %live32, %c0_i32 : i32
+  scf.if %live {{
+""" + _slot_head(G) + f"""    %row32 = view.load %info_view[%token, 0] : view<[%tokens]x4xi32> -> i32
+    %pos32 = view.load %info_view[%token, 1] : view<[%tokens]x4xi32> -> i32
+    %row_bound = scalar.assume %row32 [range(%row32, 0, 2147483646)] : i32
+    %row = index.cast %row_bound : i32 to index
+    %pos_low = scalar.maxsi %pos32, %c0_i32 : i32
+    %pos_bound = scalar.assume %pos_low [range(%pos_low, 0, 262143)] : i32
+    %position = index.cast %pos_bound : i32 to index
+    %padded = index.add %context, %c15 : index
+    %blocks = index.div %padded, %c16 : index
+    %k_plane = index.mul %layer, %c2 : index
+    %k_offset = func.call @g_kv_offset(%origins, %row, %position, %blocks, %k_plane, %pool) : (buffer, index, index, index, index, index) -> (offset)
+    %position_bytes_v = index.constant {pos_bytes} : offset
+    %plane_stride = index.scale %pool, %position_bytes_v : index, offset -> offset
+    %v_offset = index.add %k_offset, %plane_stride : offset
+    %k_cache = buffer.view %arena[%k_offset] : buffer -> view<{KVH}x{D}xf16>
+    %v_cache = buffer.view %arena[%v_offset] : buffer -> view<{KVH}x{D}xf16>
+    %kr_view = buffer.view %kraw[%zero] : buffer -> view<[%tokens]x{KD}xf32>
+    %vr_view = buffer.view %vraw[%zero] : buffer -> view<[%tokens]x{KD}xf32>
+    %kc_view = buffer.view %kconv[%zero] : buffer -> view<{KD}x{K}xf32>
+    %vc_view = buffer.view %vconv[%zero] : buffer -> view<{KD}x{K}xf32>
+    %chead = index.constant {D} : index
+    %head_base = index.mul %wave, %chead : index
+"""]
+    if dyn:
+        t.append(f"""    %dk_view = buffer.view %dk[%zero] : buffer -> view<[%tokens]x{KVH}x{K}xf32>
+    %dv_view = buffer.view %dv[%zero] : buffer -> view<[%tokens]x{KVH}x{K}xf32>
+""")
+    for u, (raw, wv, choff) in enumerate((("%kr_view", "%kc_view", G["CH_K"]), ("%vr_view", "%vc_view", G["CH_V"]))):
+        pre = "k" if u == 0 else "v"
+        for j in range(DL):
+            p = f"{pre}{j}_"
+            t.append(f"""    %{p}dc = index.constant {32 * j} : index
+    %{p}dl = index.add %lane, %{p}dc : index
+    %{p}d = index.assume %{p}dl [range(%{p}dl, 0, {D - 1})] : index
+    %{p}chr = index.add %head_base, %{p}d : index
+    %{p}ch = index.assume %{p}chr [range(%{p}chr, 0, {KD - 1})] : index
+""")
+            t.append(_taps(G, raw, KD, f"%{p}ch", choff, p, "    "))
+            dview = (f"%d{pre}_view", "%wave", f"view<[%tokens]x{KVH}x{K}xf32>") if dyn else None
+            t.append(_conv(G, wv, KD, f"%{p}ch", p, "    ", dview))
+        ys = [f"%{pre}{j}_y" for j in range(DL)]
+        t.append(f"    %{pre}s0 = scalar.mulf {ys[0]}, {ys[0]} : f32\n" + "".join(
+            f"    %{pre}s{j} = scalar.fmaf {ys[j]}, {ys[j]}, %{pre}s{j - 1} : f32\n" for j in range(1, DL)))
+        t.append(f"    %{pre}ss = kernel.subgroup.reduce<addf> %{pre}s{DL - 1} : f32\n")
+        if u == 0:
+            t.append("""    %kn0 = scalar.sqrtf %kss : f32
+    %kn = scalar.addf %kn0, %tiny : f32
+    %kf0 = scalar.divf %kthr, %kn : f32
+    %kf1 = scalar.minnumf %kf0, %one_f : f32
+    %kfac = scalar.maxnumf %kf1, %zero_f : f32
+""")
+        else:
+            t.append("""    %vmean = scalar.divf %vss, %dims : f32
+    %vst = scalar.addf %vmean, %eps : f32
+    %vfac = scalar.rsqrtf %vst : f32
+""")
+        cache = "%k_cache" if u == 0 else "%v_cache"
+        for j in range(DL):
+            t.append(f"""    %{pre}o{j} = scalar.mulf {ys[j]}, %{pre}fac : f32
+    %{pre}h{j} = scalar.fptrunc %{pre}o{j} : f32 to f16
+    view.store %{pre}h{j}, {cache}[%wave, %{pre}{j}_d] : f16, view<{KVH}x{D}xf16>
+""")
+    t.append("  }\n  kernel.return\n}\n")
+    return "".join(t)
+
+
+def attn_kernel(G, swa, pos_bytes, allred_setup, allreduce, rest=False):
+    """One workgroup per (token, query head); wave w scores keys in 8-key blocks w, w+8, ... of [lo, position]:
+    s = q . k / sqrt(D) + sum_r rel_bias[d, r] R[head, r] (d = position - key < extent; SWA: keys with d >= window
+    masked), online softmax per wave, then the waves combine with the head's sink logit t:
+    o = sum exp(s) v / (exp(t) + sum exp(s)), times sigmoid(gate).
+    rest: only the tokens outside uniform tiles (the rest of g_ik_attn_t's step)."""
+    QH, KVH, D, NR, EXT = G["QH"], G["KVH"], G["D"], G["nrel"], G["extent"]
+    G_ = QH // KVH
+    U = 8
+    name = "g_ik_attn" + ("_swa" if swa else "") + ("_rest" if rest else "")
+    params = ("%layer_arg: index, %context_arg: index, %pool_arg: index, %q: buffer, %r: buffer, %sink: buffer, %gate: buffer, "
+              "%relb: buffer, %info: buffer, %origins: buffer, %arena: buffer, %out: buffer")
+    t = [f"// {name}: relative-bias attention with sinks and output gate" + (" (sliding window)" if swa else "") + "\n",
+         _def(name, params, QH) + TOKEN_HEAD + f"""  %layer = index.assume %layer_arg [range(%layer_arg, 0, {G['visits'] - 1})] : index
+  %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
+  %head_id = kernel.workgroup.id<y> : index
+  %head = index.assume %head_id [range(%head_id, 0, {QH - 1})] : index
+  %wave_id = kernel.subgroup.id : index
+  %wave = index.assume %wave_id [range(%wave_id, 0, 7)] : index
+  %lane_id = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 31)] : index
+  %workitem_id = kernel.workitem.id<x> : index
+  %workitem = index.assume %workitem_id [range(%workitem_id, 0, 255)] : index
+  %c2 = index.constant 2 : index
+  %c8 = index.constant 8 : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %c64 = index.constant 64 : index
+  %c0_i32 = scalar.constant 0 : i32
+  %neg_big = scalar.constant -1.0e+30 : f32
+  %zero4 = vector.splat %zero_f : vector<4xf32>
+{allred_setup}  %cg = index.constant {G_} : index
+  %kvh_v = index.div %head, %cg : index
+  %kvh = index.assume %kvh_v [range(%kvh_v, 0, {KVH - 1})] : index
+  %info_view = buffer.view %info[%zero] : buffer -> view<[%tokens]x4xi32>
+  %row32 = view.load %info_view[%token, 0] : view<[%tokens]x4xi32> -> i32
+  %pos32 = view.load %info_view[%token, 1] : view<[%tokens]x4xi32> -> i32
+  %live32 = view.load %info_view[%token, 2] : view<[%tokens]x4xi32> -> i32
+""" + (f"""  %live_t = scalar.cmpi ne, %live32, %c0_i32 : i32
+  %c_tq = index.constant {TQ} : index
+  %own_tile = index.div %token, %c_tq : index
+""" + _tile_uniform("%own_tile") + """  %true_c = scalar.constant true : i1
+  %tiled = scalar.xori %tile_uniform, %true_c : i1
+  %live = scalar.andi %live_t, %tiled : i1
+""" if rest else "  %live = scalar.cmpi ne, %live32, %c0_i32 : i32\n") + f"""  %mf, %lf, %af = scf.if %live -> (f32, f32, vector<4xf32>) {{
+    %row_bound = scalar.assume %row32 [range(%row32, 0, 2147483646)] : i32
+    %row = index.cast %row_bound : i32 to index
+    %pos_low = scalar.maxsi %pos32, %c0_i32 : i32
+    %pos_bound = scalar.assume %pos_low [range(%pos_low, 0, 262143)] : i32
+    %position = index.cast %pos_bound : i32 to index
+    %padded = index.add %context, %c15 : index
+    %blocks = index.div %padded, %c16 : index
+    %k_plane = index.mul %layer, %c2 : index
+    %position_bytes_v = index.constant {pos_bytes} : offset
+    %plane_stride = index.scale %pool, %position_bytes_v : index, offset -> offset
+    %hi = index.add %position, %c1 : index
+"""]
+    if swa:
+        t.append(f"""    %cwin = index.constant {G['window'] - 1} : index
+    %lo_m = index.max %position, %cwin : index
+    %lo = index.sub %lo_m, %cwin : index
+""")
+    else:
+        t.append("    %lo = index.constant 0 : index\n")
+    t.append(f"""    %lo_q = index.div %lo, %c8 : index
+    %lo_al = index.mul %lo_q, %c8 : index
+    %wofs = index.mul %wave, %c8 : index
+    %start = index.add %lo_al, %wofs : index
+    %q_view = buffer.view %q[%zero] : buffer -> view<[%tokens]x{QH}x32x4xf32>
+    %q_raw = vector.load %q_view[%token, %head, %lane, %c0] : view<[%tokens]x{QH}x32x4xf32> -> vector<4xf32>
+    %scale = scalar.constant {1.0 / math.sqrt(D)!r} : f32
+    %scale_v = vector.splat %scale : vector<4xf32>
+    %q4 = vector.mulf %q_raw, %scale_v : vector<4xf32>
+    %r_view = buffer.view %r[%zero] : buffer -> view<[%tokens]x{QH}x{NR}xf32>
+    %rlast = index.constant {NR - 1} : index
+    %cnr = index.constant {NR} : index
+    %ri_c = index.min %lane, %rlast : index
+    %ri = index.assume %ri_c [range(%ri_c, 0, {NR - 1})] : index
+    %r_on = index.cmp ult, %lane, %cnr : index
+    %r_ld = view.load %r_view[%token, %head, %ri] : view<[%tokens]x{QH}x{NR}xf32> -> f32
+    %r_l = scf.select %r_on, %r_ld, %zero_f : f32
+    %rb_view = buffer.view %relb[%zero] : buffer -> view<{EXT}x{NR}xf32>
+    %cext = index.constant {EXT} : index
+    %clast_d = index.constant {EXT - 1} : index
+    %res_m, %res_l, %res_a = scf.for %j = [%start to %hi step %c64](%m = %neg_big : f32, %l = %zero_f : f32, %acc = %zero4 : vector<4xf32>) -> (f32, f32, vector<4xf32>) {{
+      %kb_off = func.call @g_kv_offset(%origins, %row, %j, %blocks, %k_plane, %pool) : (buffer, index, index, index, index, index) -> (offset)
+""")
+    for i in range(U):
+        t.append(f"""      %ci{i} = index.constant {i} : index
+      %key{i} = index.add %j, %ci{i} : index
+      %okl{i} = index.cmp uge, %key{i}, %lo : index
+      %okh{i} = index.cmp ult, %key{i}, %hi : index
+      %ok{i} = scalar.andi %okl{i}, %okh{i} : i1
+      %kd{i} = index.constant {i * pos_bytes} : offset
+      %ko{i} = index.add %kb_off, %kd{i} : offset
+      %kc{i} = buffer.view %arena[%ko{i}] : buffer -> view<{KVH}x32x4xf16>
+      %kh{i} = vector.load %kc{i}[%kvh, %lane, %c0] : view<{KVH}x32x4xf16> -> vector<4xf16>
+      %vo{i} = index.add %ko{i}, %plane_stride : offset
+      %vc{i} = buffer.view %arena[%vo{i}] : buffer -> view<{KVH}x32x4xf16>
+      %vh{i} = vector.load %vc{i}[%kvh, %lane, %c0] : view<{KVH}x32x4xf16> -> vector<4xf16>
+      %k{i} = vector.extf %kh{i} : vector<4xf16> to vector<4xf32>
+      %vr{i} = vector.extf %vh{i} : vector<4xf16> to vector<4xf32>
+      %v{i} = scf.select %ok{i}, %vr{i}, %zero4 : vector<4xf32>
+      %prod{i} = vector.mulf %q4, %k{i} : vector<4xf32>
+      %qk{i} = vector.reduce<addf> %prod{i}, %zero_f : vector<4xf32>, f32
+      %kmin{i} = index.min %key{i}, %position : index
+      %dist{i} = index.sub %position, %kmin{i} : index
+      %near{i} = index.cmp ult, %dist{i}, %cext : index
+      %dcl{i} = index.min %dist{i}, %clast_d : index
+      %db{i} = index.assume %dcl{i} [range(%dcl{i}, 0, {EXT - 1})] : index
+      %rbv{i} = view.load %rb_view[%db{i}, %ri] : view<{EXT}x{NR}xf32> -> f32
+      %bt{i} = scalar.mulf %rbv{i}, %r_l : f32
+      %bs{i} = scf.select %near{i}, %bt{i}, %zero_f : f32
+      %part{i} = scalar.addf %qk{i}, %bs{i} : f32
+""")
+    t.append(allreduce([f"%part{i}" for i in range(U)], "ar_", [f"%sr{i}" for i in range(U)]))
+    for i in range(U):
+        t.append(f"      %s{i} = scf.select %ok{i}, %sr{i}, %neg_big : f32\n")
+    prev = "%m"
+    for i in range(U):
+        t.append(f"      %mx{i} = scalar.maxnumf {prev}, %s{i} : f32\n")
+        prev = f"%mx{i}"
+    t.append(f"""      %m_shift = scalar.subf %m, {prev} : f32
+      %alpha = scalar.expf<afn> %m_shift : f32
+      %l_scaled = scalar.mulf %l, %alpha : f32
+      %alpha_v = vector.splat %alpha : vector<4xf32>
+      %acc_s = vector.mulf %acc, %alpha_v : vector<4xf32>
+""")
+    pl, pa = "%l_scaled", "%acc_s"
+    for i in range(U):
+        t.append(f"""      %e{i} = scalar.subf %s{i}, {prev} : f32
+      %p{i} = scalar.expf<afn> %e{i} : f32
+      %la{i} = scalar.addf {pl}, %p{i} : f32
+      %pv{i} = vector.splat %p{i} : vector<4xf32>
+      %aa{i} = vector.fmaf %pv{i}, %v{i}, {pa} : vector<4xf32>
+""")
+        pl, pa = f"%la{i}", f"%aa{i}"
+    t.append(f"""      scf.yield {prev}, {pl}, {pa} : f32, f32, vector<4xf32>
+    }}
+    scf.yield %res_m, %res_l, %res_a : f32, f32, vector<4xf32>
+  }} else {{
+    scf.yield %neg_big, %zero_f, %zero4 : f32, f32, vector<4xf32>
+  }}
+  %ml_bytes = index.constant 64 : offset
+  %ml_buf = buffer.alloca<workgroup> align(16) %ml_bytes : buffer
+  %acc_bytes = index.constant {8 * D * 4} : offset
+  %acc_buf = buffer.alloca<workgroup> align(16) %acc_bytes : buffer
+  %ml_v = buffer.view %ml_buf[%zero] : buffer -> view<8x2xf32>
+  %acc_w = buffer.view %acc_buf[%zero] : buffer -> view<8x32x4xf32>
+  %acc_r = buffer.view %acc_buf[%zero] : buffer -> view<8x{D}xf32>
+  %first = index.cmp eq, %lane, %c0 : index
+  scf.if %first {{
+    view.store %mf, %ml_v[%wave, 0] : f32, view<8x2xf32>
+    view.store %lf, %ml_v[%wave, 1] : f32, view<8x2xf32>
+  }}
+  vector.store %af, %acc_w[%wave, %lane, %c0] : vector<4xf32>, view<8x32x4xf32>
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+  %cd = index.constant {D} : index
+{"  %d_in = index.cmp ult, %workitem, %cd : index" + chr(10) + "  %d_on = scalar.andi %d_in, %tiled : i1" if rest else "  %d_on = index.cmp ult, %workitem, %cd : index"}
+  scf.if %d_on {{
+    %dd = index.assume %workitem [range(%workitem, 0, {D - 1})] : index
+    %out_view = buffer.view %out[%zero] : buffer -> view<[%tokens]x{QH}x{D}xf32>
+    %o_val = scf.if %live -> (f32) {{
+      %sink_view = buffer.view %sink[%zero] : buffer -> view<[%tokens]x{QH}xf32>
+      %tsink = view.load %sink_view[%token, %head] : view<[%tokens]x{QH}xf32> -> f32
+""")
+    prev = "%tsink"
+    for w in range(8):
+        t.append(f"""      %mw{w} = view.load %ml_v[{w}, 0] : view<8x2xf32> -> f32
+      %lw{w} = view.load %ml_v[{w}, 1] : view<8x2xf32> -> f32
+      %aw{w} = view.load %acc_r[{w}, %dd] : view<8x{D}xf32> -> f32
+      %mm{w} = scalar.maxnumf {prev}, %mw{w} : f32
+""")
+        prev = f"%mm{w}"
+    t.append(f"""      %ts = scalar.subf %tsink, {prev} : f32
+      %te = scalar.expf<afn> %ts : f32
+""")
+    pl, po = "%te", "%zero_f"
+    for w in range(8):
+        t.append(f"""      %ws{w} = scalar.subf %mw{w}, {prev} : f32
+      %we{w} = scalar.expf<afn> %ws{w} : f32
+      %ll{w} = scalar.fmaf %lw{w}, %we{w}, {pl} : f32
+      %oo{w} = scalar.fmaf %aw{w}, %we{w}, {po} : f32
+""")
+        pl, po = f"%ll{w}", f"%oo{w}"
+    t.append(f"""      %att = scalar.divf {po}, {pl} : f32
+      %gate_view = buffer.view %gate[%zero] : buffer -> view<[%tokens]x{QH}x{D}xf32>
+      %gl = view.load %gate_view[%token, %head, %dd] : view<[%tokens]x{QH}x{D}xf32> -> f32
+      %gs = scalar.logisticf<afn> %gl : f32
+      %gated = scalar.mulf %att, %gs : f32
+      scf.yield %gated : f32
+    }} else {{
+      scf.yield %zero_f : f32
+    }}
+    view.store %o_val, %out_view[%token, %head, %dd] : f32, view<[%tokens]x{QH}x{D}xf32>
+  }}
+  kernel.return
+}}
+""")
+    return "".join(t)
+
+
+TQ = 32   # query tokens per tile of the tiled attention
+
+
+def _tile_uniform(tile):
+    """%tile_uniform: the tokens [TQ tile, TQ tile + TQ) present in the step are live, of one row and at consecutive
+    positions (a prefill run), so g_ik_attn_t computes them. Needs %info_view, %tokens, %workitem (all 256 threads)."""
+    return f"""  %ut_c32 = index.constant {TQ} : index
+  %ut_t0 = index.mul {tile}, %ut_c32 : index
+  %ut_t0b = index.assume %ut_t0 [lt(%ut_t0, %tokens)] : index
+  %ut_rem = index.sub %tokens, %ut_t0b : index
+  %ut_n = index.min %ut_rem, %ut_c32 : index
+  %ut_row0 = view.load %info_view[%ut_t0b, 0] : view<[%tokens]x4xi32> -> i32
+  %ut_pos0 = view.load %info_view[%ut_t0b, 1] : view<[%tokens]x4xi32> -> i32
+  %ut_pos0c = scalar.maxsi %ut_pos0, %c0_i32 : i32
+  %ut_pos0i = index.cast %ut_pos0c : i32 to index
+  %ut_in = index.cmp ult, %workitem, %ut_n : index
+  %ut_bad = scf.if %ut_in -> (i32) {{
+    %ut_ti = index.add %ut_t0b, %workitem : index
+    %ut_tb = index.assume %ut_ti [lt(%ut_ti, %tokens)] : index
+    %ut_row = view.load %info_view[%ut_tb, 0] : view<[%tokens]x4xi32> -> i32
+    %ut_pos = view.load %info_view[%ut_tb, 1] : view<[%tokens]x4xi32> -> i32
+    %ut_live = view.load %info_view[%ut_tb, 2] : view<[%tokens]x4xi32> -> i32
+    %ut_posc = scalar.maxsi %ut_pos, %c0_i32 : i32
+    %ut_posi = index.cast %ut_posc : i32 to index
+    %ut_want = index.add %ut_pos0i, %workitem : index
+    %ut_ok_p = index.cmp eq, %ut_posi, %ut_want : index
+    %ut_ok_r = scalar.cmpi eq, %ut_row, %ut_row0 : i32
+    %ut_ok_l = scalar.cmpi ne, %ut_live, %c0_i32 : i32
+    %ut_ok_n = scalar.cmpi sge, %ut_pos, %c0_i32 : i32
+    %ut_ok_a = scalar.andi %ut_ok_p, %ut_ok_r : i1
+    %ut_ok_b = scalar.andi %ut_ok_l, %ut_ok_n : i1
+    %ut_ok = scalar.andi %ut_ok_a, %ut_ok_b : i1
+    %ut_one = scalar.constant 1 : i32
+    %ut_v = scf.select %ut_ok, %c0_i32, %ut_one : i32
+    scf.yield %ut_v : i32
+  }} else {{
+    scf.yield %c0_i32 : i32
+  }}
+  %ut_nbad = kernel.workgroup.reduce<addi> %ut_bad : i32
+  %tile_uniform = scalar.cmpi eq, %ut_nbad, %c0_i32 : i32
+"""
+
+
+def attn_tiled_kernel(G, swa, pos_bytes):
+    """Prefill attention of a uniform tile (_tile_uniform) of TQ tokens for one query head: the tile's keys go
+    through LDS in blocks of 32 (K and V, F16), shared by its TQ queries; 8 lanes per query, 16 dims each. Same
+    scores as g_ik_attn (q . k / sqrt(D) + the relative bias, window on SWA visits), one online softmax per query,
+    then the sink and the output gate."""
+    QH, KVH, D, NR, EXT = G["QH"], G["KVH"], G["D"], G["nrel"], G["extent"]
+    assert D == 128 and NR == 16, (D, NR)
+    G_ = QH // KVH
+    KB = 32
+    name = "g_ik_attn_t" + ("_swa" if swa else "")
+    t = [f"// {name}: relative-bias attention of a prefill tile ({TQ} tokens x 1 head, keys through LDS)"
+         + (" (sliding window)" if swa else "") + "\n" + f"""kernel.def export("{name}") @{name}(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %ctq = index.constant {TQ - 1} : index
+  %cdiv = index.constant {TQ} : index
+  %padded = index.add %tokens, %ctq : index
+  %tiles = index.div %padded, %cdiv : index
+  %cgy = index.constant {QH} : index
+  kernel.launch.config workgroups(%tiles, %cgy, %c1) workgroup_size(%c256, %c1, %c1) : index
+}} launch(%tokens_arg: index, %layer_arg: index, %context_arg: index, %pool_arg: index, %q: buffer, %r: buffer, %sink: buffer, %gate: buffer, %relb: buffer, %info: buffer, %origins: buffer, %arena: buffer, %out: buffer) {{
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %layer = index.assume %layer_arg [range(%layer_arg, 0, {G['visits'] - 1})] : index
+  %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
+  %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c8 = index.constant 8 : index
+  %c15 = index.constant 15 : index
+  %c16 = index.constant 16 : index
+  %ckb = index.constant {KB} : index
+  %c0_i32 = scalar.constant 0 : i32
+  %zero_f = scalar.constant 0.0 : f32
+  %neg_big = scalar.constant -1.0e+30 : f32
+  %exchange1 = scalar.constant 1 : i32
+  %exchange2 = scalar.constant 2 : i32
+  %exchange4 = scalar.constant 4 : i32
+  %width = scalar.constant 32 : i32
+  %tile_id = kernel.workgroup.id<x> : index
+  %head_id = kernel.workgroup.id<y> : index
+  %head = index.assume %head_id [range(%head_id, 0, {QH - 1})] : index
+  %workitem_id = kernel.workitem.id<x> : index
+  %workitem = index.assume %workitem_id [range(%workitem_id, 0, 255)] : index
+  %info_view = buffer.view %info[%zero] : buffer -> view<[%tokens]x4xi32>
+""" + _tile_uniform("%tile_id") + f"""  scf.if %tile_uniform {{
+  %cg = index.constant {G_} : index
+  %kvh_v = index.div %head, %cg : index
+  %kvh = index.assume %kvh_v [range(%kvh_v, 0, {KVH - 1})] : index
+  %qi_v = index.div %workitem, %c8 : index
+  %qi = index.assume %qi_v [range(%qi_v, 0, {TQ - 1})] : index
+  %sub_v = index.rem %workitem, %c8 : index
+  %sub = index.assume %sub_v [range(%sub_v, 0, 7)] : index
+  %q_on = index.cmp ult, %qi, %ut_n : index
+  %qt_raw = index.add %ut_t0b, %qi : index
+  %qt_sel = scf.select %q_on, %qt_raw, %ut_t0b : index
+  %qtok = index.assume %qt_sel [lt(%qt_sel, %tokens)] : index
+  %row_bound = scalar.assume %ut_row0 [range(%ut_row0, 0, 2147483646)] : i32
+  %row = index.cast %row_bound : i32 to index
+  %pos0 = index.assume %ut_pos0i [range(%ut_pos0i, 0, 262143)] : index
+  %qpos_raw = index.add %pos0, %qi : index
+  %last = index.sub %ut_n, %c1 : index
+  %pos_hi = index.add %pos0, %last : index
+  %qpos_c = index.min %qpos_raw, %pos_hi : index
+  %position = index.assume %qpos_c [range(%qpos_c, 0, 262143)] : index
+  %blocks_p = index.add %context, %c15 : index
+  %blocks = index.div %blocks_p, %c16 : index
+  %k_plane = index.mul %layer, %c2 : index
+  %position_bytes_v = index.constant {pos_bytes} : offset
+  %plane_stride = index.scale %pool, %position_bytes_v : index, offset -> offset
+"""]
+    if swa:
+        t.append(f"""  %cwin = index.constant {G['window'] - 1} : index
+  %lo_m = index.max %position, %cwin : index
+  %lo = index.sub %lo_m, %cwin : index
+  %lo0_m = index.max %pos0, %cwin : index
+  %lo0 = index.sub %lo0_m, %cwin : index
+""")
+    else:
+        t.append("  %lo = index.constant 0 : index\n  %lo0 = index.constant 0 : index\n")
+    t.append(f"""  %kb_q = index.div %lo0, %ckb : index
+  %kstart = index.mul %kb_q, %ckb : index
+  %khi = index.add %pos_hi, %c1 : index
+  %cd16 = index.constant 16 : index
+  %dbase = index.mul %sub, %cd16 : index
+  %dbase8 = index.add %dbase, %c8 : index
+  %q_view = buffer.view %q[%zero] : buffer -> view<[%tokens]x{QH}x{D}xf32>
+  %scale = scalar.constant {1.0 / math.sqrt(D)!r} : f32
+  %scale_v = vector.splat %scale : vector<8xf32>
+  %qa_raw = vector.load %q_view[%qtok, %head, %dbase] : view<[%tokens]x{QH}x{D}xf32> -> vector<8xf32>
+  %qb_raw = vector.load %q_view[%qtok, %head, %dbase8] : view<[%tokens]x{QH}x{D}xf32> -> vector<8xf32>
+  %qa = vector.mulf %qa_raw, %scale_v : vector<8xf32>
+  %qb = vector.mulf %qb_raw, %scale_v : vector<8xf32>
+  %r_view = buffer.view %r[%zero] : buffer -> view<[%tokens]x{QH}x{NR}xf32>
+  %ri0 = index.mul %sub, %c2 : index
+  %ri0b = index.assume %ri0 [range(%ri0, 0, {NR - 2})] : index
+  %ri1_v = index.add %ri0b, %c1 : index
+  %ri1 = index.assume %ri1_v [range(%ri1_v, 1, {NR - 1})] : index
+  %r0 = view.load %r_view[%qtok, %head, %ri0b] : view<[%tokens]x{QH}x{NR}xf32> -> f32
+  %r1 = view.load %r_view[%qtok, %head, %ri1] : view<[%tokens]x{QH}x{NR}xf32> -> f32
+  %rb_view = buffer.view %relb[%zero] : buffer -> view<{EXT}x{NR}xf32>
+  %cext = index.constant {EXT} : index
+  %clast_d = index.constant {EXT - 1} : index
+  %kt_bytes = index.constant {KB * D * 2} : offset
+  %k_tile = buffer.alloca<workgroup> align(16) %kt_bytes : buffer
+  %v_tile = buffer.alloca<workgroup> align(16) %kt_bytes : buffer
+  %k_lds = buffer.view %k_tile[%zero] : buffer -> view<{KB}x{D}xf16>
+  %v_lds = buffer.view %v_tile[%zero] : buffer -> view<{KB}x{D}xf16>
+  %ld_key_v = index.div %workitem, %c8 : index
+  %ld_key = index.assume %ld_key_v [range(%ld_key_v, 0, {KB - 1})] : index
+  %zero8h = vector.splat %zero_f : vector<8xf32>
+  %zero8 = vector.splat %zero_f : vector<8xf32>
+  %zero8_h = vector.fptrunc %zero8h : vector<8xf32> to vector<8xf16>
+  %res_m, %res_l, %res_a, %res_b = scf.for %kb = [%kstart to %khi step %ckb](%m = %neg_big : f32, %l = %zero_f : f32, %acc_a = %zero8 : vector<8xf32>, %acc_b = %zero8 : vector<8xf32>) -> (f32, f32, vector<8xf32>, vector<8xf32>) {{
+    %ld_pos = index.add %kb, %ld_key : index
+    %ld_ok = index.cmp ult, %ld_pos, %khi : index
+    %lk_a, %lk_b, %lv_a, %lv_b = scf.if %ld_ok -> (vector<8xf16>, vector<8xf16>, vector<8xf16>, vector<8xf16>) {{
+      %ld_off = func.call @g_kv_offset(%origins, %row, %ld_pos, %blocks, %k_plane, %pool) : (buffer, index, index, index, index, index) -> (offset)
+      %kc = buffer.view %arena[%ld_off] : buffer -> view<{KVH}x{D}xf16>
+      %vo = index.add %ld_off, %plane_stride : offset
+      %vc = buffer.view %arena[%vo] : buffer -> view<{KVH}x{D}xf16>
+      %ka = vector.load %kc[%kvh, %dbase] : view<{KVH}x{D}xf16> -> vector<8xf16>
+      %kb8 = vector.load %kc[%kvh, %dbase8] : view<{KVH}x{D}xf16> -> vector<8xf16>
+      %va = vector.load %vc[%kvh, %dbase] : view<{KVH}x{D}xf16> -> vector<8xf16>
+      %vb = vector.load %vc[%kvh, %dbase8] : view<{KVH}x{D}xf16> -> vector<8xf16>
+      scf.yield %ka, %kb8, %va, %vb : vector<8xf16>, vector<8xf16>, vector<8xf16>, vector<8xf16>
+    }} else {{
+      scf.yield %zero8_h, %zero8_h, %zero8_h, %zero8_h : vector<8xf16>, vector<8xf16>, vector<8xf16>, vector<8xf16>
+    }}
+    vector.store %lk_a, %k_lds[%ld_key, %dbase] : vector<8xf16>, view<{KB}x{D}xf16>
+    vector.store %lk_b, %k_lds[%ld_key, %dbase8] : vector<8xf16>, view<{KB}x{D}xf16>
+    vector.store %lv_a, %v_lds[%ld_key, %dbase] : vector<8xf16>, view<{KB}x{D}xf16>
+    vector.store %lv_b, %v_lds[%ld_key, %dbase8] : vector<8xf16>, view<{KB}x{D}xf16>
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+""")
+    for i in range(KB):
+        t.append(f"""    %ci{i} = index.constant {i} : index
+    %key{i} = index.add %kb, %ci{i} : index
+    %okl{i} = index.cmp uge, %key{i}, %lo : index
+    %okh{i} = index.cmp ule, %key{i}, %position : index
+    %ok{i} = scalar.andi %okl{i}, %okh{i} : i1
+    %kha{i} = vector.load %k_lds[%ci{i}, %dbase] : view<{KB}x{D}xf16> -> vector<8xf16>
+    %khb{i} = vector.load %k_lds[%ci{i}, %dbase8] : view<{KB}x{D}xf16> -> vector<8xf16>
+    %kfa{i} = vector.extf %kha{i} : vector<8xf16> to vector<8xf32>
+    %kfb{i} = vector.extf %khb{i} : vector<8xf16> to vector<8xf32>
+    %pa{i} = vector.mulf %qa, %kfa{i} : vector<8xf32>
+    %pb{i} = vector.fmaf %qb, %kfb{i}, %pa{i} : vector<8xf32>
+    %dot{i} = vector.reduce<addf> %pb{i}, %zero_f : vector<8xf32>, f32
+    %kmin{i} = index.min %key{i}, %position : index
+    %dist{i} = index.sub %position, %kmin{i} : index
+    %near{i} = index.cmp ult, %dist{i}, %cext : index
+    %bias{i} = scf.if %near{i} -> (f32) {{
+      %db{i} = index.assume %dist{i} [range(%dist{i}, 0, {EXT - 1})] : index
+      %rba{i} = view.load %rb_view[%db{i}, %ri0b] : view<{EXT}x{NR}xf32> -> f32
+      %rbb{i} = view.load %rb_view[%db{i}, %ri1] : view<{EXT}x{NR}xf32> -> f32
+      %bta{i} = scalar.mulf %rba{i}, %r0 : f32
+      %btb{i} = scalar.fmaf %rbb{i}, %r1, %bta{i} : f32
+      scf.yield %btb{i} : f32
+    }} else {{
+      scf.yield %zero_f : f32
+    }}
+    %part{i} = scalar.addf %dot{i}, %bias{i} : f32
+    %x1_{i}, %x1u_{i} = kernel.subgroup.shuffle<xor> %part{i}, %exchange1, %width : f32, i32, i32
+    %y1_{i} = scalar.addf %part{i}, %x1_{i} : f32
+    %x2_{i}, %x2u_{i} = kernel.subgroup.shuffle<xor> %y1_{i}, %exchange2, %width : f32, i32, i32
+    %y2_{i} = scalar.addf %y1_{i}, %x2_{i} : f32
+    %x4_{i}, %x4u_{i} = kernel.subgroup.shuffle<xor> %y2_{i}, %exchange4, %width : f32, i32, i32
+    %y4_{i} = scalar.addf %y2_{i}, %x4_{i} : f32
+    %s{i} = scf.select %ok{i}, %y4_{i}, %neg_big : f32
+""")
+    prev = "%m"
+    for i in range(KB):
+        t.append(f"    %mx{i} = scalar.maxnumf {prev}, %s{i} : f32\n")
+        prev = f"%mx{i}"
+    t.append(f"""    %m_shift = scalar.subf %m, {prev} : f32
+    %alpha = scalar.expf<afn> %m_shift : f32
+    %l_scaled = scalar.mulf %l, %alpha : f32
+    %alpha_v = vector.splat %alpha : vector<8xf32>
+    %acc_as = vector.mulf %acc_a, %alpha_v : vector<8xf32>
+    %acc_bs = vector.mulf %acc_b, %alpha_v : vector<8xf32>
+""")
+    pl, pa, pb = "%l_scaled", "%acc_as", "%acc_bs"
+    for i in range(KB):
+        t.append(f"""    %e{i} = scalar.subf %s{i}, {prev} : f32
+    %pe{i} = scalar.expf<afn> %e{i} : f32
+    %p{i} = scf.select %ok{i}, %pe{i}, %zero_f : f32
+    %la{i} = scalar.addf {pl}, %p{i} : f32
+    %vha{i} = vector.load %v_lds[%ci{i}, %dbase] : view<{KB}x{D}xf16> -> vector<8xf16>
+    %vhb{i} = vector.load %v_lds[%ci{i}, %dbase8] : view<{KB}x{D}xf16> -> vector<8xf16>
+    %vfa{i} = vector.extf %vha{i} : vector<8xf16> to vector<8xf32>
+    %vfb{i} = vector.extf %vhb{i} : vector<8xf16> to vector<8xf32>
+    %pv{i} = vector.splat %p{i} : vector<8xf32>
+    %aa{i} = vector.fmaf %pv{i}, %vfa{i}, {pa} : vector<8xf32>
+    %ab{i} = vector.fmaf %pv{i}, %vfb{i}, {pb} : vector<8xf32>
+""")
+        pl, pa, pb = f"%la{i}", f"%aa{i}", f"%ab{i}"
+    t.append(f"""    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    scf.yield {prev}, {pl}, {pa}, {pb} : f32, f32, vector<8xf32>, vector<8xf32>
+  }}
+  scf.if %q_on {{
+    %sink_view = buffer.view %sink[%zero] : buffer -> view<[%tokens]x{QH}xf32>
+    %tsink = view.load %sink_view[%qtok, %head] : view<[%tokens]x{QH}xf32> -> f32
+    %mf = scalar.maxnumf %res_m, %tsink : f32
+    %ms = scalar.subf %res_m, %mf : f32
+    %ma = scalar.expf<afn> %ms : f32
+    %ts = scalar.subf %tsink, %mf : f32
+    %te = scalar.expf<afn> %ts : f32
+    %lt = scalar.fmaf %res_l, %ma, %te : f32
+    %inv = scalar.divf %ma, %lt : f32
+    %inv_v = vector.splat %inv : vector<8xf32>
+    %oa = vector.mulf %res_a, %inv_v : vector<8xf32>
+    %ob = vector.mulf %res_b, %inv_v : vector<8xf32>
+    %gate_view = buffer.view %gate[%zero] : buffer -> view<[%tokens]x{QH}x{D}xf32>
+    %ga = vector.load %gate_view[%qtok, %head, %dbase] : view<[%tokens]x{QH}x{D}xf32> -> vector<8xf32>
+    %gb = vector.load %gate_view[%qtok, %head, %dbase8] : view<[%tokens]x{QH}x{D}xf32> -> vector<8xf32>
+    %gsa = vector.logisticf<afn> %ga : vector<8xf32>
+    %gsb = vector.logisticf<afn> %gb : vector<8xf32>
+    %fa = vector.mulf %oa, %gsa : vector<8xf32>
+    %fb = vector.mulf %ob, %gsb : vector<8xf32>
+    %out_view = buffer.view %out[%zero] : buffer -> view<[%tokens]x{QH}x{D}xf32>
+    vector.store %fa, %out_view[%qtok, %head, %dbase] : vector<8xf32>, view<[%tokens]x{QH}x{D}xf32>
+    vector.store %fb, %out_view[%qtok, %head, %dbase8] : vector<8xf32>, view<[%tokens]x{QH}x{D}xf32>
+  }}
+  }}
+  kernel.return
+}}
+""")
+    return "".join(t)
+
+
+def pconv_kernel(G, res):
+    """The static causal conv of the attention / FFN output (attn_post_conv, ffn_post_conv) at state channel offset
+    choff, plus the residual (res) when given: out = res + (x + sum_j w_j x_{K-1-j}) / sqrt(K + 1)."""
+    H, K = G["H"], G["K"]
+    name = "g_ik_pconv" + ("_r" if res else "")
+    params = ("%spans_arg: index, %layer_arg: index, %choff_arg: index, %metadata: buffer, %info: buffer, %origins: buffer, "
+              "%arena: buffer, %raw: buffer, %weight: buffer" + (", %res: buffer" if res else "") + ", %out: buffer")
+    per = (H + 255) // 256
+    t = [f"// {name}: post conv" + (" + residual" if res else "") + "\n",
+         _def(name, params) + TOKEN_HEAD + f"""  %spans = index.assume %spans_arg [range(%spans_arg, 1, 8192)] : index
+  %layer = index.assume %layer_arg [range(%layer_arg, 0, {G['visits'] - 1})] : index
+  %choff = index.assume %choff_arg [range(%choff_arg, 0, {G['C'] - H})] : index
+  %thread_id = kernel.workitem.id<x> : index
+  %thread = index.assume %thread_id [range(%thread_id, 0, 255)] : index
+  %c0_i32 = scalar.constant 0 : i32
+  %c256 = index.constant 256 : index
+  %cH = index.constant {H} : index
+  %info_view = buffer.view %info[%zero] : buffer -> view<[%tokens]x4xi32>
+  %live32 = view.load %info_view[%token, 2] : view<[%tokens]x4xi32> -> i32
+  %live = scalar.cmpi ne, %live32, %c0_i32 : i32
+  %raw_view = buffer.view %raw[%zero] : buffer -> view<[%tokens]x{H}xf32>
+  %w_view = buffer.view %weight[%zero] : buffer -> view<{H}x{K}xf32>
+  %out_view = buffer.view %out[%zero] : buffer -> view<[%tokens]x{H}xf32>
+""" + (f"  %res_view = buffer.view %res[%zero] : buffer -> view<[%tokens]x{H}xf32>\n" if res else "") + """  scf.if %live {
+""" + _slot_head(G) + f"""    %cper = index.constant {per} : index
+    scf.for %i = [%c0 to %cper step %c1] {{
+      %cbase = index.mul %i, %c256 : index
+      %c_raw = index.add %cbase, %thread : index
+      %in_c = index.cmp ult, %c_raw, %cH : index
+      scf.if %in_c {{
+        %ch = index.assume %c_raw [range(%c_raw, 0, {H - 1})] : index
+"""]
+    t.append(_taps(G, "%raw_view", H, "%ch", "%choff", "p", "        ") + _conv(G, "%w_view", H, "%ch", "p", "        "))
+    if res:
+        t.append(f"""        %rv = view.load %res_view[%token, %ch] : view<[%tokens]x{H}xf32> -> f32
+        %ov = scalar.addf %rv, %py : f32
+""")
+    else:
+        t.append("        %ov = scalar.addf %py, %zero_f : f32\n")
+    t.append(f"""        view.store %ov, %out_view[%token, %ch] : f32, view<[%tokens]x{H}xf32>
+      }}
+    }}
+  }}
+  kernel.return
+}}
+""")
+    return "".join(t)
+
+
+def commit_kernel(G):
+    """Publish the last K-1 raw conv inputs of each span (K, V, attention output, FFN output: state channels
+    [0, C)) to the visit's writer slot; a span shorter than K-1 keeps the tail of the old history."""
+    K, C, KD, H = G["K"], G["C"], G["KD"], G["H"]
+    CB = (C + 255) // 256
+    srcs = [("%k_view", G["CH_K"], KD), ("%v_view", G["CH_V"], KD), ("%o_view", G["CH_O"], H), ("%f_view", G["CH_F"], H)]
+
+    def load(k, n, ind):
+        view, off, width = srcs[n]
+        return (f"{ind}%sc{k}_{n}a = index.constant {off} : index\n{ind}%sc{k}_{n}b = index.sub %ch, %sc{k}_{n}a : index\n"
+                f"{ind}%sc{k}_{n} = index.assume %sc{k}_{n}b [range(%sc{k}_{n}b, 0, {width - 1})] : index\n"
+                f"{ind}%sl{k}_{n} = view.load {view}[%bsrc{k}, %sc{k}_{n}] : view<[%tokens]x{width}xf32> -> f32\n")
+
+    def pick(k, n, ind):
+        """(text, value) of the raw input at channel %ch: source n if %ch is below source n + 1's offset, else further."""
+        if n == len(srcs) - 1:
+            return load(k, n, ind), f"%sl{k}_{n}"
+        inner, inner_v = pick(k, n + 1, ind + "  ")
+        return (f"{ind}%lt{k}_{n}c = index.constant {srcs[n + 1][1]} : index\n{ind}%lt{k}_{n} = index.cmp ult, %ch, %lt{k}_{n}c : index\n"
+                f"{ind}%pk{k}_{n} = scf.if %lt{k}_{n} -> (f32) {{\n" + load(k, n, ind + "  ") + f"{ind}  scf.yield %sl{k}_{n} : f32\n"
+                f"{ind}}} else {{\n" + inner + f"{ind}  scf.yield {inner_v} : f32\n{ind}}}\n"), f"%pk{k}_{n}"
+
+    reads, writes = [], []
+    for k in range(K - 1):
+        body, val = pick(k, 0, "        ")
+        reads.append(f"""      %need{k} = index.constant {K - 1 - k} : index
+      %has{k} = index.cmp uge, %length, %need{k} : index
+      %val{k} = scf.if %has{k} -> (f32) {{
+        %off{k}a = index.add %first, %length : index
+        %src{k} = index.sub %off{k}a, %need{k} : index
+        %bsrc{k} = index.assume %src{k} [lt(%src{k}, %tokens)] : index
+{body}        scf.yield {val} : f32
+      }} else {{
+        %o{k} = scf.if %fresh -> (f32) {{
+          scf.yield %zero_f : f32
+        }} else {{
+          %hk{k}a = index.constant {k} : index
+          %hk{k}b = index.add %hk{k}a, %length : index
+          %hk{k} = index.assume %hk{k}b [range(%hk{k}b, 0, {K - 2})] : index
+          %hv{k} = view.load %old_view[%hk{k}, %ch] : view<{K - 1}x{C}xf32> -> f32
+          scf.yield %hv{k} : f32
+        }}
+        scf.yield %o{k} : f32
+      }}
+""")
+        writes.append(f"      view.store %val{k}, %new_view[{k}, %ch] : f32, view<{K - 1}x{C}xf32>\n")
+    return f"""// g_ik_commit: the visit's conv history (last {K - 1} raw inputs of K, V, attention and FFN outputs) to the writer slot
+kernel.def export("g_ik_commit") @g_ik_commit(%spans: index) {{
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %cblocks = index.constant {CB} : index
+  kernel.launch.config workgroups(%spans, %cblocks, %c1) workgroup_size(%c256, %c1, %c1) : index
+}} launch(%tokens_arg: index, %spans_arg: index, %layer_arg: index, %metadata: buffer, %origins: buffer, %arena: buffer, %kraw: buffer, %vraw: buffer, %oraw: buffer, %fraw: buffer) {{
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %spans = index.assume %spans_arg [range(%spans_arg, 1, 8192)] : index
+  %layer = index.assume %layer_arg [range(%layer_arg, 0, {G['visits'] - 1})] : index
+  %span_id = kernel.workgroup.id<x> : index
+  %span = index.assume %span_id [lt(%span_id, %spans)] : index
+  %thread_id = kernel.workitem.id<x> : index
+  %thread = index.assume %thread_id [range(%thread_id, 0, 255)] : index
+  %zero = index.constant 0 : offset
+  %zero_f = scalar.constant 0.0 : f32
+  %cC = index.constant {C} : index
+  %c256 = index.constant 256 : index
+  %active, %length, %start32, %row, %first = func.call @g_gdn_span(%metadata, %spans, %span) : (buffer, index, index) -> (i1, index, i32, index, index)
+  %cblk_id = kernel.workgroup.id<y> : index
+  %cblk_off = index.mul %cblk_id, %c256 : index
+  %c_raw = index.add %thread, %cblk_off : index
+  %in_c = index.cmp ult, %c_raw, %cC : index
+  %go = scalar.andi %active, %in_c : i1
+  scf.if %go {{
+    %ch = index.assume %c_raw [range(%c_raw, 0, {C - 1})] : index
+    %layer_stride = index.constant {G['layer_bytes']} : offset
+    %layer_bytes = index.scale %layer, %layer_stride : index, offset -> offset
+    %reader, %writer, %fresh = func.call @g_gdn_slots(%origins, %row, %start32, %layer_bytes) : (buffer, index, i32, offset) -> (offset, offset, i1)
+    %old_view = buffer.view %arena[%reader] : buffer -> view<{K - 1}x{C}xf32>
+    %new_view = buffer.view %arena[%writer] : buffer -> view<{K - 1}x{C}xf32>
+    %k_view = buffer.view %kraw[%zero] : buffer -> view<[%tokens]x{KD}xf32>
+    %v_view = buffer.view %vraw[%zero] : buffer -> view<[%tokens]x{KD}xf32>
+    %o_view = buffer.view %oraw[%zero] : buffer -> view<[%tokens]x{H}xf32>
+    %f_view = buffer.view %fraw[%zero] : buffer -> view<[%tokens]x{H}xf32>
+{"".join(reads)}{"".join(writes)}  }}
+  kernel.return
+}}
+"""
+
+
+USED = set()   # (kind, args) of the kernels program() launched
+
+
+def kernels(g):
+    """The kernels program() launched, plus the recurrent-slot helpers (gen_gdn.SLOT) unless another kit emits them."""
+    from gen_gdn import SLOT
+    G = geometry(g["CFG"])
+    eps, pos_bytes = g["EPS"], g["POS_BYTES"]
+    a, b = SLOT.index("// Whether span `span` publishes"), SLOT.index("// Span `span` of the epoch")
+    T = [SLOT[:a] + SLOT[b:]]
+    for kind, args in sorted(USED):
+        if kind == "mix":
+            T.append(mix_kernel(G, eps, *args))
+        elif kind == "norm":
+            T.append(norm_kernel(G, eps))
+        elif kind == "cat":
+            T.append(cat_kernel(G, eps))
+        elif kind == "ctrl":
+            T.append(ctrl_kernel(G, eps))
+        elif kind == "qr":
+            T.append(qr_kernel(G, *args))
+        elif kind == "kv":
+            T.append(kv_kernel(G, eps, args[0], pos_bytes))
+        elif kind == "attn":
+            T.append(attn_kernel(G, args[0], pos_bytes, g["ALLRED_SETUP"], g["allreduce"], rest=args[1]))
+        elif kind == "attn_t":
+            T.append(attn_tiled_kernel(G, args[0], pos_bytes))
+        elif kind == "pconv":
+            T.append(pconv_kernel(G, *args))
+        elif kind == "commit":
+            T.append(commit_kernel(G))
+    return "\n".join(T)
+
+
+def program(g):
+    """The 48 visits of the layer stack and the output mix (into %h, which gen_llm's head reads). Expects the
+    prologue's %x / %ik_s0 (embedding and its token_embd_norm), %h / %h16 / %s_h, %o / %o16 / %s_o, %q, %y and the MoE
+    scratch; allocates its own buffers."""
+    cfg = g["CFG"]
+    G = geometry(cfg)
+    H, QH, KVH, D, NR = G["H"], G["QH"], G["KVH"], G["D"], G["nrel"]
+    TENS, lin, lin_mv, fmt_of, tbytes, NVAL = g["TENS"], g["lin"], g["lin_mv"], g["fmt_of"], g["tensor_bytes"], g["NVAL"]
+    NVAL.update({"%ik_n384": QH * NR, "%ik_nqh": QH, "%ik_ndyn": KVH * G["K"], "%ik_nrank": G["gate_rank"]})
+    pat = G["swa_pattern"]
+    cs, ce, loops, BLOCK = G["core_start"], G["core_end"], G["loops"], G["block"]
+    core = ce - cs
+    out = []
+    pars = set()
+
+    def par(var, name, ty=None):
+        if var in pars:
+            return ""
+        pars.add(var)
+        return f'  {var} = command.parameter %weights, "{name}" : {ty or f"view<{tbytes(name)}xi8>"}\n'
+
+    def fpar(var, name):   # an f32 tensor as a typed view
+        return par(var, name, f"view<{tbytes(name) // 4}xf32>")
+
+    rows = lambda x, s, x16, n="%nH": (f"  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, {n}, {x}, {s}, {x16}) : "
+                                       "[index](index, index, buffer, buffer, buffer)\n  }\n")
+    pool, free_check = [], []
+
+    def live_states():
+        s = set(st["blocks"]) | set(st["prelude_blocks"] or []) | set(st["bank"] or [])
+        s |= {st[k] for k in ("cur", "prelude_cur", "bank_last", "ffn_inp", "inp") if st.get(k)}
+        return s
+
+    def alloc():
+        used = live_states()
+        for p in pool:
+            if p not in used:
+                return p
+        p = f"%ik_s{len(pool)}"
+        pool.append(p)
+        return p
+
+    def mix(states, qtensor, qrow, Q, outs, weights=None):
+        N = len(states)
+        USED.add(("mix", (N, Q, bool(weights))))
+        qv = f"%ik_q_{qtensor.replace('.', '_')}"
+        rows_n = tbytes(qtensor) // 4 // H
+        t = fpar(qv, qtensor)
+        args = ["%t", f"%ik_c{qrow}"] + list(states) + [qv] + list(outs) + list(weights or [])
+        types = (["index", "index"] + ["buffer"] * N + [f"view<{rows_n * H}xf32>"] + ["buffer"] * Q
+                 + [f"view<{H}xf32>"] * len(weights or []))
+        consts.add(qrow)
+        return t + f"  kernel.launch @{mix_name(N, Q, bool(weights))}[%t]({', '.join(args)}) : [index]({', '.join(types)})\n"
+
+    def control(il, b, a, m, module, w, outbuf):
+        """outbuf = rmsnorm(control(a, m)) * w (llama.cpp control() with the next input norm)."""
+        USED.add(("cat", ())); USED.add(("ctrl", ()))
+        nmod = ("attn", "k", "v", "mlp")[module]
+        dn, gn, fn = (f"{b}loop_{nmod}_{x}.weight" for x in ("down", "gain", "forget"))
+        vd, vg, vf = (f"%ik_l{x}_{il}_{module}" for x in ("d", "g", "f"))
+        t = par(vd, dn) + par(vg, gn) + par(vf, fn)
+        t += f"  kernel.launch @g_ik_cat[%t](%t, {a}, {m}, %ik_cat) : [index](index, buffer, buffer, buffer)\n"
+        t += "  " + lin_mv(fmt_of(dn), "%ik_cat", vd, tbytes(dn), "%ik_hd", "%ik_nrank", 2 * H) + "\n"
+        t += "  " + lin_mv(fmt_of(gn), "%ik_hd", vg, tbytes(gn), "%ik_gn", "%nH", G["gate_rank"]) + "\n"
+        t += "  " + lin_mv(fmt_of(fn), "%ik_hd", vf, tbytes(fn), "%ik_fg", "%nH", G["gate_rank"]) + "\n"
+        t += (f"  kernel.launch @g_ik_ctrl[%t](%t, {a}, {m}, %ik_gn, %ik_fg, {w}, {outbuf}) : "
+              f"[index](index, buffer, buffer, buffer, buffer, view<{H}xf32>, buffer)\n")
+        return t
+
+    consts = set()
+    st = dict(cur="%ik_s0", blocks=[], prelude_blocks=None, prelude_cur=None, bank=None, bank_last=None, ffn_inp=None, inp=None)
+    pool.append("%ik_s0")
+    for il in range(G["visits"]):
+        ip = loop_layer(G, il)
+        b = f"blk.{ip}."
+        swa = bool(pat[il])
+        msgs = False
+        T = [f"  // ---- visit {il}: layer {ip}{' (sliding)' if swa else ''}\n  %ik_layer_{il} = index.constant {il} : index\n"]
+        lay = f"%ik_layer_{il}"
+        if loops > 1 and cs <= ip < ce:
+            pss = (il - cs) // core
+            if ip == cs:
+                if pss == 0:
+                    st["prelude_blocks"], st["prelude_cur"] = list(st["blocks"]), st["cur"]
+                else:
+                    st["bank"] = st["blocks"][len(st["prelude_blocks"]) + 1:]
+                    st["bank_last"] = st["cur"]
+                    st["blocks"], st["cur"] = list(st["prelude_blocks"]), st["prelude_cur"]
+            if pss > 0:
+                msgs = True
+                row = 2 * (ip - cs)
+                bank = st["bank"] + [st["bank_last"]]
+                T.append(mix(bank, "loop_res_query.weight", row, 2, ["%ik_mq", "%ik_mm"]))
+                T.append(mix(bank, "loop_kv_res_query.weight", row, 2, ["%ik_mk", "%ik_mv"]))
+        st["inp"] = st["cur"]
+        inp = st["cur"]
+        states = st["blocks"] + [inp]
+        # attention inputs (llama.cpp: mix, then the messages' controllers, then the input norms)
+        if swa:
+            T.append(fpar(f"%ik_an_{ip}", b + "attn_norm.weight"))
+            norms = [f"%ik_an_{ip}"] * 3
+        else:
+            for n in ("q", "k", "v"):
+                T.append(fpar(f"%ik_{n}n_{ip}", b + f"attn_{n}_inp_norm.weight"))
+            norms = [f"%ik_{n}n_{ip}" for n in ("q", "k", "v")]
+        has_q = b + "attn_res_query.weight" in TENS
+        if not has_q:
+            assert swa and not msgs
+            USED.add(("norm", ()))
+            T.append(f"  kernel.launch @g_ik_norm[%t](%t, {inp}, %ik_ia, {norms[0]}) : [index](index, buffer, buffer, view<{H}xf32>)\n")
+            ins = ["%ik_ia"] * 3
+        elif not msgs:
+            nq = 1 if swa else 3
+            outs = ["%ik_ia", "%ik_ib", "%ik_ic"][:nq]
+            T.append(mix(states, b + "attn_res_query.weight", 0, nq, outs, norms[:nq]))
+            ins = outs * 3 if swa else outs
+        else:
+            nq = 1 if swa else 3
+            raws = ["%ik_m0", "%ik_m1", "%ik_m2"][:nq]
+            T.append(mix(states, b + "attn_res_query.weight", 0, nq, raws))
+            ins = ["%ik_ia", "%ik_ib", "%ik_ic"]
+            for j, m in enumerate(("%ik_mq", "%ik_mk", "%ik_mv")):
+                T.append(control(il, b, raws[0] if swa else raws[j], m, j, norms[j], ins[j]))
+        x0, x1, x2 = ins[0], ins[1], ins[2]
+        for x in dict.fromkeys(ins):
+            T.append(rows(x, f"%s{x[1:]}", f"{x}16"))
+        nm = lambda n: b + n + ".weight"
+        sz = lambda n: tbytes(nm(n))
+        w = lambda n: f"%ik_w{n}_{ip}"
+        for n in ("attn_q", "attn_k", "attn_v", "attn_rel", "attn_gate", "attn_output", "attn_sink_proj"):
+            T.append(par(w(n), nm(n)))
+        if not swa:
+            T.append(par(w("attn_k_conv_proj"), nm("attn_k_conv_proj")) + par(w("attn_v_conv_proj"), nm("attn_v_conv_proj")))
+        for n in ("attn_k_conv", "attn_v_conv", "attn_post_conv", "ffn_post_conv", "attn_q_clip", "attn_rel_clip", "attn_rel_bias"):
+            T.append(fpar(w(n), nm(n)))
+        T.append("  " + lin(fmt_of(nm("attn_q")), x0, f"%s{x0[1:]}", w("attn_q"), sz("attn_q"), "%q", "%nH", "%nQ", H) + "\n")
+        T.append("  " + lin(fmt_of(nm("attn_rel")), x0, f"%s{x0[1:]}", w("attn_rel"), sz("attn_rel"), "%ik_r", "%nH", "%ik_n384", H) + "\n")
+        T.append("  " + lin(fmt_of(nm("attn_gate")), x0, f"%s{x0[1:]}", w("attn_gate"), sz("attn_gate"), "%ik_gate", "%nH", "%nQ", H) + "\n")
+        T.append("  " + lin_mv(fmt_of(nm("attn_sink_proj")), x0, w("attn_sink_proj"), sz("attn_sink_proj"), "%ik_sink", "%ik_nqh", H) + "\n")
+        T.append("  " + lin(fmt_of(nm("attn_k")), x1, f"%s{x1[1:]}", w("attn_k"), sz("attn_k"), "%ik_kraw", "%nH", "%nKV", H) + "\n")
+        T.append("  " + lin(fmt_of(nm("attn_v")), x2, f"%s{x2[1:]}", w("attn_v"), sz("attn_v"), "%ik_vraw", "%nH", "%nKV", H) + "\n")
+        if not swa:
+            T.append("  " + lin_mv(fmt_of(nm("attn_k_conv_proj")), x1, w("attn_k_conv_proj"), sz("attn_k_conv_proj"), "%ik_dk", "%ik_ndyn", H) + "\n")
+            T.append("  " + lin_mv(fmt_of(nm("attn_v_conv_proj")), x2, w("attn_v_conv_proj"), sz("attn_v_conv_proj"), "%ik_dv", "%ik_ndyn", H) + "\n")
+        USED.add(("qr", (not swa,))); USED.add(("kv", (not swa,))); USED.add(("attn", (swa, False)))
+        T.append(f"  kernel.launch @g_ik_qr{'' if swa else '_tau'}[%t](%t, %info, %q, %ik_r, {w('attn_q_clip')}, {w('attn_rel_clip')}) : "
+                 f"[index](index, buffer, buffer, buffer, view<{QH * D}xf32>, view<{QH * NR}xf32>)\n")
+        cw = f"view<{G['KD'] * G['K']}xf32>"
+        dyn_a, dyn_t = (", %ik_dk, %ik_dv", ", buffer, buffer") if not swa else ("", "")
+        T.append(f"  kernel.launch @g_ik_kv{'' if swa else '_dyn'}[%t](%t, %spans, {lay}, %context, %pool, %metadata, %info, %origins, %arena, "
+                 f"%ik_kraw, %ik_vraw, {w('attn_k_conv')}, {w('attn_v_conv')}{dyn_a}) : [index](index, index, index, index, index, buffer, "
+                 f"buffer, buffer, buffer, buffer, buffer, {cw}, {cw}{dyn_t})\n")
+        USED.add(("attn", (swa, True))); USED.add(("attn_t", (swa,)))
+        sw = "_swa" if swa else ""
+        launch = (f"[%t](%t, {lay}, %context, %pool, %q, %ik_r, %ik_sink, %ik_gate, {w('attn_rel_bias')}, %info, %origins, %arena, %o) : "
+                  f"[index](index, index, index, index, buffer, buffer, buffer, buffer, view<{G['extent'] * NR}xf32>, buffer, buffer, buffer, buffer)")
+        T.append(f"  scf.if %gemm {{\n    kernel.launch @g_ik_attn_t{sw}{launch}\n    kernel.launch @g_ik_attn{sw}_rest{launch}\n"
+                 f"  }} else {{\n    kernel.launch @g_ik_attn{sw}{launch}\n  }}\n")
+        T.append(rows("%o", "%s_o", "%o16", "%nQ"))
+        T.append("  " + lin(fmt_of(nm("attn_output")), "%o", "%s_o", w("attn_output"), sz("attn_output"), "%ik_oraw", "%nQ", "%nH", QH * D) + "\n")
+        hw = f"view<{H * G['K']}xf32>"
+        if ip % BLOCK == 0:
+            st["blocks"].append(inp)
+            new = alloc()
+            USED.add(("pconv", (False,)))
+            T.append(f"  kernel.launch @g_ik_pconv[%t](%t, %spans, {lay}, %ik_ch_o, %metadata, %info, %origins, %arena, %ik_oraw, "
+                     f"{w('attn_post_conv')}, {new}) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, "
+                     f"{hw}, buffer)\n")
+        else:
+            new = alloc()
+            USED.add(("pconv", (True,)))
+            T.append(f"  kernel.launch @g_ik_pconv_r[%t](%t, %spans, {lay}, %ik_ch_o, %metadata, %info, %origins, %arena, %ik_oraw, "
+                     f"{w('attn_post_conv')}, {inp}, {new}) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, "
+                     f"{hw}, buffer, buffer)\n")
+        st["cur"] = new
+        st["inp"] = None
+        st["ffn_inp"] = new
+        # FFN: mix (+ the mlp message's controller) and ffn_norm into %h, the MoE into %y
+        T.append(fpar(f"%ik_fn_{ip}", b + "ffn_norm.weight"))
+        if not msgs:
+            T.append(mix(st["blocks"] + [new], b + "ffn_res_query.weight", 0, 1, ["%h"], [f"%ik_fn_{ip}"]))
+        else:
+            T.append(mix(st["blocks"] + [new], b + "ffn_res_query.weight", 0, 1, ["%ik_m0"]))
+            T.append(control(il, b, "%ik_m0", "%ik_mm", 3, f"%ik_fn_{ip}", "%h"))
+        T.append(rows("%h", "%s_h", "%h16"))
+        T.append(g["moe_routed"](il, b))
+        fin = alloc()
+        USED.add(("pconv", (True,)))
+        T.append(f"  kernel.launch @g_ik_pconv_r[%t](%t, %spans, {lay}, %ik_ch_f, %metadata, %info, %origins, %arena, %y, "
+                 f"{w('ffn_post_conv')}, {new}, {fin}) : [index](index, index, index, index, buffer, buffer, buffer, buffer, buffer, "
+                 f"{hw}, buffer, buffer)\n")
+        st["cur"] = fin
+        st["ffn_inp"] = None
+        USED.add(("commit", ()))
+        T.append(f"  kernel.launch @g_ik_commit[%spans](%t, %spans, {lay}, %metadata, %origins, %arena, %ik_kraw, %ik_vraw, %ik_oraw, %y) : "
+                 "[index](index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)\n")
+        out.append("".join(T))
+    out.append("  // ---- output: depth mix, output_norm\n" + fpar("%ik_on", "output_norm.weight")
+               + mix(st["blocks"] + [st["cur"]], "output_res_query.weight", 0, 1, ["%h"], ["%ik_on"]))
+    xs = lambda n: f"  %ik_b{n} = index.constant {n} : offset\n  %ik_z{n} = index.scale %t, %ik_b{n} : index, offset -> offset\n"
+    widths = {H * 4, 2 * H * 4, QH * NR * 4, QH * 4, KVH * G["K"] * 4, G["gate_rank"] * 4, QH * D * 4, G["KD"] * 4}
+    head = "".join(xs(n) for n in sorted(widths))
+    allocs = {**{p: H * 4 for p in pool if p != "%ik_s0"}, "%ik_ia": H * 4, "%ik_ib": H * 4, "%ik_ic": H * 4, "%ik_m0": H * 4, "%ik_m1": H * 4,
+              "%ik_m2": H * 4, "%ik_mq": H * 4, "%ik_mk": H * 4, "%ik_mv": H * 4, "%ik_mm": H * 4, "%ik_cat": 2 * H * 4,
+              "%ik_hd": G["gate_rank"] * 4, "%ik_gn": H * 4, "%ik_fg": H * 4, "%ik_r": QH * NR * 4, "%ik_sink": QH * 4,
+              "%ik_gate": QH * D * 4, "%ik_kraw": G["KD"] * 4, "%ik_vraw": G["KD"] * 4, "%ik_dk": KVH * G["K"] * 4,
+              "%ik_dv": KVH * G["K"] * 4, "%ik_oraw": H * 4}
+    for p, n in allocs.items():
+        head += f"  {p} = buffer.alloca<global> align(256) %ik_z{n} : buffer\n"
+    for x in ("%ik_ia", "%ik_ib", "%ik_ic"):
+        head += f"  {x}16 = buffer.alloca<global> align(256) %h16_size : buffer\n  %s{x[1:]} = buffer.alloca<global> align(256) %scale_size : buffer\n"
+    head += (f"  %ik_n384 = index.constant {QH * NR} : index\n  %ik_nqh = index.constant {QH} : index\n"
+             f"  %ik_ndyn = index.constant {KVH * G['K']} : index\n  %ik_nrank = index.constant {G['gate_rank']} : index\n"
+             f"  %ik_ch_o = index.constant {G['CH_O']} : index\n  %ik_ch_f = index.constant {G['CH_F']} : index\n")
+    head += "".join(f"  %ik_c{r} = index.constant {r} : index\n" for r in sorted(consts))
+    return head + "".join(out)

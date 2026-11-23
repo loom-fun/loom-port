@@ -163,7 +163,7 @@ inputs. See [docs/evaluation.md](docs/evaluation.md).
 | `loom_next/drafters.py`, `drafters.json` | the drafter measured on hardware for each GGUF repo (imported from the loom-fun packages) |
 | `loom_next/workspace.py` | runs the generator in place on header stubs in a work directory |
 | `loom_next/corpus.py`, `gguf_header.py`, `hf.py`, `loom_ir.py` | reading the corpus (for `evaluate`), GGUF headers, Hugging Face repos and `.loom` kernels |
-| `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets (`presets.py`); per-architecture code gated on the kits of `kits.py` (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `lfm2moe`) |
+| `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets (`presets.py`); per-architecture code gated on the kits of `kits.py` (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `inkling2`, `lfm2moe`) |
 | `loom_next/catalogs/` | hand-written catalog packages served instead of generated programs (`qwen4exp`) |
 | `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves, and the devices (memory, build budget, preset source, measured results) |
 | `corpus/` | the test set of `evaluate`, not an input of `port`: every published model's header dumps, published config and tokenizer (`headers/`), build settings (`models.json`) |
