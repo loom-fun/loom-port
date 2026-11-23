@@ -1102,6 +1102,12 @@ kernel.def export("g_ik_commit") @g_ik_commit(%spans: index) {{
 USED = set()   # (kind, args) of the kernels program() launched
 
 
+def flash2_env(cfg):
+    """gen_flash2's options for the prefill tiles: the relative bias, per-token sinks and the output gate."""
+    G = geometry(cfg)
+    return dict(FLASH2_RELB=f"{G['nrel']}:{G['extent']}", FLASH2_TOKEN_SINKS="1", FLASH2_GATE="1")
+
+
 def kernels(g):
     """The kernels program() launched, plus the recurrent-slot helpers (gen_gdn.SLOT) unless another kit emits them."""
     from gen_gdn import SLOT
@@ -1109,7 +1115,7 @@ def kernels(g):
     eps, pos_bytes = g["EPS"], g["POS_BYTES"]
     a, b = SLOT.index("// Whether span `span` publishes"), SLOT.index("// Span `span` of the epoch")
     T = [SLOT[:a] + SLOT[b:]]
-    for kind, args in sorted(USED):
+    for kind, args in sorted(USED, key=repr):
         if kind == "mix":
             T.append(mix_kernel(G, eps, *args))
         elif kind == "norm":
@@ -1122,6 +1128,11 @@ def kernels(g):
             T.append(qr_kernel(G, *args))
         elif kind == "kv":
             T.append(kv_kernel(G, eps, args[0], pos_bytes))
+        elif kind == "attn" and args[1] == "listed":   # decode, and the prefill tokens outside flash2's tiles
+            text = attn_kernel(G, args[0], pos_bytes, g["ALLRED_SETUP"], g["allreduce"])
+            grid = (f"  %c1 = index.constant 1 : index\n  %c256 = index.constant 256 : index\n  %cgy = index.constant {G['QH']} : index\n"
+                    "  kernel.launch.config workgroups(%count, %cgy, %c1) workgroup_size(%c256, %c1, %c1) : index")
+            T.append(text + "\n" + g["listed"](text, "g_ik_attn" + ("_swa" if args[0] else ""), grid))
         elif kind == "attn":
             T.append(attn_kernel(G, args[0], pos_bytes, g["ALLRED_SETUP"], g["allreduce"], rest=args[1]))
         elif kind == "attn_t":
@@ -1279,7 +1290,7 @@ def program(g):
         if not swa:
             T.append("  " + lin_mv(fmt_of(nm("attn_k_conv_proj")), x1, w("attn_k_conv_proj"), sz("attn_k_conv_proj"), "%ik_dk", "%ik_ndyn", H) + "\n")
             T.append("  " + lin_mv(fmt_of(nm("attn_v_conv_proj")), x2, w("attn_v_conv_proj"), sz("attn_v_conv_proj"), "%ik_dv", "%ik_ndyn", H) + "\n")
-        USED.add(("qr", (not swa,))); USED.add(("kv", (not swa,))); USED.add(("attn", (swa, False)))
+        USED.add(("qr", (not swa,))); USED.add(("kv", (not swa,)))
         T.append(f"  kernel.launch @g_ik_qr{'' if swa else '_tau'}[%t](%t, %info, %q, %ik_r, {w('attn_q_clip')}, {w('attn_rel_clip')}) : "
                  f"[index](index, buffer, buffer, buffer, view<{QH * D}xf32>, view<{QH * NR}xf32>)\n")
         cw = f"view<{G['KD'] * G['K']}xf32>"
@@ -1287,12 +1298,18 @@ def program(g):
         T.append(f"  kernel.launch @g_ik_kv{'' if swa else '_dyn'}[%t](%t, %spans, {lay}, %context, %pool, %metadata, %info, %origins, %arena, "
                  f"%ik_kraw, %ik_vraw, {w('attn_k_conv')}, {w('attn_v_conv')}{dyn_a}) : [index](index, index, index, index, index, buffer, "
                  f"buffer, buffer, buffer, buffer, buffer, {cw}, {cw}{dyn_t})\n")
-        USED.add(("attn", (swa, True))); USED.add(("attn_t", (swa,)))
+        USED.add(("attn", (swa, "listed")))
         sw = "_swa" if swa else ""
-        launch = (f"[%t](%t, {lay}, %context, %pool, %q, %ik_r, %ik_sink, %ik_gate, {w('attn_rel_bias')}, %info, %origins, %arena, %o) : "
-                  f"[index](index, index, index, index, buffer, buffer, buffer, buffer, view<{G['extent'] * NR}xf32>, buffer, buffer, buffer, buffer)")
-        T.append(f"  scf.if %gemm {{\n    kernel.launch @g_ik_attn_t{sw}{launch}\n    kernel.launch @g_ik_attn{sw}_rest{launch}\n"
-                 f"  }} else {{\n    kernel.launch @g_ik_attn{sw}{launch}\n  }}\n")
+        rb, rbt = w("attn_rel_bias"), f"view<{G['extent'] * NR}xf32>"
+        args = f"{lay}, %context, %pool, %q, %ik_r, %ik_sink, %ik_gate, {rb}, %info, %origins, %arena, %o"
+        types = f"index, index, index, buffer, buffer, buffer, buffer, {rbt}, buffer, buffer, buffer, buffer"
+        # prefill: the tiles by gen_flash2 (gen_llm adds its partial / deep kernels after the launch), the other tokens per token
+        T.append(f"  scf.if %gemm {{\n"
+                 f"    kernel.launch @g_attention_flash2[%t](%t, {lay}, {'%ik_swa1' if swa else '%ik_swa0'}, %context, %pool, %q, %ik_r, {rb}, "
+                 f"%ik_sink, %ik_gate, %info, %flash_tiles, %origins, %arena, %o) : [index](index, index, i32, index, index, buffer, buffer, "
+                 f"{rbt}, buffer, buffer, buffer, buffer, buffer, buffer, buffer)\n"
+                 f"    kernel.launch @g_ik_attn{sw}_listed[%fallback_count](%t, %fallback_list, {args}) : [buffer](index, buffer, {types})\n"
+                 f"  }} else {{\n    kernel.launch @g_ik_attn{sw}[%t](%t, {args}) : [index](index, {types})\n  }}\n")
         T.append(rows("%o", "%s_o", "%o16", "%nQ"))
         T.append("  " + lin(fmt_of(nm("attn_output")), "%o", "%s_o", w("attn_output"), sz("attn_output"), "%ik_oraw", "%nQ", "%nH", QH * D) + "\n")
         hw = f"view<{H * G['K']}xf32>"
@@ -1354,6 +1371,7 @@ def program(g):
                  f"  %ik_n2h = index.constant {2 * H} : index\n")
     head += (f"  %ik_n384 = index.constant {QH * NR} : index\n  %ik_nqh = index.constant {QH} : index\n"
              f"  %ik_ndyn = index.constant {KVH * G['K']} : index\n  %ik_nrank = index.constant {G['gate_rank']} : index\n"
-             f"  %ik_ch_o = index.constant {G['CH_O']} : index\n  %ik_ch_f = index.constant {G['CH_F']} : index\n")
+             f"  %ik_ch_o = index.constant {G['CH_O']} : index\n  %ik_ch_f = index.constant {G['CH_F']} : index\n"
+             "  %ik_swa0 = scalar.constant 0 : i32\n  %ik_swa1 = scalar.constant 1 : i32\n")
     head += "".join(f"  %ik_c{r} = index.constant {r} : index\n" for r in sorted(consts))
     return head + "".join(out)

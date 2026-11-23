@@ -6634,7 +6634,8 @@ if __name__ == "__main__":
     else:
         flash2 = os.path.join(out_dir, "flash2.loom")
         inproc.run(os.path.join(here, "gen_flash2.py"),
-                   env=dict(os.environ, FLASH2_TARGET="llm", FLASH2_OUT=flash2, LLM_CONFIG=os.environ.get("LLM_CONFIG") or sys.argv[1]))
+                   env=dict(os.environ, FLASH2_TARGET="llm", FLASH2_OUT=flash2, LLM_CONFIG=os.environ.get("LLM_CONFIG") or sys.argv[1],
+                            **(gen_inkling2.flash2_env(CFG) if KIT == "inkling2" else {})))
         parts.append(open(flash2).read())
         for h in NARROW:   # narrower layers' flash prefill: the same generator at their head count
             hcfg, hout = (os.path.join(out_dir, f"flash2_h{h}.{x}") for x in ("json", "loom"))

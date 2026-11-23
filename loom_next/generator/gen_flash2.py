@@ -43,6 +43,18 @@ else:
         "glimmer": dict(prefix="g", kvh=2, group=16, sinks=False, window=2048, kv_f32=False, gate=True, layers=51),
         "flint": dict(prefix="flint", kvh=4, group=8, sinks=True, window=513, kv_f32=False, gate=False, layers=48),
     }[T]
+# FLASH2_RELB=NR:EXT: a learned relative-position bias, s += sum_r rel_bias[d, r] R[token, head, r] at query-key distance
+# d < EXT (Inkling: rel_bias [EXT x NR] per layer, R [tokens x QH x NR] per token). Per key tile the rows of rel_bias it
+# can meet (one shared f16 table) times the wave's R^T give, by WMMA, a [distance x query] table the lanes gather their
+# keys' biases from (a Toeplitz product); tiles past the extent skip it.
+RELB = tuple(int(v) for v in os.environ["FLASH2_RELB"].split(":")) if os.environ.get("FLASH2_RELB") else None
+assert RELB is None or RELB[0] == 16, "FLASH2_RELB: one 16-wide MMA reduction over the bias ranks"
+# FLASH2_TOKEN_SINKS=1: the sink logits are per token, [tokens x QH] (a projection of the hidden state), next to the gate.
+TOKSINK = os.environ.get("FLASH2_TOKEN_SINKS") == "1"
+if TOKSINK:
+    CFG["sinks"] = True
+if os.environ.get("FLASH2_GATE") == "1":
+    CFG["gate"] = True
 P, KVH, G = CFG["prefix"], CFG["kvh"], CFG["group"]
 import kits  # noqa: E402
 KIT = kits.of(_c.get("arch")) if T == "llm" else None
@@ -292,7 +304,7 @@ A('''kernel.def export("{P}_attention_flash2") @{P}_attention_flash2(%tokens: in
   %ckv = index.constant {KVH} : index
   %c16 = index.constant 16 : index
   %clanes = index.constant {LANES} : index
-@@LAUNCH@@} launch(%tokens_arg: index, %layer_arg: index, %sliding: i32, %context_arg: index, %pool_arg: index, %q: buffer, {"%sinks" if CFG["sinks"] else "%gate"}: buffer, %info: buffer, %tiles: buffer, %origins: buffer, %arena: buffer, %out: buffer) {
+@@LAUNCH@@} launch(%tokens_arg: index, %layer_arg: index, %sliding: i32, %context_arg: index, %pool_arg: index, %q: buffer, @@SIGP@@, %info: buffer, %tiles: buffer, %origins: buffer, %arena: buffer, %out: buffer) {
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 16, 8192), multiple_of(%tokens_arg, 16)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, {CFG["layers"]})] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
@@ -441,10 +453,49 @@ else:
       %kh = vector.load %k_cache[%kv, %st_dim] : view<{KVH}x{D}xf16> -> vector<{DPT}xf16>
       %vh = vector.load %v_cache[%kv, %st_dim] : view<{KVH}x{D}xf16> -> vector<{DPT}xf16>"""
 M_INIT, L_INIT = ("%sink", "%one_init") if CFG["sinks"] else ("%neg_big", "%zero_f")
-if CFG["sinks"]:
+if TOKSINK:
+    A(f'''  %sinks_view = buffer.view %sinks[%origin] : buffer -> view<[%tokens]x{QH}xf32>
+  %sink = view.load %sinks_view[%q_token, %head] : view<[%tokens]x{QH}xf32> -> f32
+  %one_init = scalar.constant 1.0 : f32''')
+elif CFG["sinks"]:
     A(f'''  %sinks_view = buffer.view %sinks[%origin] : buffer -> view<{QH}xf32>
   %sink = view.load %sinks_view[%head] : view<{QH}xf32> -> f32
   %one_init = scalar.constant 1.0 : f32''')
+if RELB:
+    # The workgroup's bias table: RBR rows of rel_bias from distance d0 = (first query position) - (last key of the tile),
+    # zero outside [0, EXT); wave w's queries start SO rows in, and its [TR x 16] product T[j, c] is the bias of query c and
+    # key row k at j = KT - 1 + c - k.
+    NR_, EXT_ = RELB
+    RBR, TR = 16 * TS + KT, 16 + KT
+    TWB = TR * 17 * 4
+    A(f'''  %relb_view = buffer.view %rel_bias[%origin] : buffer -> view<{EXT_}x16xf32>
+  %rb_bytes = index.constant {RBR * 24 * 2} : offset
+  %rb_tile = buffer.alloca<workgroup> align(16) %rb_bytes : buffer
+  %rb_view = buffer.view %rb_tile[%origin] : buffer -> view<{RBR}x24xf16>
+  %tw_all = index.constant {W * TWB} : offset
+  %tw_tile = buffer.alloca<workgroup> align(16) %tw_all : buffer
+  %tw_wave = index.constant {TWB} : offset
+  %tw_offset = index.scale %wave, %tw_wave : index, offset -> offset
+  %tw_view = buffer.view %tw_tile[%tw_offset] : buffer -> view<{TR}x17xf32>
+  %rb_zero = vector.splatf 0.0 : vector<16xf16>
+  %rb_ext = scalar.constant {EXT_} : i32
+  %rb_kt_less = scalar.constant {KT - 1} : i32
+  %rb_rows = index.constant {RBR} : index
+  %rb_wp = index.cast {"%pos0" if TS == 1 else "%pos_a"} : index to i32
+  %rb_mine = index.cmp ult, %workitem, %rb_rows : index
+  %rb_wi32 = index.cast %workitem : index to i32
+  %r_view = buffer.view %r[%origin] : buffer -> view<[%tokens]x{QH}x16xf32>
+  %rraw = vector.load %r_view[%q_token, %head, {"%lane_h8" if R4 else "%c0"}] : view<[%tokens]x{QH}x16xf32> -> vector<{OP}xf32>
+  %rh = vector.fptrunc %rraw : vector<{OP}xf32> to vector<{OP}xf16>
+  %rf = vector.fragment<rhs> %rh shape [%c16, %c16] : vector<{OP}xf16>''' + ("" if TS == 1 else '''
+  %rb_so_v = index.sub %pos0, %pos_a : index
+  %rb_so = index.assume %rb_so_v [range(%rb_so_v, 0, {16 * (TS - 1)})] : index'''.replace("{16 * (TS - 1)}", str(16 * (TS - 1)))) + "\n" + "\n".join(
+        f"  %rb_lo{b}_c = index.constant {16 * b} : index\n"
+        + (f"  %rb_lo{b} = index.add %rb_lo{b}_c, %c0 : index" if TS == 1 else f"  %rb_lo{b} = index.add %rb_so, %rb_lo{b}_c : index")
+        for b in range(TR // 16)) + f'''
+  %rb_ktl = index.constant {KT - 1} : index
+  %rb_gbase_a = index.add %lane_col, %rb_ktl : index
+  %rb_gbase = index.sub %rb_gbase_a, {"%lane_h8" if R4 else "%lane_half"} : index''')
 LMAX = "\n".join(["    %lmax_c0 = scalar.addf %lmax0, %zero_f : f32"] + [f"    %lmax_c{kb} = scalar.maxnumf %lmax_c{kb - 1}, %lmax{kb} : f32" for kb in range(1, KB)] + [f"    %lmax = scalar.addf %lmax_c{KB - 1}, %zero_f : f32"])
 LSUM = "\n".join(["    %lsum_c0 = scalar.addf %ls0, %zero_f : f32"] + [f"    %lsum_c{kb} = scalar.addf %lsum_c{kb - 1}, %ls{kb} : f32" for kb in range(1, KB)] + [f"    %lsum = scalar.addf %lsum_c{KB - 1}, %zero_f : f32"])
 KEYMAX = "%pos_hi" if PARTIAL else "%pos_last"   # a partial tile stages no key past its last live position
@@ -510,8 +561,48 @@ for sp in range(1 if KIT == "gemma4" else KT // 32 if POW2 else 0):
     A(f'''    %spo{sp} = index.constant {sp * 32} : index
     %st_key{sp} = index.add %st_key, %spo{sp} : index
 ''' + STAGE.replace("%st_key", f"%st_key{sp}").replace("%key_pos", f"%key_pos{sp}").replace("%key_valid", f"%key_valid{sp}").replace("%kvals", f"%kvals{sp}").replace("%vvals", f"%vvals{sp}").replace("%kp ", f"%kp{sp} ").replace("%kp,", f"%kp{sp},").replace("%k_offset", f"%k_offset{sp}").replace("%v_offset", f"%v_offset{sp}").replace("%k_cache", f"%k_cache{sp}").replace("%v_cache", f"%v_cache{sp}").replace("%kh", f"%kh{sp}").replace("%vh", f"%vh{sp}").replace("%kf", f"%kf{sp}").replace("%vf", f"%vf{sp}").replace("%vj", f"%vj{sp}").replace("%vt_row", f"%vt_row{sp}").replace("%j ", f"%j{sp} ").replace("%j]", f"%j{sp}]").replace("%j :", f"%j{sp} :"))
+if RELB:
+    A(f'''    %rb_tf = index.cast %tile_first : index to i32
+    %rb_d0a = scalar.subi %rb_wp, %rb_tf : i32
+    %rb_d0 = scalar.subi %rb_d0a, %rb_kt_less : i32
+    %rb_near = scalar.cmpi slt, %rb_d0, %rb_ext : i32
+    %rb_do = scalar.andi %rb_near, %rb_mine : i1
+    scf.if %rb_do {{
+      %rb_d = scalar.addi %rb_d0, %rb_wi32 : i32
+      %rb_ge = scalar.cmpi sge, %rb_d, %c0_i32 : i32
+      %rb_lt = scalar.cmpi slt, %rb_d, %rb_ext : i32
+      %rb_in = scalar.andi %rb_ge, %rb_lt : i1
+      %rb_vals = scf.if %rb_in -> (vector<16xf16>) {{
+        %rb_dc = scalar.assume %rb_d [range(%rb_d, 0, {EXT_ - 1})] : i32
+        %rb_di = index.cast %rb_dc : i32 to index
+        %rb_raw = vector.load %relb_view[%rb_di, %c0] : view<{EXT_}x16xf32> -> vector<16xf32>
+        %rb_h = vector.fptrunc %rb_raw : vector<16xf32> to vector<16xf16>
+        scf.yield %rb_h : vector<16xf16>
+      }} else {{
+        scf.yield %rb_zero : vector<16xf16>
+      }}
+      %rb_row = index.assume %workitem [range(%workitem, 0, {RBR - 1})] : index
+      vector.store %rb_vals, %rb_view[%rb_row, %c0] : vector<16xf16>, view<{RBR}x24xf16>
+    }}''')
 A(f'''    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
     %tf32 = index.cast %tile_first : index to i32''')
+if RELB:
+    A("    scf.if %rb_near {\n" + "\n".join(f'''      %rbl{b} = vector.fragment.load<lhs> %rb_view[%rb_lo{b}, %c0] shape [%c16, %c16] : view<{RBR}x24xf16> -> vector<{OP}xf16>
+      %rbt{b} = vector.mma %rbl{b}, %rf, %init : vector<{OP}xf16>, vector<{OP}xf16>, vector<8xf32>
+      vector.fragment.store<result> %rbt{b}, %tw_view[%rb_lo{b}_c, %c0] shape [%c16, %c16] : vector<8xf32>, view<{TR}x17xf32>''' for b in range(TR // 16))
+      + "\n    }\n    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)")
+    bias_types = ", ".join(["vector<8xf32>"] * KB)
+    g = []
+    for kb in range(KB):
+        for i in range(8):
+            g.append(f'''      %rb_go{kb}_{i} = index.constant {kb * 16 + (1 if R4 else 2) * i} : index
+      %rb_gj{kb}_{i}_v = index.sub %rb_gbase, %rb_go{kb}_{i} : index
+      %rb_gj{kb}_{i} = index.assume %rb_gj{kb}_{i}_v [range(%rb_gj{kb}_{i}_v, 0, {TR - 1})] : index
+      %rb_g{kb}_{i} = view.load %tw_view[%rb_gj{kb}_{i}, %lane_col] : view<{TR}x17xf32> -> f32''')
+        g.append(f"      %rb_gv{kb} = vector.from_elements {', '.join(f'%rb_g{kb}_{i}' for i in range(8))} : vector<8xf32>")
+    A(f"    {', '.join(f'%rb_bias{kb}' for kb in range(KB))} = scf.if %rb_near -> ({bias_types}) {{\n" + "\n".join(g)
+      + f"\n      scf.yield {', '.join(f'%rb_gv{kb}' for kb in range(KB))} : {bias_types}\n    }} else {{\n"
+      + f"      scf.yield {', '.join(['%zero_v8'] * KB)} : {bias_types}\n    }}")
 if Q_IN_LOOP and KIT != "gemma4":
     A("\n".join("  " + line for line in QLOAD.split("\n")))
 VALID = "    %valid{kb} = vector.andi %causal{kb}, %winok{kb} : vector<8xi1>"
@@ -526,7 +617,8 @@ for kb in range(KB):
         A(f'''    %kl{kb}_{c} = vector.fragment.load<lhs> %k_view[%kb{kb}_row, %d{c}] shape [%c16, %c16] : view<{KT}x{DP8}xf16> -> vector<{OP}xf16>
     %s{kb}_{c} = vector.mma %kl{kb}_{c}, %qf{c}, {acc_name} : vector<{OP}xf16>, vector<{OP}xf16>, vector<8xf32>''')
         acc_name = f"%s{kb}_{c}"
-    A(f'''    %sc{kb} = vector.mulf %s{kb}_{NF - 1}, %scale_v : vector<8xf32>
+    A(f'''    %sc{kb} = vector.mulf %s{kb}_{NF - 1}, %scale_v : vector<8xf32>''' + (f'''
+    %scb{kb} = vector.addf %sc{kb}, %rb_bias{kb} : vector<8xf32>''' if RELB else "") + f'''
     %base{kb} = scalar.addi %tf32, %kbo{kb} : i32
     %base{kb}_v = vector.splat %base{kb} : vector<8xi32>
     %kpos{kb} = vector.addi %base{kb}_v, %row_off : vector<8xi32>
@@ -534,7 +626,7 @@ for kb in range(KB):
     %inwin{kb} = vector.cmpi sge, %kpos{kb}, %low_v : vector<8xi32> -> vector<8xi1>
     %winok{kb} = vector.ori %inwin{kb}, %ns_v : vector<8xi1>
 {VALID.format(kb=kb)}
-    %masked{kb} = vector.select %valid{kb}, %sc{kb}, %neg_v : vector<8xf32>
+    %masked{kb} = vector.select %valid{kb}, {"%scb" if RELB else "%sc"}{kb}, %neg_v : vector<8xf32>
     %lmax{kb} = vector.reduce<maxnumf> %masked{kb}, %neg_big : vector<8xf32>, f32''')
 A(LMAX + '''
     %omax, %omax_u = kernel.subgroup.shuffle<xor> %lmax, %exchange, %width : f32, i32, i32
@@ -684,7 +776,9 @@ for key, value in {"@@LAUNCH@@": LAUNCH, "@@HEAD@@": HEAD,
                    "@@TRUE_CONST@@": "  %true_const = scalar.constant true : i1\n" if TS == 1 else "",
                    "@@MINE@@": "" if TS == 1 else "  scf.if %mine {\n",
                    "@@TILE_BOUND@@": "  %c4t = index.constant 4 : index\n  %tile_count4 = index.mul %tile_count, %c4t : index\n" if PARTIAL else "",
-                   "@@QTOKEN@@": QTOKEN_PARTIAL if PARTIAL else QTOKEN}.items():
+                   "@@QTOKEN@@": QTOKEN_PARTIAL if PARTIAL else QTOKEN,
+                   "@@SIGP@@": ("%r: buffer, %rel_bias: buffer, " if RELB else "")
+                               + ("%sinks: buffer, %gate: buffer" if TOKSINK else ("%sinks" if CFG["sinks"] else "%gate") + ": buffer")}.items():
     text = text.replace(key, value, 1)
 text = text.replace("@@TILE_LIMIT@@", "%tile_count4" if PARTIAL else "%tile_count")
 if TS > 1:
