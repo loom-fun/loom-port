@@ -1504,7 +1504,7 @@ def inkling_chat(T):
                 reasoning_instructions=table, reasoning_effort_default=default,
                 reasoning_separator=end + prefix, reasoning_after_system=True,
                 terminal="<|content_model_end_sampling|>", nonspecial_tokens=[end], call_marker=end,
-                tools_unsupported=True)
+                tools_unsupported="the Inkling chat template renders no tool definitions or tool calls")
 
 
 # ---- OpenAI harmony channel format (call_format "harmony", gpt-oss) ----------------------------
