@@ -1010,6 +1010,62 @@ func.def inline @g_nvfp4_values(%w: buffer, %origin: offset, %group: index) -> (
   %values = vector.concat<0> %va, %vb : vector<16xf32>, vector<16xf32> -> vector<32xf32>
   func.return %values : vector<32xf32>
 }
+
+// Integer codes of one 32-value group for the Q8 activation matvec (ACT_Q8): 2 x E2M1 (the codebook above, exact in int8)
+// in value order, and the two sub-blocks' half scales: value 16h + j = codes[16h + j] * scale_h, so iq_dot sums the
+// halves like Q6_K's.
+func.def inline @g_nvfp4_icodes(%w: buffer, %origin: offset, %group: index) -> (vector<32xi8>, f32, f32) {
+  %c2 = index.constant 2 : index
+  %c4 = index.constant 4 : index
+  %c16 = index.constant 16 : index
+  %bounded = index.assume %group [range(%group, 0, 1)] : index
+  %s_index = index.mul %bounded, %c2 : index
+  %s_add = index.cast %s_index : index to offset
+  %d_origin = index.add %origin, %s_add : offset
+  %d_view = buffer.view %w[%d_origin] : buffer -> view<2xi8>
+  %dv = vector.load %d_view[0] : view<2xi8> -> vector<2xi8>
+  %d0_8 = vector.extract %dv[0] : vector<2xi8> -> i8
+  %d1_8 = vector.extract %dv[1] : vector<2xi8> -> i8
+  %d0 = func.call @g_ue4m3_half(%d0_8) : (i8) -> (f32)
+  %d1 = func.call @g_ue4m3_half(%d1_8) : (i8) -> (f32)
+  %q_index0 = index.mul %bounded, %c16 : index
+  %q_index = index.add %q_index0, %c4 : index
+  %q_add = index.cast %q_index : index to offset
+  %code_origin = index.add %origin, %q_add : offset
+  %code_view = buffer.view %w[%code_origin] : buffer -> view<16xi8>
+  %payload = vector.load %code_view[0] : view<16xi8> -> vector<16xi8>
+  %mask = vector.splati 15 : vector<16xi8>
+  %four = vector.splati 4 : vector<16xi8>
+  %lower = vector.andi %payload, %mask : vector<16xi8>
+  %shifted = vector.shrui %payload, %four : vector<16xi8>
+  %upper = vector.andi %shifted, %mask : vector<16xi8>
+  %k0 = scalar.constant 0 : i8
+  %k1 = scalar.constant 1 : i8
+  %k2 = scalar.constant 2 : i8
+  %k3 = scalar.constant 3 : i8
+  %k4 = scalar.constant 4 : i8
+  %k5 = scalar.constant 6 : i8
+  %k6 = scalar.constant 8 : i8
+  %k7 = scalar.constant 12 : i8
+  %k9 = scalar.constant -1 : i8
+  %k10 = scalar.constant -2 : i8
+  %k11 = scalar.constant -3 : i8
+  %k12 = scalar.constant -4 : i8
+  %k13 = scalar.constant -6 : i8
+  %k14 = scalar.constant -8 : i8
+  %k15 = scalar.constant -12 : i8
+  %codebook = vector.from_elements %k0, %k1, %k2, %k3, %k4, %k5, %k6, %k7, %k0, %k9, %k10, %k11, %k12, %k13, %k14, %k15 : vector<16xi8>
+  %lo_codes = vector.table.lookup %codebook[%lower] : vector<16xi8>, vector<16xi8> -> vector<16xi8>
+  %hi_codes = vector.table.lookup %codebook[%upper] : vector<16xi8>, vector<16xi8> -> vector<16xi8>
+  %lo_a = vector.slice %lo_codes[0] : vector<16xi8> -> vector<8xi8>
+  %lo_b = vector.slice %lo_codes[8] : vector<16xi8> -> vector<8xi8>
+  %hi_a = vector.slice %hi_codes[0] : vector<16xi8> -> vector<8xi8>
+  %hi_b = vector.slice %hi_codes[8] : vector<16xi8> -> vector<8xi8>
+  %sub_a = vector.concat<0> %lo_a, %hi_a : vector<8xi8>, vector<8xi8> -> vector<16xi8>
+  %sub_b = vector.concat<0> %lo_b, %hi_b : vector<8xi8>, vector<8xi8> -> vector<16xi8>
+  %codes = vector.concat<0> %sub_a, %sub_b : vector<16xi8>, vector<16xi8> -> vector<32xi8>
+  func.return %codes, %d0, %d1 : vector<32xi8>, f32, f32
+}
 """
 
 
@@ -1164,7 +1220,7 @@ def iq_dot(fmt, wi, j, out):
             acc = f"%ac{j}_{k}_{wi}{name}"
         t.append(f"    %ie{wi}_{j}{name} = vector.extract {acc}[0] : vector<1xi32> -> i32")
         return t, f"%ie{wi}_{j}{name}"
-    if fmt == "q6_k":
+    if fmt in ("q6_k", "nvfp4"):   # two scales per group: values 0..15 times %sc, 16..31 times %mn
         t0, ilo = chain(0, 4, "l"); t1, ihi = chain(4, 8, "h")
         t = t0 + t1
         t.append(f"""    %flo{wi}_{j} = scalar.sitofp {ilo} : i32 to f32
@@ -5234,8 +5290,14 @@ USED_MOEF = set()
 
 def moe_iq(gu, fd, x):
     """Whether this layer's decode expert matvecs take int8 activations (needs the router input as %h: its h16q)."""
-    return (ACT_Q8 and MOE_Q8 and x == "%h" and "+" not in gu and gu in IQ_FMTS and fd in IQ_FMTS
+    fmts = IQ_FMTS | ({"nvfp4"} if MOE_NVFP4_Q8 else set())
+    return (ACT_Q8 and MOE_Q8 and x == "%h" and "+" not in gu and gu in fmts and fd in fmts
             and H // 32 <= 1024 and MOE["ffn"] // 32 <= 1024 and not MOE.get("expert_bias"))
+
+
+# NVFP4 experts on int8 activations too (g_nvfp4_icodes: E2M1 codes are exact int8; integer dot4 instead of F32 dequant):
+# the 4-token decode / verify expert matvecs are ALU-bound on the F32 path (Inkling-2 4 streams: gate/up 396 us, down 258 us)
+MOE_NVFP4_Q8 = os.environ.get("MOE_NVFP4_Q8", "1") == "1"
 
 
 
