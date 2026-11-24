@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>loom-next: programmatic Loom model generation</title>
+  <meta property="og:title" content="loom-next: programmatic Loom model generation">
+  <meta name="description" content="Can Loom packages for known architectures be generated programmatically, with no LLM? The claims of the loom-next report, re-checked every 6 hours.">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css?v=2">
+  <script src="assets/report-data.js?v=2"></script>
+  <script src="assets/navbar.js?v=2"></script>
+  <script src="assets/footer.js?v=2"></script>
+</head>
+<body data-page="report">
+  <div class="navbar-placeholder"></div>
+
+  <main>
+    <section class="ix-head">
+      <div class="wrap ix-grid">
+        <div>
+          <div class="kicker"><span class="dot"></span><span>loom-next · product strategy exploration</span></div>
+          <h1>Generate Loom models programmatically.<br><span class="thin">No LLM for known architectures.</span></h1>
+          <p class="lede">Today an AI agent writes each <code>.loom</code> package, so we publish converted models on Hugging Face to save users the cost. <b>loom-next</b> tests the alternative: build the package straight from the GGUF header, while the model downloads, whenever every part it needs was already validated on a GPU.</p>
+          <p class="lede">The agent's job changes from "create a loom file" to "teach the generator a new architecture". Every number below is re-checked by a workflow every 6 hours.</p>
+          <ul class="ix-links">
+            <li><a href="https://github.com/loom-fun/loom-next" target="_blank" rel="noopener">loom-fun/loom-next ↗</a><span>the generator and port</span></li>
+            <li><a href="https://huggingface.co/loom-draft" target="_blank" rel="noopener">huggingface.co/loom-draft ↗</a><span>the ported models</span></li>
+            <li><a href="https://github.com/lemonade-sdk/lemonade" target="_blank" rel="noopener">lemonade-sdk/lemonade ↗</a><span>run them on branch dholanda/loom_next</span></li>
+          </ul>
+        </div>
+        <div>
+          <ol class="hero-steps hero-figs" id="heroFigs"></ol>
+          <div class="stamp" id="stamp"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="strategy">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-idx"><b>01</b> / strategy</div>
+          <div>
+            <h2>What it costs a user to run a model.</h2>
+            <p>With agentic generation, anything not already on Hugging Face costs an agent run. With programmatic generation, every known architecture, including new sizes, quantizations and fine-tunes, is built in seconds during download. Only a new architecture still needs an agent, which extends the generator once for everyone.</p>
+          </div>
+        </div>
+        <div class="tbl-wrap">
+          <table class="tbl static cost">
+            <thead><tr><th>scenario</th><th>today: agentic generation</th><th class="hl">loom-next: programmatic generation</th></tr></thead>
+            <tbody>
+              <tr><td>previously converted model</td><td>download from Hugging Face <span class="tag">free</span></td><td class="hl">generated during download <span class="tag">free</span></td></tr>
+              <tr><td>variant of a known model (size, quant, fine-tune)</td><td class="lo">agent run <span class="tag">high time · high cost</span></td><td class="hl">generated during download <span class="tag">free</span></td></tr>
+              <tr><td>new, unseen architecture</td><td class="lo">agent run <span class="tag">high time · high cost</span></td><td class="lo">agent extends the generator <span class="tag">high time · high cost</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="fine">From report.md; not measured. A middle path keeps agentic generation for core models and uses programmatic generation only for variants. This page tests whether all of it can be programmatic.</p>
+      </div>
+    </section>
+
+    <section class="sec" id="criteria">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-idx"><b>02</b> / criteria</div>
+          <div>
+            <h2>When the strategy is feasible.</h2>
+            <p>The four success criteria from the report, each checked against the latest data. The proof of concept has to show at least 80% of llama.cpp's model coverage, with a path to 95-100%.</p>
+          </div>
+        </div>
+        <div class="panel crit"><div class="gate-list" id="criteriaList"></div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="reference">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-idx"><b>03</b> / reference set</div>
+          <div>
+            <h2>Every loom-fun model comes out of the generator unchanged.</h2>
+            <p>The reference set is the 57 models validated on a GPU: the 52 published on loom-fun and 5 that loom-next validated itself. <code>evaluate</code> rebuilds each one from its GGUF header and compares every kernel with the validated package. A loom-draft card whose kernels are loom-fun's carries loom-fun's Strix Halo measurement; one that differs is measured again on DevLab by <code>devlab-bench</code>.</p>
+          </div>
+        </div>
+        <div id="refBody"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="coverage">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-idx"><b>04</b> / coverage</div>
+          <div>
+            <h2>How much of the target set builds with no LLM.</h2>
+            <p id="covLede">The target set is the 500 most-used chat LLMs on Hugging Face with a Q4_K_M GGUF that fits a 128 GB machine. Each distinct model goes through <code>port</code>. A model is ported when <code>port</code> builds it with a full tokenizer, using only what the reference set covers. It isn't proven on a GPU until it runs there.</p>
+          </div>
+        </div>
+        <div id="covBody"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="time">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-idx"><b>05</b> / conversion time</div>
+          <div>
+            <h2>Seconds per model, on a Strix Halo.</h2>
+            <p>The whole target set is ported on a DevLab Strix Halo runner, 10 models at a time, as in the original experiment. A port reads only the GGUF header and builds the package. No GPU is used and no weights are downloaded, so the time fits inside a model download.</p>
+          </div>
+        </div>
+        <div id="timeBody"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="faq">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-idx"><b>06</b> / how and what's open</div>
+          <div>
+            <h2>What made it work, and what's left.</h2>
+          </div>
+        </div>
+        <div class="ix-facts">
+          <div>
+            <h3>agent fixes, folded in</h3>
+            <p>The fixes agents kept making were folded into the generator, which keeps the optimizations learned from running the skill on many models.</p>
+          </div>
+          <div>
+            <h3>a rule, not judgment</h3>
+            <p>Build only when every requirement was already validated on hardware by a reference model. Otherwise stop and list what an LLM or a person must do.</p>
+          </div>
+          <div>
+            <h3>two caveats on 52/52</h3>
+            <p>Drafter models for speculative decoding aren't chosen automatically yet: they come from a list. That list also holds the tuning tweaks loom-skills found by benchmarking each model.</p>
+          </div>
+          <div>
+            <h3>open: tokenizers</h3>
+            <p>Not every original model ships a <code>tokenizer.json</code>; some uploads used one found by hand. Building it from the GGUF, as llama.cpp does, would make this step programmatic too.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="footer-placeholder"></div>
+  <script src="assets/report.js?v=2"></script>
+</body>
+</html>

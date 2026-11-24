@@ -1,0 +1,151 @@
+name: report
+# Every 6 hours: re-check the claims of the report page (docs/index.html) and commit its data, docs/assets/report-data.js.
+#   reference  evaluate on the reference set: identical to the validated packages, with every input and as port builds
+#   coverage   port on every distinct model of loom_next/targets.json on a DevLab Strix Halo runner, 10 at a time, timed
+#   hub        the loom-draft cards on Hugging Face, and their Strix Halo speed against the loom-fun cards
+#   publish    docs/build_data.py: a job that failed keeps its section of the previous data, marked with its last run
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "coverage: only the first N ranks of the target set (0: all)"
+        default: "0"
+      publish:
+        description: commit docs/assets/report-data.js
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: report
+  cancel-in-progress: false
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install gguf numpy tokenizers requests jinja2 huggingface_hub
+      - name: evaluate --use all (the regression check)
+        run: mkdir -p reference && python -m loom_next evaluate --use all --out "$RUNNER_TEMP/all" | tee reference/evaluate_all.txt
+      - name: evaluate (exactly what port builds)
+        run: python -m loom_next evaluate --out "$RUNNER_TEMP/port" | tee reference/evaluate_port.txt
+      - name: collect
+        run: |
+          cp "$RUNNER_TEMP/all/evaluate.json" reference/evaluate_all.json
+          cp "$RUNNER_TEMP/port/evaluate.json" reference/evaluate_port.json
+          cp loom_next/support.json reference/
+          { echo '```'; tail -n 8 reference/evaluate_all.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report-reference
+          path: reference
+          retention-days: 30
+
+  coverage:
+    runs-on: [strix-halo, devlab-dispatch, Linux, self-hosted]
+    timeout-minutes: 150
+    env:
+      HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Remove the reference set
+        # port must not read it: corpus/ is evaluate's
+        run: rm -rf corpus
+      - name: work dir
+        run: |
+          work=$(mktemp -d "$RUNNER_TEMP/report-coverage.XXXXXX")
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          echo "LOOM_NEXT_CACHE=$work/cache" >> "$GITHUB_ENV"
+      - name: python
+        run: |
+          python3 -m venv "$WORK/venv"
+          "$WORK/venv/bin/pip" install -q gguf numpy tokenizers requests jinja2 huggingface_hub
+      - name: port the target set (no LLM)
+        run: >-
+          "$WORK/venv/bin/python" .github/scripts/report_coverage.py --jobs 10 --limit "${{ inputs.limit || '0' }}"
+          -o "$WORK/coverage.json"
+      - name: collect
+        run: |
+          mkdir -p coverage
+          cp "$WORK/coverage.json" coverage/
+          { nproc; uname -a; lscpu | grep -E 'Model name|^CPU\(s\)' || true; } > coverage/machine.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report-coverage
+          path: coverage
+          retention-days: 30
+      - name: clean up
+        if: always()
+        run: |
+          case "$WORK" in
+            "$RUNNER_TEMP"/report-coverage.*) rm -rf -- "$WORK" ;;
+          esac
+
+  hub:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install huggingface_hub
+      - name: loom-draft and loom-fun cards
+        env:
+          HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
+        run: mkdir -p hub && python .github/scripts/report_hub.py -o hub/hub.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report-hub
+          path: hub
+          retention-days: 30
+
+  publish:
+    needs: [reference, coverage, hub]
+    if: always() && (github.event_name == 'schedule' || inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: report-*
+          path: artifacts
+      - name: build docs/assets/report-data.js
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python docs/build_data.py --artifacts artifacts --run-url "$RUN_URL" --commit "${{ github.sha }}"
+          --results "reference=${{ needs.reference.result }},coverage=${{ needs.coverage.result }},hub=${{ needs.hub.result }}"
+          ${{ inputs.limit && inputs.limit != '0' && '--partial-coverage' || '' }}
+      - name: commit and push
+        run: |
+          git add docs/assets/report-data.js
+          if git diff --cached --quiet; then echo "No changes."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update the report data" -m "$RUN_URL"
+          git pull --rebase origin "${{ github.ref_name }}"
+          git push origin "HEAD:${{ github.ref_name }}"
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
