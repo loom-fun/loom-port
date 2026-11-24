@@ -2183,7 +2183,8 @@ def live_skip_kernel(text, name):
   scf.if %lv_live {{
 """
     els = ""
-    if re.search(r"(^|, )%scales: buffer", params):
+    scales = re.findall(r"(?:^|, )%(scales\w*): buffer", params)   # every row-scale output (%scales, %scales_<x>, ...)
+    if scales:
         els = f"""  }} else {{
     %lv_lane = kernel.workitem.id<x> : index
     %lv_c0 = index.constant 0 : index
@@ -2191,10 +2192,10 @@ def live_skip_kernel(text, name):
     %lv_first = index.cmp eq, %lv_lane, %lv_c0 : index
     scf.if %lv_first {{
       %lv_zf = scalar.constant 0.0 : f32
-      %lv_s = buffer.view %scales[%lv_zero] : buffer -> view<[%{rows}]x2xf32>
-      view.store %lv_zf, %lv_s[%{tok}, %lv_c0] : f32, view<[%{rows}]x2xf32>
-      view.store %lv_zf, %lv_s[%{tok}, %lv_c1] : f32, view<[%{rows}]x2xf32>
-    }}
+""" + "".join(f"""      %lv_s{i} = buffer.view %{s}[%lv_zero] : buffer -> view<[%{rows}]x2xf32>
+      view.store %lv_zf, %lv_s{i}[%{tok}, %lv_c0] : f32, view<[%{rows}]x2xf32>
+      view.store %lv_zf, %lv_s{i}[%{tok}, %lv_c1] : f32, view<[%{rows}]x2xf32>
+""" for i, s in enumerate(scales)) + """    }
 """
     end = body.rindex("  kernel.return\n}")
     body = body[:cut] + guard + body[cut:end] + els + "  }\n" + body[end:]
@@ -5288,6 +5289,15 @@ MOE_R_DN = int(os.environ.get("MOE_R_DN") or (4 if KIT == "inkling2" else MOE_R)
 MOE_TILE = int(os.environ.get("MOE_TILE") or (128 if KIT == "inkling2" else 64))
 # decode routing as a router matvec (E / R workgroups) + g_moe_topk instead of the one-workgroup g_moe_route
 MOE_ROUTE_SPLIT = (os.environ.get("MOE_ROUTE_SPLIT") or ("1" if KIT == "inkling2" else "0")) == "1"
+# prefill routing (with MOE_ROUTE_SPLIT) as a router GEMM of %h16 + g_moe_topk(_ws) instead of g_moe_route_tr_live, a
+# one-workgroup-per-token f32 matvec over every expert (inkling2 2.4k tokens: 0.57 ms per layer)
+MOE_ROUTE_GEMM = os.environ.get("MOE_ROUTE_GEMM", "1") == "1"
+# prefill expert down GEMMs (128-row tiles) store f16 rows and g_moe_combine_sorted_f16 reads them: half the bytes of
+# the [assignments, H] f32 round trip (inkling2 2.4k tokens: 0.76 ms of combine per layer, read 8 rows per token)
+MOE_DN_F16O = (os.environ.get("MOE_DN_F16O") or ("1" if MOE_TILE == 128 else "0")) == "1" and MOE_TILE == 128
+# (fmt, K, N, scaled) of those down GEMMs; scaled: the layer's ffn_down_exps.scale applied before the f16 store (folded
+# into the combine weights, g_moe_wscale, the raw expert rows overflow f16)
+USED_MOE_DN = set()
 # MOE_Q8=1 (default, with ACT_Q8): the decode expert matvecs read int8 activations (the router's input h16q, made beside
 # g_row_scale_f16, and the gate/up output quantized by a g_quant_q8 launch) and contract with integer dot4 products,
 # like the dense decode matvecs and llama.cpp's mul_mat_vec_q for experts. MOE_Q8=0: f32 activations.
@@ -5395,7 +5405,13 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
     assert not (big and eb), "128-row expert tiles: no per-expert biases"
     bt = "" if MOE_TILE == GM.TILE else f"_t{MOE_TILE}"
     ggu = GM.grouped_name(gu, "swiglu", H, fused, gscale, MOE_TILE, big)
-    gdn = GM.grouped_name(fd, "store", FE, tile=MOE_TILE)
+    dn_sc = bool(dscale) and MOE_DN_F16O   # prefill: the down scale in the down GEMM, not in the combine weights
+    gdn = GM.grouped_name(fd, "store", FE, gscale=dn_sc, tile=MOE_TILE, f16o=MOE_DN_F16O)
+    USED_MOE_DN.add((fd, FE, H, dn_sc))
+    gdn_b, gdn_bt = (dn_b + f", %dsc_{i}", dn_bt + f", view<{E}xf32>") if dn_sc else (dn_b, dn_bt)
+    pwsc = "" if dn_sc else wsc
+    pws = bool(dscale) and not dn_sc
+    comb_s = "g_moe_combine_sorted" + ("_f16" if MOE_DN_F16O else "")
     route = f"    kernel.launch @g_moe_route[%t](%t, {rx}, %router_{i}, {bias}, %ids, %wts) : [index](index, buffer, view<{E * H}x{rty}>, {bias_ty}, buffer, buffer)\n"
     if MOE_ROUTE_SPLIT:
         mva = f"(%cEm, %t, %zero_i32, {rx}, %router_{i}, %rlogits) : [index, index](index, index, i32, buffer, view<{E * H}x{rty}>, buffer)"
@@ -5406,6 +5422,14 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
     }}
     kernel.launch @g_moe_topk{'_ws' if dscale else ''}[%t](%t, %rlogits, {bias}, %ids, %wts{f', %dsc_{i}' if dscale else ''}) : [index](index, buffer, {bias_ty}, buffer, buffer{f', view<{E}xf32>' if dscale else ''})
 """
+    route_pre = f"    kernel.launch @g_moe_route_tr_live[%t](%t, {rx}, %router_{i}, {bias}, %ids, %wts, %info) : [index](index, buffer, view<{E * H}x{rty}>, {bias_ty}, buffer, buffer, buffer)\n{pwsc}"
+    router8 = ""
+    if MOE_ROUTE_GEMM and MOE_ROUTE_SPLIT and rx == x == "%h":
+        # the router logits as a GEMM of the layer's f16 input (%h16, fresh: the MoE GEMMs read it), then the decode top-k
+        router8 = f'  %router8_{i} = command.parameter %weights, "{b}ffn_gate_inp.weight" : view<{tensor_bytes(b + "ffn_gate_inp.weight")}xi8>\n'
+        route_pre = ("    " + lin(rty, "%h", "%s_h", f"%router8_{i}", tensor_bytes(b + "ffn_gate_inp.weight"), "%rlogits", "%nH", "%cEm", H, width=E) + "\n"
+                     f"    kernel.launch @g_moe_topk{'_ws' if pws else ''}[%t](%t, %rlogits, {bias}, %ids, %wts{f', %dsc_{i}' if pws else ''}) : "
+                     f"[index](index, buffer, {bias_ty}, buffer, buffer{f', view<{E}xf32>' if pws else ''})\n")
     gate_up = (f"    kernel.launch @{ggu}[%max_rows, %nFE](%max_rows, %nH, %nFE, %t, %tile_info, %rowmap, %h16, %s_h, %wge_{i}, {wu}{gu_b}, "
                f"{'%act16, %s_rows' if big else '%act_sorted'}) : [index, index](index, index, index, index, buffer, buffer, buffer, buffer, "
                f"view<{sg}xi8>, view<{su}xi8>{gu_bt}, buffer{', buffer' if big else ''})\n")
@@ -5418,17 +5442,16 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
     if not big:
         gate_up += "    kernel.launch @g_row_scale_f16_tiles[%max_rows](%max_rows, %nFE, %act_sorted, %s_rows, %act16, %tile_info) : [index](index, index, buffer, buffer, buffer, buffer)\n"
     return f"""  %router_{i} = command.parameter %weights, "{b}ffn_gate_inp.weight" : view<{E * H}x{rty}>
-""" + (f"""  %ebias_{i} = command.parameter %weights, "{b}exp_probs_b.bias" : view<{E}xf32>
+""" + router8 + (f"""  %ebias_{i} = command.parameter %weights, "{b}exp_probs_b.bias" : view<{E}xf32>
 """ if MOE["probs_bias"] else "") + rbias + "".join(eb.values()) + (f"""  %dsc_{i} = command.parameter %weights, "{b}ffn_down_exps.scale" : view<{E}xf32>
 """ if dscale else "") + (f"""  %gsc_{i} = command.parameter %weights, "{b}ffn_gate_up_exps.scale" : view<{E}xf32>
 """ if gscale else "") + f"""  %wge_{i} = command.parameter %weights, "{gn}" : view<{sg}xi8>
 """ + ("" if fused else f"""  %wue_{i} = command.parameter %weights, "{un}" : view<{su}xi8>
 """) + f"""  %wde_{i} = command.parameter %weights, "{b}ffn_down_exps.weight" : view<{sd}xi8>
   scf.if %gemm {{
-    kernel.launch @g_moe_route_tr_live[%t](%t, {rx}, %router_{i}, {bias}, %ids, %wts, %info) : [index](index, buffer, view<{E * H}x{rty}>, {bias_ty}, buffer, buffer, buffer)
-{wsc}    kernel.launch @g_moe_bucket{bt}[%t](%t, %max_tiles, %info, %ids, %tile_info, %rowmap, %pos) : [index](index, index, buffer, buffer, buffer, buffer, buffer)
-{x16}{gate_up}    kernel.launch @{gdn}[%max_rows, %nH](%max_rows, %nFE, %nH, %max_rows, %tile_info, %rowmap, %act16, %s_rows, %wde_{i}{dn_b}, %ys_sorted) : [index, index](index, index, index, index, buffer, buffer, buffer, buffer, view<{sd}xi8>{dn_bt}, buffer)
-    kernel.launch @g_moe_combine_sorted[%t](%t, %max_rows, %ys_sorted, %pos, %wts, {sgarg}{out}) : [index](index, index, buffer, buffer, buffer, {sgty}buffer)
+{route_pre}    kernel.launch @g_moe_bucket{bt}[%t](%t, %max_tiles, %info, %ids, %tile_info, %rowmap, %pos) : [index](index, index, buffer, buffer, buffer, buffer, buffer)
+{x16}{gate_up}    kernel.launch @{gdn}[%max_rows, %nH](%max_rows, %nFE, %nH, %max_rows, %tile_info, %rowmap, %act16, %s_rows, %wde_{i}{gdn_b}, %ys_sorted) : [index, index](index, index, index, index, buffer, buffer, buffer, buffer, view<{sd}xi8>{gdn_bt}, buffer)
+    kernel.launch @{comb_s}[%t](%t, %max_rows, %ys_sorted, %pos, %wts, {sgarg}{out}) : [index](index, index, buffer, buffer, buffer, {sgty}buffer)
   }} else {{
 {route}{'' if MOE_ROUTE_SPLIT else wsc}{hq}{experts}    kernel.launch @g_moe_combine[%t](%t, %ys, %wts, {sgarg}{out}) : [index](index, buffer, buffer, {sgty}buffer)
   }}
@@ -5508,7 +5531,7 @@ def moe_kernels(row_scale, gemm_fn):
                           fused=bool(MOE.get("gate_up_fused")) and mode in ("gu", "gus"), iq=iqf, gscale=gs, **xb)
         # GEGLU experts: the expert matvec's scalar silu, the grouped GEMM's vector silu, as gelu-tanh
         parts.append(mv.replace("    %silu = scalar.siluf<afn> %t0 : f32\n", gelu_scalar("silu", "t0", "    ") + "\n") if GELU else mv)
-    comb, comb_s = GM.combine(H, MOE["used"], acc=bool(FS)), GM.combine_sorted(H, MOE["used"], acc=bool(FS))
+    comb, comb_s = GM.combine(H, MOE["used"], acc=bool(FS)), GM.combine_sorted(H, MOE["used"], acc=bool(FS), f16=MOE_DN_F16O)
     if SHGATE:
         comb, comb_s = GM.shared_gated(comb), GM.shared_gated(comb_s)
         for sty in sorted({t["type"] for n, t in TENS.items() if n.endswith("ffn_gate_inp_shexp.weight")}):
@@ -5519,10 +5542,11 @@ def moe_kernels(row_scale, gemm_fn):
         parts.append(GM.topk_wscale(GM.route_decode(*a, scale=MOE.get("scale", 1.0), logits=True), MOE["experts"]))
     for fmt, K, N, mode in sorted(USED_MOE):
         gm = "swiglu" if mode in ("gu", "gus") else "store"
-        gg = GM.grouped_gemm(fmt, gm, N, K, MOE["experts"], MOE["used"], gemm_fn,
-                             fused=bool(MOE.get("gate_up_fused")) and mode in ("gu", "gus"), gscale=mode == "gus",
-                             tile=MOE_TILE, f16o=MOE_TILE == 128 and gm == "swiglu", **xb)
-        parts.append(gelu_vectors(gg) if GELU else gg)
+        for gs in [mode == "gus"] if gm == "swiglu" else sorted({s for f, k, n, s in USED_MOE_DN if (f, k, n) == (fmt, K, N)} or {False}):
+            gg = GM.grouped_gemm(fmt, gm, N, K, MOE["experts"], MOE["used"], gemm_fn,
+                                 fused=bool(MOE.get("gate_up_fused")) and mode in ("gu", "gus"), gscale=gs,
+                                 tile=MOE_TILE, f16o=MOE_TILE == 128 and (gm == "swiglu" or MOE_DN_F16O), **xb)
+            parts.append(gelu_vectors(gg) if GELU else gg)
     if MOE_GEMMA:
         parts.append(gemma_moe_kernels())
     return "".join(parts)

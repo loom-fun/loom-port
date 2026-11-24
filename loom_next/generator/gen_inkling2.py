@@ -156,6 +156,15 @@ def _store_q8(G, val, buf, w=None):
 # i = t, t + 256, ... (coalesced 16-byte loads, every lane busy) instead of a lane per 32 values (72 of 256 lanes, each
 # streaming 128 contiguous bytes). An int8 quant group is then 8 neighbouring lanes (xor shuffles 1, 2, 4).
 ROWS4 = os.environ.get("IK_ROWS4", "1") == "1"
+# Prefill GEMM operands from their producers (IK_F16_FUSE=1, default): the weighted mixes, the loop controller's apply
+# and its [rms(a); rms(m)] input write the f16 row and row scale (g_row_scale_f16's arithmetic, so the same bytes) the
+# next GEMM reads, instead of a g_row_scale_f16 launch re-reading the f32 row (248 of a prefill epoch's 392 launches).
+F16_FUSE = os.environ.get("IK_F16_FUSE", "1") == "1"
+# Prefill's narrow bf16 projections (attention sinks, dynamic conv) on g_ik_proj instead of the 4-token matvecs (IK_PROJ=1)
+PROJ = os.environ.get("IK_PROJ", "1") == "1"
+# Prefill's loop-controller up-projections inside the apply (g_ik_ctrl_up, then g_ik_norm_f16) instead of two bf16
+# GEMMs writing gain / forget rows for g_ik_ctrl_f16 (IK_CTRL_UP=1; needs IK_F16_FUSE)
+CTRL_UP = os.environ.get("IK_CTRL_UP", "1") == "1"
 
 
 def _g4(G):
@@ -273,14 +282,77 @@ def _store_q84(G, val, buf):
     return t
 
 
-def mix_kernel4(G, eps, N, Q, weighted, q8=False, split=0):
+def _f16_scale(p, maximum):
+    """g_row_scale_f16's power-of-two scale of a row whose max |x| is `maximum`: %{p}scale, %{p}inverse."""
+    return (f"  %{p}bits = scalar.bitcast {maximum} : f32 to i32\n  %{p}c23 = scalar.constant 23 : i32\n  %{p}c255 = scalar.constant 255 : i32\n"
+            f"  %{p}sh = scalar.shrui %{p}bits, %{p}c23 : i32\n  %{p}bi = scalar.andi %{p}sh, %{p}c255 : i32\n"
+            f"  %{p}c127 = scalar.constant 127 : i32\n  %{p}c13 = scalar.constant 13 : i32\n  %{p}c0i = scalar.constant 0 : i32\n"
+            f"  %{p}c100 = scalar.constant 100 : i32\n  %{p}ub = scalar.subi %{p}bi, %{p}c127 : i32\n  %{p}re = scalar.subi %{p}ub, %{p}c13 : i32\n"
+            f"  %{p}po = scalar.maxsi %{p}re, %{p}c0i : i32\n  %{p}e = scalar.minsi %{p}po, %{p}c100 : i32\n"
+            f"  %{p}se = scalar.subi %{p}c127, %{p}e : i32\n  %{p}ie = scalar.addi %{p}c127, %{p}e : i32\n"
+            f"  %{p}sb = scalar.shli %{p}se, %{p}c23 : i32\n  %{p}ib = scalar.shli %{p}ie, %{p}c23 : i32\n"
+            f"  %{p}scale = scalar.bitcast %{p}sb : i32 to f32\n  %{p}inverse = scalar.bitcast %{p}ib : i32 to f32\n")
+
+
+def _store_scales(p, sbuf, first):
+    """Row %token's (scale, inverse) into %sbuf ([tokens] x 2 f32) from the thread where `first` holds."""
+    return (f"  scf.if {first} {{\n    %{p}smeta = vector.from_elements %{p}scale, %{p}inverse : vector<2xf32>\n"
+            f"    %{p}sv = buffer.view %{sbuf}[%zero] : buffer -> view<[%tokens]x2xf32>\n"
+            f"    vector.store %{p}smeta, %{p}sv[%token, %c0] : vector<2xf32>, view<[%tokens]x2xf32>\n  }}\n")
+
+
+def _store_f164(G, vals, buf16, sbuf):
+    """g_row_scale_f16 of a row held in the vec4 layout (vals: the %{v}_c chunk names, one per part of the row, each
+    H wide), into %buf16 ([tokens] x parts x H f16) and %sbuf: the GEMM operand without a row-scale launch."""
+    S, NC, _ = _g4(G)
+    P, p = len(vals), f"{buf16}_"
+    t, acc = "", "%zero_f"
+    for k, v in enumerate(vals):
+        for c in range(NC):
+            t += (f"  %{p}a{k}_{c} = vector.absf %{v}_{c} : vector<4xf32>\n"
+                  f"  %{p}m{k}_{c} = vector.reduce<maxnumf> %{p}a{k}_{c}, {acc} : vector<4xf32>, f32\n")
+            acc = f"%{p}m{k}_{c}"
+    t += f"  %{p}max = kernel.workgroup.reduce<maxnumf> {acc} : f32\n" + _f16_scale(p, f"%{p}max")
+    t += (f"  %{p}sc4 = vector.splat %{p}scale : vector<4xf32>\n"
+          f"  %{p}hv = buffer.view %{buf16}[%zero] : buffer -> view<[%tokens]x{P}x{S}x4xf16>\n")
+    for k, v in enumerate(vals):
+        for c in range(NC):
+            t += (f"  %{p}s{k}_{c} = vector.mulf %{v}_{c}, %{p}sc4 : vector<4xf32>\n"
+                  f"  %{p}h{k}_{c} = vector.fptrunc %{p}s{k}_{c} : vector<4xf32> to vector<4xf16>\n")
+            t += _guard4(G, c, f"  vector.store %{p}h{k}_{c}, %{p}hv[%token, {k}, %ci{c}, %c0] : vector<4xf16>, view<[%tokens]x{P}x{S}x4xf16>\n")
+    t += f"  %{p}first = index.cmp eq, %tid, %c0 : index\n"
+    return t + _store_scales(p, sbuf, f"%{p}first")
+
+
+def _store_f16(G, val, buf16, sbuf, w=None):
+    """g_row_scale_f16 of the row _store_row(G, val, ., w) stores (lane-per-32 layout), into %buf16 and %sbuf."""
+    HG, p = G["H"] // 32, f"{buf16}_"
+    t = ""
+    if w:
+        t += (f"  %{p}wv = buffer.view %{w}[%zero] : buffer -> view<{HG}x32xf32>\n"
+              f"  %{p}ww = vector.load %{p}wv[%bl, %c0] : view<{HG}x32xf32> -> vector<32xf32>\n"
+              f"  %{p}v = vector.mulf %{val}, %{p}ww : vector<32xf32>\n")
+        val = f"{p}v"
+    t += (f"  %{p}vs = scf.select %active, %{val}, %zero32 : vector<32xf32>\n  %{p}a = vector.absf %{p}vs : vector<32xf32>\n"
+          f"  %{p}m = vector.reduce<maxnumf> %{p}a, %zero_f : vector<32xf32>, f32\n"
+          f"  %{p}max = kernel.workgroup.reduce<maxnumf> %{p}m : f32\n" + _f16_scale(p, f"%{p}max"))
+    t += (f"  %{p}sc = vector.splat %{p}scale : vector<32xf32>\n  %{p}s = vector.mulf %{p}vs, %{p}sc : vector<32xf32>\n"
+          f"  %{p}h = vector.fptrunc %{p}s : vector<32xf32> to vector<32xf16>\n"
+          f"  scf.if %active {{\n    %{p}hv = buffer.view %{buf16}[%zero] : buffer -> view<[%tokens]x{HG}x32xf16>\n"
+          f"    vector.store %{p}h, %{p}hv[%token, %bl, %c0] : vector<32xf16>, view<[%tokens]x{HG}x32xf16>\n  }}\n"
+          f"  %{p}first = index.cmp eq, %lane, %c0 : index\n")
+    return t + _store_scales(p, sbuf, f"%{p}first")
+
+
+def mix_kernel4(G, eps, N, Q, weighted, q8=False, split=0, f16=False):
     """mix_kernel in the vec4 layout (ROWS4). split: queries 0..split-1 from %query, the rest from %query2 (both at row
     qrow): two mixes of the same states in one launch (the loop bank's res and kv-res queries)."""
     H, S, NC = G["H"], _g4(G)[0], _g4(G)[1]
-    name = mix_name(N, Q, weighted, q8, split)
+    name = mix_name(N, Q, weighted, q8, split, f16)
     params = ("%qrow_arg: index, " + ", ".join(f"%s{n}: buffer" for n in range(N)) + ", %query: buffer, " + ("%query2: buffer, " if split else "")
               + ", ".join(f"%o{j}: buffer" for j in range(Q)) + "".join(f", %w{j}: buffer" for j in range(Q) if weighted)
-              + "".join(f", %oq{j}: buffer" for j in range(Q) if q8))
+              + "".join(f", %oq{j}: buffer" for j in range(Q) if q8)
+              + "".join(f", %oh{j}: buffer, %scales_o{j}: buffer" for j in range(Q) if f16))
     t = [f"// {name}: depth attention over {N} states with {Q} queries" + (" (then RMSNorm * w)" if weighted else "") + "\n",
          _def(name, params) + _rows4(G, eps) + (Q4_CONSTS if q8 else "") + f"""  %qrow = index.assume %qrow_arg [range(%qrow_arg, 0, 63)] : index
   %qbytes = index.constant {H * 4} : offset
@@ -320,27 +392,32 @@ def mix_kernel4(G, eps, N, Q, weighted, q8=False, split=0):
         t.append(_store4(G, out, f"o{j}"))
         if q8:
             t.append(_store_q84(G, out, f"oq{j}"))
+        if f16:
+            t.append(_store_f164(G, [out], f"oh{j}", f"scales_o{j}"))
     t.append("  kernel.return\n}\n")
     return "".join(t)
 
 
-def mix_name(N, Q, weighted, q8=False, split=0):
-    return f"g_ik_mix_n{N}_q{Q}" + (f"_s{split}" if split else "") + ("_w" if weighted else "") + ("_q8" if q8 else "")
+def mix_name(N, Q, weighted, q8=False, split=0, f16=False):
+    return (f"g_ik_mix_n{N}_q{Q}" + (f"_s{split}" if split else "") + ("_w" if weighted else "") + ("_q8" if q8 else "")
+            + ("_f16" if f16 else ""))
 
 
-def mix_kernel(G, eps, N, Q, weighted, q8=False):
+def mix_kernel(G, eps, N, Q, weighted, q8=False, f16=False):
     """out_j[t] = sum_n softmax_n(rms(s_n[t]) . query_j / sqrt(H)) rms(s_n[t]) (llama.cpp inkling2 mix(): the states
     are the earlier blocks and the current state, each RMS-normalized with eps 1e-6); weighted: out_j times
     rmsnorm(out_j) * w_j instead (the input norm that follows the mix). Query rows qrow.. of the query tensor.
-    q8 (weighted): also the int8 copy of each out_j into %oq_j (_store_q8)."""
+    q8 (weighted): also the int8 copy of each out_j into %oq_j (_store_q8). f16 (weighted, prefill): also each out_j's
+    GEMM operand, g_row_scale_f16's f16 row and scale, into %oh_j / %scales_o_j."""
     H, HG = G["H"], G["H"] // 32
-    assert weighted or not q8
+    assert weighted or not (q8 or f16)
     if ROWS4:
-        return mix_kernel4(G, eps, N, Q, weighted, q8)
-    name = mix_name(N, Q, weighted, q8)
+        return mix_kernel4(G, eps, N, Q, weighted, q8, f16=f16)
+    name = mix_name(N, Q, weighted, q8, f16=f16)
     params = ("%qrow_arg: index, " + ", ".join(f"%s{n}: buffer" for n in range(N)) + ", %query: buffer, "
               + ", ".join(f"%o{j}: buffer" for j in range(Q)) + "".join(f", %w{j}: buffer" for j in range(Q) if weighted)
-              + "".join(f", %oq{j}: buffer" for j in range(Q) if q8))
+              + "".join(f", %oq{j}: buffer" for j in range(Q) if q8)
+              + "".join(f", %oh{j}: buffer, %scales_o{j}: buffer" for j in range(Q) if f16))
     t = [f"// {name}: depth attention over {N} states with {Q} queries" + (" (then RMSNorm * w)" if weighted else "") + "\n",
          _def(name, params, wg=_row_wg(G)) + _rows(G, eps) + (Q8_CONSTS if q8 else "") + f"""  %qrow = index.assume %qrow_arg [range(%qrow_arg, 0, 63)] : index
   %qbytes = index.constant {H * 4} : offset
@@ -379,26 +456,38 @@ def mix_kernel(G, eps, N, Q, weighted, q8=False):
         t.append(_store_row(G, out, f"o{j}", f"w{j}" if weighted else None))
         if q8:
             t.append(_store_q8(G, out, f"oq{j}", f"w{j}"))
+        if f16:
+            t.append(_store_f16(G, out, f"oh{j}", f"scales_o{j}", f"w{j}"))
     t.append("  kernel.return\n}\n")
     return "".join(t)
 
 
-def norm_kernel(G, eps, q8=False):
-    """out = rmsnorm(x) * w; q8: and its int8 copy into %outq (_store_q8)."""
-    name = "g_ik_norm_q8" if q8 else "g_ik_norm"
+def norm_kernel(G, eps, q8=False, f16=False):
+    """out = rmsnorm(x) * w; q8: and its int8 copy into %outq (_store_q8); f16 (prefill): and its GEMM operand,
+    g_row_scale_f16's f16 row and scale, into %out16 / %scales."""
+    name = "g_ik_norm" + ("_q8" if q8 else "") + ("_f16" if f16 else "")
     if ROWS4:
-        return (f"// {name}: out = rmsnorm(x) * w\n" + _def(name, "%x: buffer, %out: buffer, %w: buffer" + (", %outq: buffer" if q8 else ""))
+        return (f"// {name}: out = rmsnorm(x) * w\n"
+                + _def(name, "%x: buffer, %out: buffer, %w: buffer" + (", %outq: buffer" if q8 else "") + (", %out16: buffer, %scales: buffer" if f16 else ""))
                 + _rows4(G, eps) + (Q4_CONSTS if q8 else "") + _load4(G, "x", "xv") + _rms4(G, "xv", "y", "%eps")
                 + _weighted4(G, "y", "w", "yw") + _store4(G, "yw", "out") + (_store_q84(G, "yw", "outq") if q8 else "")
-                + "  kernel.return\n}\n")
+                + (_store_f164(G, ["yw"], "out16", "scales") if f16 else "") + "  kernel.return\n}\n")
+    assert not f16, "g_ik_norm_f16: vec4 row layout (IK_ROWS4=1)"
     return (f"// {name}: out = rmsnorm(x) * w\n" + _def(name, "%x: buffer, %out: buffer, %w: buffer" + (", %outq: buffer" if q8 else ""), wg=_row_wg(G))
             + _rows(G, eps) + (Q8_CONSTS if q8 else "") + _load_row(G, "x", "xv") + _rms("xv", "y", "%eps") + _store_row(G, "y", "out", "w")
             + (_store_q8(G, "y", "outq", "w") if q8 else "") + "  kernel.return\n}\n")
 
 
-def cat_kernel(G, eps):
-    """cat[t] = [rms(a[t]); rms(m[t])] (the loop controller's input, eps 1e-6)."""
+def cat_kernel(G, eps, f16=False):
+    """cat[t] = [rms(a[t]); rms(m[t])] (the loop controller's input, eps 1e-6). f16 (g_ik_cat_f16, vec4 layout): the
+    GEMM operand only, g_row_scale_f16's f16 row of cat and its scale, into %cat16 / %scales (no f32 cat)."""
     HG = G["H"] // 32
+    if f16:
+        assert ROWS4, "g_ik_cat_f16: vec4 row layout (IK_ROWS4=1)"
+        return ("// g_ik_cat_f16: cat = [rms(a); rms(m)] as the GEMM's f16 rows and row scales\n"
+                + _def("g_ik_cat_f16", "%a: buffer, %m: buffer, %cat16: buffer, %scales: buffer") + _rows4(G, eps)
+                + _load4(G, "a", "av") + _rms4(G, "av", "an") + _load4(G, "m", "mv") + _rms4(G, "mv", "mn")
+                + _store_f164(G, ["an", "mn"], "cat16", "scales") + "  kernel.return\n}\n")
     if ROWS4:
         S, NC, _ = _g4(G)
         return ("// g_ik_cat: cat = [rms(a); rms(m)]\n" + _def("g_ik_cat", "%a: buffer, %m: buffer, %cat: buffer") + _rows4(G, eps)
@@ -428,16 +517,32 @@ CTRL_APPLY = """  %one32 = vector.splatf 1.0 : vector<32xf32>
 """
 
 
-def ctrl_kernel(G, eps, q8=False):
+def ctrl_kernel(G, eps, q8=False, f16=False):
     """out = rmsnorm((1 - tanh(f)) * a + tanh(g) * m) * w: the loop controller's output (llama.cpp control()) and the
-    input norm that follows it. q8: also its int8 copy into %outq (_store_q8)."""
-    name = "g_ik_ctrl_q8" if q8 else "g_ik_ctrl"
+    input norm that follows it. q8: also its int8 copy into %outq (_store_q8); f16 (prefill): also its GEMM operand,
+    g_row_scale_f16's f16 row and scale, into %out16 / %scales."""
+    name = "g_ik_ctrl" + ("_q8" if q8 else "") + ("_f16" if f16 else "")
+    params = "%a: buffer, %m: buffer, %gn: buffer, %fg: buffer, %w: buffer, %out: buffer" + (", %outq: buffer" if q8 else "") + (
+        ", %out16: buffer, %scales: buffer" if f16 else "")
+    if ROWS4:
+        NC = _g4(G)[1]
+        apply = "  %one4 = vector.splatf 1.0 : vector<4xf32>\n" + "".join(
+            f"  %tg_{c} = vector.tanhf<afn> %gv_{c} : vector<4xf32>\n  %tf_{c} = vector.tanhf<afn> %fv_{c} : vector<4xf32>\n"
+            f"  %keep_{c} = vector.subf %one4, %tf_{c} : vector<4xf32>\n  %ka_{c} = vector.mulf %keep_{c}, %av_{c} : vector<4xf32>\n"
+            f"  %gm_{c} = vector.mulf %tg_{c}, %mv_{c} : vector<4xf32>\n  %cv_{c} = vector.addf %ka_{c}, %gm_{c} : vector<4xf32>\n"
+            for c in range(NC))
+        return (f"// {name}: out = rmsnorm((1 - tanh f) a + tanh(g) m) * w\n" + _def(name, params) + _rows4(G, eps) + (Q4_CONSTS if q8 else "")
+                + _load4(G, "a", "av") + _load4(G, "m", "mv") + _load4(G, "gn", "gv") + _load4(G, "fg", "fv") + apply
+                + _rms4(G, "cv", "y", "%eps") + _weighted4(G, "y", "w", "yw") + _store4(G, "yw", "out")
+                + (_store_q84(G, "yw", "outq") if q8 else "") + (_store_f164(G, ["yw"], "out16", "scales") if f16 else "")
+                + "  kernel.return\n}\n")
     return (f"// {name}: out = rmsnorm((1 - tanh f) a + tanh(g) m) * w\n"
-            + _def(name, "%a: buffer, %m: buffer, %gn: buffer, %fg: buffer, %w: buffer, %out: buffer" + (", %outq: buffer" if q8 else ""), wg=_row_wg(G))
+            + _def(name, "%a: buffer, %m: buffer, %gn: buffer, %fg: buffer, %w: buffer, %out: buffer" + (", %outq: buffer" if q8 else "")
+                   + (", %out16: buffer, %scales: buffer" if f16 else ""), wg=_row_wg(G))
             + _rows(G, eps) + (Q8_CONSTS if q8 else "")
             + _load_row(G, "a", "av") + _load_row(G, "m", "mv") + _load_row(G, "gn", "gv") + _load_row(G, "fg", "fv") + CTRL_APPLY
             + _rms("cv", "y", "%eps") + _store_row(G, "y", "out", "w") + (_store_q8(G, "y", "outq", "w") if q8 else "")
-            + "  kernel.return\n}\n")
+            + (_store_f16(G, "y", "out16", "scales", "w") if f16 else "") + "  kernel.return\n}\n")
 
 
 def ctrl_lr_kernel(G):
@@ -490,6 +595,312 @@ kernel.def export("g_ik_ctrl_lr") @g_ik_ctrl_lr(%tokens: index) {{
   kernel.return
 }}
 """)
+    return "".join(t)
+
+
+def ctrl_up_kernel(G):
+    """g_ik_ctrl_up: g_ik_ctrl_lr for prefill epochs, c = (1 - tanh(hd Wf^T)) a + tanh(hd Wg^T) m with both low-rank
+    up-projections as WMMA tiles of 64 tokens x 64 channels (4 waves of 32 x 32): hd (as f16) and the two [64, rank]
+    weight slices staged through LDS 64 columns at a time, the apply on the accumulators. The up GEMMs wrote gain and
+    forget [t, H] rows that the apply read back (19 + 72 ms of a 2.4k-token prefill with the norm, this + g_ik_norm_f16
+    ~45 ms)."""
+    H, R = G["H"], G["gate_rank"]
+    assert H % 64 == 0 and R % 64 == 0
+    RS = R // 64
+    t = [f"""// g_ik_ctrl_up: c = (1 - tanh(hd Wf^T)) a + tanh(hd Wg^T) m, 64 tokens x 64 channels per workgroup (WMMA)
+kernel.def export("g_ik_ctrl_up") @g_ik_ctrl_up(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c63 = index.constant 63 : index
+  %c64 = index.constant 64 : index
+  %c128 = index.constant 128 : index
+  %cb = index.constant {H // 64} : index
+  %t63 = index.add %tokens, %c63 : index
+  %tt = index.div %t63, %c64 : index
+  kernel.launch.config workgroups(%cb, %tt, %c1) workgroup_size(%c128, %c1, %c1) : index
+}} launch(%tokens_arg: index, %info: buffer, %a: buffer, %m: buffer, %hd: buffer, %wg: buffer, %wf: buffer, %out: buffer) {{
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %blk = kernel.workgroup.id<x> : index
+  %tt_id = kernel.workgroup.id<y> : index
+  %tid_raw = kernel.workitem.id<x> : index
+  %tid = index.assume %tid_raw [range(%tid_raw, 0, 127)] : index
+  %sg_raw = kernel.subgroup.id : index
+  %sg = index.assume %sg_raw [range(%sg_raw, 0, 3)] : index
+  %lane_raw = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_raw [range(%lane_raw, 0, 31)] : index
+  %c0 = index.constant 0 : index
+  %c2 = index.constant 2 : index
+  %c16 = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %c64 = index.constant 64 : index
+  %zero = index.constant 0 : offset
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
+  %zero32h = vector.splatf 0.0 : vector<32xf16>
+  %one8 = vector.splatf 1.0 : vector<8xf32>
+  %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
+  %t_base = index.mul %tt_id, %c64 : index
+  %c_base = index.mul %blk, %c64 : index
+  %sr = index.div %tid, %c2 : index
+  %sh = index.rem %tid, %c2 : index
+  %sc = index.mul %sh, %c32 : index
+  %zt_raw = index.add %t_base, %sr : index
+  %zt_ok = index.cmp ult, %zt_raw, %tokens : index
+  %zt_cl = scf.select %zt_ok, %zt_raw, %c0 : index
+  %zt = index.assume %zt_cl [lt(%zt_cl, %tokens)] : index
+{_tile_live("%zt_ok", "%zt", "%zt_in")}  scf.if %tile_live {{
+  %wc_raw = index.add %c_base, %sr : index
+  %wc = index.assume %wc_raw [range(%wc_raw, 0, {H - 1})] : index
+  %lds_sz = index.constant 9216 : offset
+  %z_lds = buffer.alloca<workgroup> align(16) %lds_sz : buffer
+  %wg_lds = buffer.alloca<workgroup> align(16) %lds_sz : buffer
+  %wf_lds = buffer.alloca<workgroup> align(16) %lds_sz : buffer
+  %zl_v = buffer.view %z_lds[%zero] : buffer -> view<64x72xf16>
+  %gl_v = buffer.view %wg_lds[%zero] : buffer -> view<64x72xf16>
+  %fl_v = buffer.view %wf_lds[%zero] : buffer -> view<64x72xf16>
+  %zv = buffer.view %hd[%zero] : buffer -> view<[%tokens]x{RS}x2x32xf32>
+  %wgv = buffer.view %wg[%zero] : buffer -> view<{H}x{RS}x2x32xbf16>
+  %wfv = buffer.view %wf[%zero] : buffer -> view<{H}x{RS}x2x32xbf16>
+  %wr = index.div %sg, %c2 : index
+  %wcg = index.rem %sg, %c2 : index
+  %wrow0 = index.mul %wr, %c32 : index
+  %wrow1 = index.add %wrow0, %c16 : index
+  %wcol0 = index.mul %wcg, %c32 : index
+  %lcol = index.rem %lane, %c16 : index
+  %lhalf = index.div %lane, %c16 : index
+  %rc0 = index.add %wcol0, %lcol : index
+  %rc1 = index.add %rc0, %c16 : index
+"""]
+    acc = {k: "%init" for k in ("g00", "g01", "g10", "g11", "f00", "f01", "f10", "f11")}
+    for r in range(RS):
+        if r:
+            t.append("  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)\n")
+        t.append(f"""  %zh32_{r} = scf.if %zt_in -> (vector<32xf16>) {{
+    %zf_{r} = vector.load %zv[%zt, {r}, %sh, %c0] : view<[%tokens]x{RS}x2x32xf32> -> vector<32xf32>
+    %zh_{r} = vector.fptrunc %zf_{r} : vector<32xf32> to vector<32xf16>
+    scf.yield %zh_{r} : vector<32xf16>
+  }} else {{
+    scf.yield %zero32h : vector<32xf16>
+  }}
+  vector.store %zh32_{r}, %zl_v[%sr, %sc] : vector<32xf16>, view<64x72xf16>
+""")
+        for x, v, l in (("g", "wgv", "gl_v"), ("f", "wfv", "fl_v")):
+            t.append(f"""  %w{x}b_{r} = vector.load %{v}[%wc, {r}, %sh, %c0] : view<{H}x{RS}x2x32xbf16> -> vector<32xbf16>
+  %w{x}f_{r} = vector.extf %w{x}b_{r} : vector<32xbf16> to vector<32xf32>
+  %w{x}h_{r} = vector.fptrunc %w{x}f_{r} : vector<32xf32> to vector<32xf16>
+  vector.store %w{x}h_{r}, %{l}[%sr, %sc] : vector<32xf16>, view<64x72xf16>
+""")
+        t.append("  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)\n")
+        for s in range(4):
+            k, col = f"{r}_{s}", ("%c0", "%c16", "%c32", f"%k48_{r}")[s]
+            if s == 3:
+                t.append(f"  %k48_{r} = index.constant 48 : index\n")
+            t.append(f"""  %l0_{k} = vector.fragment.load<lhs> %zl_v[%wrow0, {col}] shape [%c16, %c16] : view<64x72xf16> -> vector<16xf16>
+  %l1_{k} = vector.fragment.load<lhs> %zl_v[%wrow1, {col}] shape [%c16, %c16] : view<64x72xf16> -> vector<16xf16>
+""")
+            for x, l in (("g", "gl_v"), ("f", "fl_v")):
+                t.append(f"""  %{x}0v_{k} = vector.load %{l}[%rc0, {col}] : view<64x72xf16> -> vector<16xf16>
+  %{x}0f_{k} = vector.fragment<rhs> %{x}0v_{k} shape [%c16, %c16] : vector<16xf16>
+  %{x}1v_{k} = vector.load %{l}[%rc1, {col}] : view<64x72xf16> -> vector<16xf16>
+  %{x}1f_{k} = vector.fragment<rhs> %{x}1v_{k} shape [%c16, %c16] : vector<16xf16>
+""")
+                for i in "01":
+                    for j in "01":
+                        nm = f"%m{x}{i}{j}_{k}"
+                        t.append(f"  {nm} = vector.mma %l{i}_{k}, %{x}{j}f_{k}, {acc[x + i + j]} : vector<16xf16>, vector<16xf16>, vector<8xf32>\n")
+                        acc[x + i + j] = nm
+    t.append(f"""  %av = buffer.view %a[%zero] : buffer -> view<[%tokens]x{H}xf32>
+  %mv = buffer.view %m[%zero] : buffer -> view<[%tokens]x{H}xf32>
+  %ov = buffer.view %out[%zero] : buffer -> view<[%tokens]x{H}xf32>
+  %ch0_raw = index.add %c_base, %rc0 : index
+  %ch0 = index.assume %ch0_raw [range(%ch0_raw, 0, {H - 1})] : index
+  %ch1_raw = index.add %c_base, %rc1 : index
+  %ch1 = index.assume %ch1_raw [range(%ch1_raw, 0, {H - 1})] : index
+  %rt0 = index.add %t_base, %wrow0 : index
+  %rt1 = index.add %t_base, %wrow1 : index
+""")
+    for i in "01":
+        for j in "01":
+            t.append(f"  %tg{i}{j} = vector.tanhf<afn> {acc['g' + i + j]} : vector<8xf32>\n"
+                     f"  %tf{i}{j} = vector.tanhf<afn> {acc['f' + i + j]} : vector<8xf32>\n"
+                     f"  %kp{i}{j} = vector.subf %one8, %tf{i}{j} : vector<8xf32>\n")
+    for i in "01":   # accumulator element e of row block i: token rt_i + lane / 16 + 2e, channel ch_j
+        for e in range(8):
+            k = f"{i}_{e}"
+            t.append(f"""  %eo{k} = index.constant {2 * e} : index
+  %ta{k} = index.add %rt{i}, %lhalf : index
+  %tr{k} = index.add %ta{k}, %eo{k} : index
+  %tin{k} = index.cmp ult, %tr{k}, %tokens : index
+  scf.if %tin{k} {{
+    %tk{k} = index.assume %tr{k} [lt(%tr{k}, %tokens)] : index
+    %ec{k} = index.constant {e} : index
+""")
+            for j in "01":
+                q = f"{j}_{k}"
+                t.append(f"""    %xa{q} = view.load %av[%tk{k}, %ch{j}] : view<[%tokens]x{H}xf32> -> f32
+    %xm{q} = view.load %mv[%tk{k}, %ch{j}] : view<[%tokens]x{H}xf32> -> f32
+    %g{q} = vector.extract %tg{i}{j}[%ec{k}] : vector<8xf32> -> f32
+    %p{q} = vector.extract %kp{i}{j}[%ec{k}] : vector<8xf32> -> f32
+    %pa{q} = scalar.mulf %p{q}, %xa{q} : f32
+    %y{q} = scalar.fmaf %g{q}, %xm{q}, %pa{q} : f32
+    view.store %y{q}, %ov[%tk{k}, %ch{j}] : f32, view<[%tokens]x{H}xf32>
+""")
+            t.append("  }\n")
+    t.append("  }\n  kernel.return\n}\n")
+    return "".join(t)
+
+
+def _tile_live(ok, tok, live):
+    """A 64-token tile kernel's padding skip (gen_llm.live_row_skip for tiles): `live` = row `tok` (in range: `ok`) is
+    live (%info word 2 != 0), %tile_live = any row of the workgroup's tile is."""
+    return f"""  %iv = buffer.view %info[%zero] : buffer -> view<[%tokens]x4xi32>
+  %lv_word = view.load %iv[{tok}, 2] : view<[%tokens]x4xi32> -> i32
+  %lv_dead = scalar.constant 0 : i32
+  %lv_one = scalar.constant 1 : i32
+  %lv_row = scalar.cmpi ne, %lv_word, %lv_dead : i32
+  {live} = scalar.andi {ok}, %lv_row : i1
+  %lv_i32 = scf.select {live}, %lv_one, %lv_dead : i32
+  %lv_any = kernel.workgroup.reduce<addi> %lv_i32 : i32
+  %tile_live = scalar.cmpi ne, %lv_any, %lv_dead : i32
+"""
+
+
+def proj_name(K, N):
+    return f"g_ik_proj_bf16_k{K}_n{N}"
+
+
+def proj_kernel(K, N):
+    """y[t] = W x[t] for a narrow bf16 W ([N <= 32, K], the attention sink and dynamic-conv projections) over a prefill
+    epoch, from x's GEMM operand (x16 rows and their [scale, inverse]): a WMMA tile of 64 tokens x 32 outputs per
+    workgroup (4 waves of 16 tokens), x16 and W (as f16) staged through LDS 64 columns at a time, y = acc * inverse.
+    The 4-token matvec re-read every activation block once per row group (0.46 ms per 24-row projection of 2.4k
+    tokens), a wave per f32 token row re-read W once per token (0.29 ms)."""
+    assert K % 64 == 0 and N <= 32
+    KS, name = K // 64, proj_name(K, N)
+    t = [f"""// {name}: y = W x, 64 tokens x 32 outputs per workgroup (WMMA)
+kernel.def export("{name}") @{name}(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c63 = index.constant 63 : index
+  %c64 = index.constant 64 : index
+  %c128 = index.constant 128 : index
+  %t63 = index.add %tokens, %c63 : index
+  %tiles = index.div %t63, %c64 : index
+  kernel.launch.config workgroups(%tiles, %c1, %c1) workgroup_size(%c128, %c1, %c1) : index
+}} launch(%tokens_arg: index, %info: buffer, %x16: buffer, %scales: buffer, %w: buffer, %y: buffer) {{
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %tile = kernel.workgroup.id<x> : index
+  %tid_raw = kernel.workitem.id<x> : index
+  %tid = index.assume %tid_raw [range(%tid_raw, 0, 127)] : index
+  %sg_raw = kernel.subgroup.id : index
+  %sg = index.assume %sg_raw [range(%sg_raw, 0, 3)] : index
+  %lane_raw = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_raw [range(%lane_raw, 0, 31)] : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c4 = index.constant 4 : index
+  %c16 = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %c48 = index.constant 48 : index
+  %c64 = index.constant 64 : index
+  %cks = index.constant {KS} : index
+  %cN = index.constant {N} : index
+  %zero = index.constant 0 : offset
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
+  %zero16h = vector.splatf 0.0 : vector<16xf16>
+  %zero32h = vector.splatf 0.0 : vector<32xf16>
+  %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
+  %tok_base = index.mul %tile, %c64 : index
+  %xr = index.div %tid, %c2 : index
+  %xh = index.rem %tid, %c2 : index
+  %xc = index.mul %xh, %c32 : index
+  %xt_raw = index.add %tok_base, %xr : index
+  %x_in = index.cmp ult, %xt_raw, %tokens : index
+  %xt_cl = scf.select %x_in, %xt_raw, %c0 : index
+  %xt = index.assume %xt_cl [lt(%xt_cl, %tokens)] : index
+{_tile_live("%x_in", "%xt", "%x_ok")}  scf.if %tile_live {{
+  %xv = buffer.view %x16[%zero] : buffer -> view<[%tokens]x{KS}x2x32xf16>
+  %sv = buffer.view %scales[%zero] : buffer -> view<[%tokens]x2xf32>
+  %wv = buffer.view %w[%zero] : buffer -> view<{N}x{KS}x4x16xbf16>
+  %ov = buffer.view %y[%zero] : buffer -> view<[%tokens]x{N}xf32>
+  %xl_sz = index.constant 9216 : offset
+  %wl_sz = index.constant 4608 : offset
+  %x_lds = buffer.alloca<workgroup> align(16) %xl_sz : buffer
+  %w_lds = buffer.alloca<workgroup> align(16) %wl_sz : buffer
+  %xl_v = buffer.view %x_lds[%zero] : buffer -> view<64x72xf16>
+  %wl_v = buffer.view %w_lds[%zero] : buffer -> view<32x72xf16>
+  %wr = index.div %tid, %c4 : index
+  %wq = index.rem %tid, %c4 : index
+  %wc = index.mul %wq, %c16 : index
+  %wr_ok = index.cmp ult, %wr, %cN : index
+  %wr_cl = scf.select %wr_ok, %wr, %c0 : index
+  %wr_b = index.assume %wr_cl [lt(%wr_cl, {N})] : index
+  %wrow = index.mul %sg, %c16 : index
+  %lcol = index.rem %lane, %c16 : index
+  %lhalf = index.div %lane, %c16 : index
+  %lcol16 = index.add %lcol, %c16 : index
+  %a0, %a1 = scf.for %ks = [%c0 to %cks step %c1](%acc0 = %init : vector<8xf32>, %acc1 = %init : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>) {{
+    %kb = index.assume %ks [range(%ks, 0, {KS - 1})] : index
+    %xh32 = scf.if %x_ok -> (vector<32xf16>) {{
+      %xr32 = vector.load %xv[%xt, %kb, %xh, %c0] : view<[%tokens]x{KS}x2x32xf16> -> vector<32xf16>
+      scf.yield %xr32 : vector<32xf16>
+    }} else {{
+      scf.yield %zero32h : vector<32xf16>
+    }}
+    vector.store %xh32, %xl_v[%xr, %xc] : vector<32xf16>, view<64x72xf16>
+    %wh16 = scf.if %wr_ok -> (vector<16xf16>) {{
+      %wb16 = vector.load %wv[%wr_b, %kb, %wq, %c0] : view<{N}x{KS}x4x16xbf16> -> vector<16xbf16>
+      %wf16 = vector.extf %wb16 : vector<16xbf16> to vector<16xf32>
+      %wh = vector.fptrunc %wf16 : vector<16xf32> to vector<16xf16>
+      scf.yield %wh : vector<16xf16>
+    }} else {{
+      scf.yield %zero16h : vector<16xf16>
+    }}
+    vector.store %wh16, %wl_v[%wr, %wc] : vector<16xf16>, view<32x72xf16>
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+"""]
+    a0, a1 = "%acc0", "%acc1"
+    for s, col in enumerate(("%c0", "%c16", "%c32", "%c48")):
+        t.append(f"""    %lx_{s} = vector.fragment.load<lhs> %xl_v[%wrow, {col}] shape [%c16, %c16] : view<64x72xf16> -> vector<16xf16>
+    %w0v_{s} = vector.load %wl_v[%lcol, {col}] : view<32x72xf16> -> vector<16xf16>
+    %w0f_{s} = vector.fragment<rhs> %w0v_{s} shape [%c16, %c16] : vector<16xf16>
+    %w1v_{s} = vector.load %wl_v[%lcol16, {col}] : view<32x72xf16> -> vector<16xf16>
+    %w1f_{s} = vector.fragment<rhs> %w1v_{s} shape [%c16, %c16] : vector<16xf16>
+    %m0_{s} = vector.mma %lx_{s}, %w0f_{s}, {a0} : vector<16xf16>, vector<16xf16>, vector<8xf32>
+    %m1_{s} = vector.mma %lx_{s}, %w1f_{s}, {a1} : vector<16xf16>, vector<16xf16>, vector<8xf32>
+""")
+        a0, a1 = f"%m0_{s}", f"%m1_{s}"
+    t.append(f"""    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    scf.yield {a0}, {a1} : vector<8xf32>, vector<8xf32>
+  }}
+  %rt = index.add %tok_base, %wrow : index
+  %rl = index.add %rt, %lhalf : index
+  %c0_ok = index.cmp ult, %lcol, %cN : index
+  %c1_ok = index.cmp ult, %lcol16, %cN : index
+  %c0_cl = scf.select %c0_ok, %lcol, %c0 : index
+  %c1_cl = scf.select %c1_ok, %lcol16, %c0 : index
+  %c0_b = index.assume %c0_cl [lt(%c0_cl, {N})] : index
+  %c1_b = index.assume %c1_cl [lt(%c1_cl, {N})] : index
+""")
+    for e in range(8):   # accumulator element e: token row 2e + lane / 16, output column lane % 16 (+ 16)
+        t.append(f"""  %eo{e} = index.constant {2 * e} : index
+  %tr{e} = index.add %rl, %eo{e} : index
+  %tin{e} = index.cmp ult, %tr{e}, %tokens : index
+  scf.if %tin{e} {{
+    %tk{e} = index.assume %tr{e} [lt(%tr{e}, %tokens)] : index
+    %inv{e} = view.load %sv[%tk{e}, %c1] : view<[%tokens]x2xf32> -> f32
+    %ec{e} = index.constant {e} : index
+    %v0_{e} = vector.extract %a0[%ec{e}] : vector<8xf32> -> f32
+    %v1_{e} = vector.extract %a1[%ec{e}] : vector<8xf32> -> f32
+    %s0_{e} = scalar.mulf %v0_{e}, %inv{e} : f32
+    %s1_{e} = scalar.mulf %v1_{e}, %inv{e} : f32
+    scf.if %c0_ok {{
+      view.store %s0_{e}, %ov[%tk{e}, %c0_b] : f32, view<[%tokens]x{N}xf32>
+    }}
+    scf.if %c1_ok {{
+      view.store %s1_{e}, %ov[%tk{e}, %c1_b] : f32, view<[%tokens]x{N}xf32>
+    }}
+  }}
+""")
+    t.append("  }\n  kernel.return\n}\n")
     return "".join(t)
 
 
@@ -1565,11 +1976,15 @@ def kernels(g):
         elif kind == "norm":
             T.append(norm_kernel(G, eps, *args))
         elif kind == "cat":
-            T.append(cat_kernel(G, eps))
+            T.append(cat_kernel(G, eps, *args))
         elif kind == "ctrl":
             T.append(ctrl_kernel(G, eps, *args))
         elif kind == "ctrl_lr":
             T.append(ctrl_lr_kernel(G))
+        elif kind == "ctrl_up":
+            T.append(ctrl_up_kernel(G))
+        elif kind == "proj":
+            T.append(proj_kernel(*args))
         elif kind == "qr":
             T.append(qr_kernel(G, *args))
         elif kind == "kv":
@@ -1642,19 +2057,36 @@ def program(g):
         pool.append(p)
         return p
 
-    def mix(states, qtensor, qrow, Q, outs, weights=None, q8=False):
+    def f16_of(x):   # the GEMM operand of activation x (gen_llm.linear's x16 naming) and its row scales
+        return ("%h16", "%s_h") if x == "%h" else (f"{x}16", f"%s{x[1:]}")
+
+    def gap_rows(outs, q8):
+        """The non-%gemm branch of a fused producer: its outputs' usual row-scale blocks, dead code here, which
+        gen_draft.small_gemm turns into `scf.if %mm` (verification epochs of 5..63 tokens take the GEMMs too)."""
+        return "".join("  " + ln + "\n" for o in outs
+                       for ln in (rows_pq if q8 else rows)(o, f16_of(o)[1], f16_of(o)[0]).rstrip("\n").split("\n"))
+
+    def mix(states, qtensor, qrow, Q, outs, weights=None, q8=False, f16=False):
+        """f16 (weighted, IK_F16_FUSE): prefill epochs launch the _f16 variant, which also writes each output's GEMM
+        operand (f16 row and scale): no g_row_scale_f16 after it (the caller emits none for these outputs)."""
         N = len(states)
         q8 = q8 and PQ
-        USED.add(("mix", (N, Q, bool(weights), q8)))
         qv = f"%ik_q_{qtensor.replace('.', '_')}"
         rows_n = tbytes(qtensor) // 4 // H
         t = fpar(qv, qtensor)
-        args = (["%t", f"%ik_c{qrow}"] + list(states) + [qv] + list(outs) + list(weights or [])
-                + [f"{o}16q" for o in outs if q8])
-        types = (["index", "index"] + ["buffer"] * N + [f"view<{rows_n * H}xf32>"] + ["buffer"] * Q
-                 + [f"view<{H}xf32>"] * len(weights or []) + ["buffer"] * (Q if q8 else 0))
         consts.add(qrow)
-        return t + f"  kernel.launch @{mix_name(N, Q, bool(weights), q8)}[%t]({', '.join(args)}) : [index]({', '.join(types)})\n"
+
+        def launch(fused, ind="  "):
+            USED.add(("mix", (N, Q, bool(weights), q8, fused)))
+            args = (["%t", f"%ik_c{qrow}"] + list(states) + [qv] + list(outs) + list(weights or [])
+                    + [f"{o}16q" for o in outs if q8] + [a for o in outs if fused for a in f16_of(o)])
+            types = (["index", "index"] + ["buffer"] * N + [f"view<{rows_n * H}xf32>"] + ["buffer"] * Q
+                     + [f"view<{H}xf32>"] * len(weights or []) + ["buffer"] * (Q if q8 else 0) + ["buffer"] * (2 * Q if fused else 0))
+            return f"{ind}kernel.launch @{mix_name(N, Q, bool(weights), q8, f16=fused)}[%t]({', '.join(args)}) : [index]({', '.join(types)})\n"
+        if not (f16 and F16_FUSE):
+            return t + launch(False)
+        assert weights
+        return t + f"  scf.if %gemm {{\n{launch(True, '    ')}  }} else {{\n{launch(False, '    ')}{gap_rows(outs, q8)}  }}\n"
 
     def mix_pair(states, qtensors, qrow, outs):
         """Two 2-query mixes of the same states (query tensors qtensors, row qrow of each) as one launch."""
@@ -1668,29 +2100,54 @@ def program(g):
         return t + f"  kernel.launch @{mix_name(N, 4, False, False, 2)}[%t]({', '.join(args)}) : [index]({', '.join(types)})\n"
 
     def control(il, b, a, m, module, w, outbuf):
-        """outbuf = rmsnorm(control(a, m)) * w (llama.cpp control() with the next input norm), and its int8 copy (PQ)."""
-        USED.add(("cat", ())); USED.add(("ctrl", (PQ,)))
+        """outbuf = rmsnorm(control(a, m)) * w (llama.cpp control() with the next input norm), and its int8 copy (PQ).
+        IK_F16_FUSE: prefill epochs write the GEMM operands (cat's and outbuf's f16 rows and scales) from g_ik_cat_f16
+        and g_ik_ctrl*_f16: the caller emits no g_row_scale_f16 for outbuf."""
+        USED.add(("cat", ()))
         nmod = ("attn", "k", "v", "mlp")[module]
         dn, gn, fn = (f"{b}loop_{nmod}_{x}.weight" for x in ("down", "gain", "forget"))
         vd, vg, vf = (f"%ik_l{x}_{il}_{module}" for x in ("d", "g", "f"))
         t = par(vd, dn) + par(vg, gn) + par(vf, fn)
-        t += f"  kernel.launch @g_ik_cat[%t](%t, {a}, {m}, %ik_cat) : [index](index, buffer, buffer, buffer)\n"
-        t += rows("%ik_cat", "%sik_cat", "%ik_cat16", "%ik_n2h")
+        cat = f"kernel.launch @g_ik_cat[%t](%t, {a}, {m}, %ik_cat) : [index](index, buffer, buffer, buffer)\n"
+        if F16_FUSE:
+            USED.add(("cat", (True,)))
+            t += (f"  scf.if %gemm {{\n    kernel.launch @g_ik_cat_f16[%t](%t, {a}, {m}, %ik_cat16, %sik_cat) : [index](index, buffer, buffer, buffer, buffer)\n"
+                  f"  }} else {{\n    {cat}" + "".join("  " + ln + "\n" for ln in rows("%ik_cat", "%sik_cat", "%ik_cat16", "%ik_n2h").rstrip("\n").split("\n"))
+                  + "  }\n")
+        else:
+            t += "  " + cat + rows("%ik_cat", "%sik_cat", "%ik_cat16", "%ik_n2h")
         t += "  " + lin(fmt_of(dn), "%ik_cat", "%sik_cat", vd, tbytes(dn), "%ik_hd", "%ik_n2h", "%ik_nrank", 2 * H) + "\n"
-        t += rows("%ik_hd", "%sik_hd", "%ik_hd16", "%ik_nrank")
+        lr = fmt_of(gn) == fmt_of(fn) == "bf16"
+        up_mma = lr and CTRL_UP and F16_FUSE
+        if not up_mma:
+            t += rows("%ik_hd", "%sik_hd", "%ik_hd16", "%ik_nrank")
         q, qt = (f", {outbuf}16q", ", buffer") if PQ else ("", "")
         sfx = "_q8" if PQ else ""
-        up = ("  " + lin(fmt_of(gn), "%ik_hd", "%sik_hd", vg, tbytes(gn), "%ik_gn", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
-              + "  " + lin(fmt_of(fn), "%ik_hd", "%sik_hd", vf, tbytes(fn), "%ik_fg", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
-              + f"  kernel.launch @g_ik_ctrl{sfx}[%t](%t, {a}, {m}, %ik_gn, %ik_fg, {w}, {outbuf}{q}) : "
-              f"[index](index, buffer, buffer, buffer, buffer, view<{H}xf32>, buffer{qt})\n")
-        if not (fmt_of(gn) == fmt_of(fn) == "bf16"):
-            return t + up
+        lr_launch = (f"kernel.launch @g_ik_ctrl_lr[%t](%t, {a}, {m}, %ik_hd, {vg}, {vf}, %ik_gn) : "
+                     f"[index](index, buffer, buffer, buffer, view<{tbytes(gn)}xi8>, view<{tbytes(fn)}xi8>, buffer)\n")
+        norm = f"kernel.launch @g_ik_norm{sfx}[%t](%t, %ik_gn, {outbuf}, {w}{q}) : [index](index, buffer, buffer, view<{H}xf32>{qt})\n"
+        if up_mma:   # prefill: g_ik_ctrl_up (WMMA up-projections + apply), then the norm writing the GEMM operand too
+            USED.update({("ctrl_lr", ()), ("ctrl_up", ()), ("norm", (PQ,)), ("norm", (PQ, True))})
+            o16 = ", ".join(f16_of(outbuf))
+            up_launch = lr_launch.replace("@g_ik_ctrl_lr[%t](%t,", "@g_ik_ctrl_up[%t](%t, %info,").replace("(index, buffer,", "(index, buffer, buffer,", 1)
+            return t + (f"  scf.if %gemm {{\n    {up_launch}"
+                        f"    kernel.launch @g_ik_norm{sfx}_f16[%t](%t, %ik_gn, {outbuf}, {w}{q}, {o16}) : "
+                        f"[index](index, buffer, buffer, view<{H}xf32>{qt}, buffer, buffer)\n"
+                        f"  }} else {{\n    {lr_launch}    {norm}{gap_rows([outbuf], PQ)}  }}\n")
+        proj = ("  " + lin(fmt_of(gn), "%ik_hd", "%sik_hd", vg, tbytes(gn), "%ik_gn", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
+                + "  " + lin(fmt_of(fn), "%ik_hd", "%sik_hd", vf, tbytes(fn), "%ik_fg", "%ik_nrank", "%nH", G["gate_rank"]) + "\n")
+
+        def apply(fused):
+            USED.add(("ctrl", (PQ, fused)))
+            o16 = (", " + ", ".join(f16_of(outbuf)), ", buffer, buffer") if fused else ("", "")
+            return (f"  kernel.launch @g_ik_ctrl{sfx}{'_f16' if fused else ''}[%t](%t, {a}, {m}, %ik_gn, %ik_fg, {w}, {outbuf}{q}{o16[0]}) : "
+                    f"[index](index, buffer, buffer, buffer, buffer, view<{H}xf32>, buffer{qt}{o16[1]})\n")
+        gap = gap_rows([outbuf], PQ) if F16_FUSE else ""
+        up = proj + apply(F16_FUSE)
+        if not lr:
+            return t + (f"  scf.if %gemm {{\n{up}  }} else {{\n{proj + apply(False)}{gap}  }}\n" if F16_FUSE else up)
         USED.add(("ctrl_lr", ())); USED.add(("norm", (PQ,)))   # decode: the up-projections inside the apply (ctrl_lr_kernel), then the norm
-        return t + (f"  scf.if %gemm {{\n{up}  }} else {{\n"
-                    f"    kernel.launch @g_ik_ctrl_lr[%t](%t, {a}, {m}, %ik_hd, {vg}, {vf}, %ik_gn) : "
-                    f"[index](index, buffer, buffer, buffer, view<{tbytes(gn)}xi8>, view<{tbytes(fn)}xi8>, buffer)\n"
-                    f"    kernel.launch @g_ik_norm{sfx}[%t](%t, %ik_gn, {outbuf}, {w}{q}) : [index](index, buffer, buffer, view<{H}xf32>{qt})\n  }}\n")
+        return t + f"  scf.if %gemm {{\n{up}  }} else {{\n    {lr_launch}    {norm}{gap}  }}\n"
 
     consts = set()
     if spec_on():
@@ -1753,7 +2210,7 @@ def program(g):
         elif not msgs:
             nq = 1 if swa else 3
             outs = ["%ik_ia", "%ik_ib", "%ik_ic"][:nq]
-            T.append(mix(states, b + "attn_res_query.weight", 0, nq, outs, norms[:nq], q8=True))
+            T.append(mix(states, b + "attn_res_query.weight", 0, nq, outs, norms[:nq], q8=True, f16=True))
             ins = outs * 3 if swa else outs
         else:
             nq = 1 if swa else 3
@@ -1763,7 +2220,7 @@ def program(g):
             for j, m in enumerate(("%ik_mq", "%ik_mk", "%ik_mv")):
                 T.append(control(il, b, raws[0] if swa else raws[j], m, j, norms[j], ins[j]))
         x0, x1, x2 = ins[0], ins[1], ins[2]
-        for x in dict.fromkeys(ins):
+        for x in dict.fromkeys(ins) if not (has_q and F16_FUSE) else ():   # fused: the mix / controller wrote them
             T.append((rows_pq if has_q else rows)(x, f"%s{x[1:]}", f"{x}16"))
         nm = lambda n: b + n + ".weight"
         sz = lambda n: tbytes(nm(n))
@@ -1780,10 +2237,19 @@ def program(g):
             groups.setdefault((x, fmt_of(nm(n))), []).append((w(n), sz(n), y, nout, None))
         for (x, fmt), mats in groups.items():
             T.append("  " + lin_multi(fmt, x, f"%s{x[1:]}", mats, "%nH", H) + "\n")
-        T.append("  " + lin_mv(fmt_of(nm("attn_sink_proj")), x0, w("attn_sink_proj"), sz("attn_sink_proj"), "%ik_sink", "%ik_nqh", H) + "\n")
+        def narrow(n, x, y, nsym, nv):   # prefill: g_ik_proj (bf16, IK_PROJ=1); decode-shaped epochs: the matvecs
+            mv = lin_mv(fmt_of(nm(n)), x, w(n), sz(n), y, nsym, H)
+            if not (PROJ and fmt_of(nm(n)) == "bf16"):
+                return "  " + mv + "\n"
+            USED.add(("proj", (H, nv)))
+            x16, s16 = f16_of(x)
+            return (f"  scf.if %gemm {{\n    kernel.launch @{proj_name(H, nv)}[%t](%t, %info, {x16}, {s16}, {w(n)}, {y}) : "
+                    f"[index](index, buffer, buffer, buffer, view<{sz(n)}xi8>, buffer)\n"
+                    f"  }} else {{\n  {mv}\n  }}\n")
+        T.append(narrow("attn_sink_proj", x0, "%ik_sink", "%ik_nqh", QH))
         if not swa:
-            T.append("  " + lin_mv(fmt_of(nm("attn_k_conv_proj")), x1, w("attn_k_conv_proj"), sz("attn_k_conv_proj"), "%ik_dk", "%ik_ndyn", H) + "\n")
-            T.append("  " + lin_mv(fmt_of(nm("attn_v_conv_proj")), x2, w("attn_v_conv_proj"), sz("attn_v_conv_proj"), "%ik_dv", "%ik_ndyn", H) + "\n")
+            T.append(narrow("attn_k_conv_proj", x1, "%ik_dk", "%ik_ndyn", KVH * G["K"]))
+            T.append(narrow("attn_v_conv_proj", x2, "%ik_dv", "%ik_ndyn", KVH * G["K"]))
         USED.add(("qr", (not swa,))); USED.add(("kv", (not swa,)))
         T.append(f"  kernel.launch @g_ik_qr{'' if swa else '_tau'}[%t](%t, %info, %q, %ik_r, {w('attn_q_clip')}, {w('attn_rel_clip')}) : "
                  f"[index](index, buffer, buffer, buffer, view<{QH * D}xf32>, view<{QH * NR}xf32>)\n")
@@ -1829,11 +2295,12 @@ def program(g):
         # FFN: mix (+ the mlp message's controller) and ffn_norm into %h, the MoE into %y
         T.append(fpar(f"%ik_fn_{ip}", b + "ffn_norm.weight"))
         if not msgs:
-            T.append(mix(st["blocks"] + [new], b + "ffn_res_query.weight", 0, 1, ["%h"], [f"%ik_fn_{ip}"], q8=True))
+            T.append(mix(st["blocks"] + [new], b + "ffn_res_query.weight", 0, 1, ["%h"], [f"%ik_fn_{ip}"], q8=True, f16=True))
         else:
             T.append(mix(st["blocks"] + [new], b + "ffn_res_query.weight", 0, 1, ["%ik_m0"]))
             T.append(control(il, b, "%ik_m0", "%ik_mm", 3, f"%ik_fn_{ip}", "%h"))
-        T.append(rows_pq("%h", "%s_h", "%h16"))
+        if not F16_FUSE:
+            T.append(rows_pq("%h", "%s_h", "%h16"))
         T.append(g["moe_routed"](il, b))
         fin = alloc()
         USED.add(("pconv", (True,)))

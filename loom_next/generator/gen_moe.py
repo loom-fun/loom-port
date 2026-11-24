@@ -1396,9 +1396,11 @@ def _grouped_gemm_big(fmt, mode, N, K, E, KU, gemm_big, fused, act, T, gscale, f
     128 rows (twice per 65-128 rows with 64-row tiles: the weight dequant dominates an NVFP4 expert GEMM), the waves of
     rows past the tile's assignments skip their MMAs. f16o (swiglu): the activations are stored as f16 with unit row
     scales (written by the first column tile: 1 for an assignment's row, 0 for a padding row), the down GEMM's input
-    without g_row_scale_f16_tiles; for activations bounded well inside f16 (situ: |y| <= beta * linear_beta)."""
+    without g_row_scale_f16_tiles; for activations bounded well inside f16 (situ: |y| <= beta * linear_beta). f16o
+    (store): the expert rows are stored as f16 for combine_sorted(f16=True); gscale (store, f16o): times the expert's
+    output scale (%gs[expert], ffn_down_exps.scale) before the store."""
     import re
-    assert "+" not in fmt and (mode == "swiglu" or not (fused or gscale or f16o))
+    assert "+" not in fmt and (mode == "swiglu" or not fused) and (mode == "swiglu" or f16o or not gscale)
     two_w = mode == "swiglu"
     TN = 64 if two_w else 128
     rb = K // SB[fmt] * FMT[fmt]
@@ -1484,6 +1486,19 @@ def _grouped_gemm_big(fmt, mode, N, K, E, KU, gemm_big, fused, act, T, gscale, f
         rep("  %row_group_id = kernel.workgroup.id<x> : index\n  %out_group_id = kernel.workgroup.id<y> : index",
             "  %row_group_id = kernel.workgroup.id<y> : index\n  %out_group_id = kernel.workgroup.id<x> : index")
     if not two_w:
+        if f16o:
+            rep("  %tile_offset = index.scale %tile_first, %four : index, offset -> offset\n",
+                "  %tile_offset = index.scale %tile_first, %two : index, offset -> offset\n")
+            rep(f"view<128x{TN}xf32, %y_layout>", f"view<128x{TN}xf16, %y_layout>", text.count(f"view<128x{TN}xf32, %y_layout>"))
+        if gscale:
+            rep("%w: buffer, %y: buffer) {", "%w: buffer, %gs: buffer, %y: buffer) {")
+            rep("  %y_layout = encoding.layout.strided [%n, %c1] : encoding<layout>\n", f"""  %gs_v = buffer.view %gs[%origin] : buffer -> view<{E}xf32>
+  %gs_s = view.load %gs_v[%expert] : view<{E}xf32> -> f32
+  %gs8 = vector.splat %gs_s : vector<8xf32>
+  %y_layout = encoding.layout.strided [%n, %c1] : encoding<layout>
+""")
+            text, n_sc = re.subn(r"  (%v\d+) = vector\.addf \1_s, %zero8 : vector<8xf32>", r"  \1 = vector.mulf \1_s, %gs8 : vector<8xf32>", text)
+            assert n_sc and "%zero8 : vector<8xf32>\n  vector.fragment.store" not in text, name
         return text
     if gscale:
         rep("%w2: buffer, %y: buffer) {", f"%w2: buffer, %gs: buffer, %y: buffer{', %scales_out: buffer' if f16o else ''}) {{")
@@ -1634,13 +1649,16 @@ def _grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused, bias, act, T, gscale=F
     return text
 
 
-def combine_sorted(H, KU, acc=False):
+def combine_sorted(H, KU, acc=False, f16=False):
     """y[t] (+)= sum_k w[t, k] ys[pos[t, k]], one workgroup per token looping over 256-channel blocks, so a token's
     KU expert rows are read whole and at once (with a workgroup per (token, block) and tokens fastest, each row was
     fetched in H/256 pieces far apart: Qwen3.5-35B-A3B, 1k tokens, 10 % of the prefill). The row loads are
-    unconditional (a dead assignment reads row 0 and selects 0) so they are in flight together."""
+    unconditional (a dead assignment reads row 0 and selects 0) so they are in flight together. f16: g_moe_combine_sorted_f16,
+    the f16 rows of an f16o down GEMM."""
+    name = "g_moe_combine_sorted" + ("_f16" if f16 else "")
+    yt = "f16" if f16 else "f32"
     return f"""
-kernel.def export("g_moe_combine_sorted") @g_moe_combine_sorted(%tokens: index) {{
+kernel.def export("{name}") @{name}(%tokens: index) {{
   %c1 = index.constant 1 : index
   %c256 = index.constant 256 : index
   kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
@@ -1664,7 +1682,7 @@ kernel.def export("g_moe_combine_sorted") @g_moe_combine_sorted(%tokens: index) 
     %zero = index.constant 0 : offset
     %zero_f = scalar.constant 0.0 : f32
     %c0_i32 = scalar.constant 0 : i32
-    %ys_view = buffer.view %ys[%zero] : buffer -> view<[%rows]x{H}xf32>
+    %ys_view = buffer.view %ys[%zero] : buffer -> view<[%rows]x{H}x{yt}>
     %pos_view = buffer.view %pos[%zero] : buffer -> view<[%tokens]x{KU}xi32>
     %w_view = buffer.view %wts[%zero] : buffer -> view<[%tokens]x{KU}xf32>
     %y_view = buffer.view %y[%zero] : buffer -> view<[%tokens]x{H}xf32>
@@ -1675,7 +1693,8 @@ kernel.def export("g_moe_combine_sorted") @g_moe_combine_sorted(%tokens: index) 
     %pb{k} = scalar.assume %pc{k} [range(%pc{k}, 0, 1048575)] : i32
     %pi{k} = index.cast %pb{k} : i32 to index
     %pr{k} = index.assume %pi{k} [lt(%pi{k}, %rows)] : index
-    %vv{k} = view.load %ys_view[%pr{k}, %ch] : view<[%rows]x{H}xf32> -> f32
+""" + (f"""    %vh{k} = view.load %ys_view[%pr{k}, %ch] : view<[%rows]x{H}xf16> -> f16
+    %vv{k} = scalar.extf %vh{k} : f16 to f32""" if f16 else f"""    %vv{k} = view.load %ys_view[%pr{k}, %ch] : view<[%rows]x{H}xf32> -> f32""") + f"""
     %v{k} = scf.select %ok{k}, %vv{k}, %zero_f : f32
     %a{k} = scalar.fmaf %w{k}, %v{k}, {("%y_old" if acc else "%zero_f") if k == 0 else f"%a{k - 1}"} : f32""" for k in range(KU)) + f"""
     view.store %a{KU - 1}, %y_view[%token, %ch] : f32, view<[%tokens]x{H}xf32>
