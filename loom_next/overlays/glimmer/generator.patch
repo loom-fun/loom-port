@@ -1,8 +1,8 @@
 diff --git a/chat_probe.py b/chat_probe.py
-index 5fffb50..0916c45 100644
+index eba7a45..fd094d0 100644
 --- a/chat_probe.py
 +++ b/chat_probe.py
-@@ -966,5 +966,206 @@ def main():
+@@ -1163,5 +1163,206 @@ def main():
          json.dump(chat, open(sys.argv[2], "w"), indent=1, ensure_ascii=False)
  
  
@@ -211,10 +211,10 @@ index 5fffb50..0916c45 100644
 +if __name__ == "__main__":  # last: main() must see the ATEM overrides above
      main()
 diff --git a/inspect_gguf.py b/inspect_gguf.py
-index 7d229da..8cdc056 100644
+index 45ea1e8..89a4297 100644
 --- a/inspect_gguf.py
 +++ b/inspect_gguf.py
-@@ -350,7 +350,17 @@ def generation_block(tpl):
+@@ -381,7 +381,17 @@ def generation_block(tpl):
      return tpl[i:i + 300] if i >= 0 else ""
  
  
@@ -234,10 +234,10 @@ index 7d229da..8cdc056 100644
          bos_text = tokens[field("tokenizer.ggml.bos_token_id")] if field("tokenizer.ggml.bos_token_id") is not None else ""
          chat, notes = chat_probe.derive(template, bos_text, eos_text)
 diff --git a/make_kernel_tests.py b/make_kernel_tests.py
-index 2765e69..f82c90b 100644
+index 4eba253..476eb88 100644
 --- a/make_kernel_tests.py
 +++ b/make_kernel_tests.py
-@@ -223,6 +223,29 @@ for name, K in todo:
+@@ -237,6 +237,29 @@ for name, K in todo:
          kern = f"g_mv_{fmt}_k{K}" + ("_t4" if tg == 4 else "")
          _R = pick_r(n, K, tg)   # the variant the model launches (gen_llm uses the same rule)
          if _R != 16: kern += f"_r{_R}"

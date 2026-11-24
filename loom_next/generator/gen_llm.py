@@ -15,7 +15,7 @@
 import json, math, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gen_gdn import gdn_geometry, gdn_kernels, recurrence_pf, split_qgate, chunk_mode, fused_mode  # noqa: E402
+from gen_gdn import gdn_geometry, gdn_kernels, recurrence_pf, split_qgate, chunk_mode, chunk11_mode, chunk11_fuse, chunk11_gate, fused_mode, fused11_mode, skip_long_whole  # noqa: E402
 from formats import SPLIT, SCALE_DIV  # noqa: E402
 from attention_masks import full_blocks  # noqa: E402
 
@@ -126,6 +126,8 @@ Q_SCALE = float(CFG.get("q_scale") or 1.0)
 ATTN_TEMP = CFG.get("attn_temp")
 RES_SCALE = float(CFG.get("residual_scale") or 1.0)   # x += y * residual_scale after each attention / FFN block (granite)
 _LS = CFG.get("logit_scale") or 1.0; _SC = CFG.get("logit_softcap") or 0.0
+if not _SC and os.environ.get("FINAL_SOFTCAP", "0") not in ("", "0"):   # choice sampling.final_softcap: gemma4 configs name the cap final_softcap
+    _SC = CFG.get("final_softcap") or 0.0
 if _SC:  # sampling sees llama.cpp's logits: softcap * tanh(scale * z / softcap) (argmax unaffected)
     SOFTCAP_STORE = (f"            %sc_y = scalar.mulf %best, %sc_k : f32\n            %sc_y2 = scalar.addf %sc_y, %sc_y : f32\n"
                      f"            %sc_e = scalar.expf<afn> %sc_y2 : f32\n            %sc_one = scalar.constant 1.0 : f32\n            %sc_two = scalar.constant 2.0 : f32\n"
@@ -184,7 +186,7 @@ def yarn_constants(y, rd, theta):
     mscale = y.get("attn_factor", 1.0) * (1.0 + 0.1 * math.log(f))
     return low, 1.0 / max(0.001, high - low), 1.0 - 1.0 / f, mscale
 
-from formats import FMT, SB, LOWBIT, ICODES as IQ_FMTS, SPLIT, SCALE_DIV  # noqa: E402  bytes / values per block of each decoded format
+from formats import FMT, SB, LOWBIT, ICODES as IQ_FMTS, SPLIT, SCALE_DIV, ONE_SCALE  # noqa: E402  bytes / values per block of each decoded format
 
 
 def row_bytes(fmt, k):
@@ -900,6 +902,50 @@ func.def inline @g_mxfp4s_values(%w: buffer, %ws: buffer, %origin: offset, %scal
 """
 
 
+# choice decode.iq4.act_q8 (IQ4_Q8): integer codes of IQ4_XS / IQ4_NL groups for the int8 matvecs, as llama.cpp's
+# vec_dot_iq4_xs_q8_1: the kvalues codes (int8, -127..113) and the group's scale (IQ4_NL: d; IQ4_XS: d (ls - 32)).
+# Uses quant_values.loom's @g_iq4_codes16 / @g_iq4_xs_scale (appended for every low-bit file); emitted only when used.
+IQ4_ICODES = r"""
+func.def inline @g_iq4_icodes32(%payload: vector<16xi8>) -> (vector<32xi8>) {
+  %mask = vector.splati 15 : vector<16xi8>
+  %four = vector.splati 4 : vector<16xi8>
+  %lower = vector.andi %payload, %mask : vector<16xi8>
+  %shifted = vector.shrui %payload, %four : vector<16xi8>
+  %upper = vector.andi %shifted, %mask : vector<16xi8>
+  %lo = func.call @g_iq4_codes16(%lower) : (vector<16xi8>) -> (vector<16xi8>)
+  %hi = func.call @g_iq4_codes16(%upper) : (vector<16xi8>) -> (vector<16xi8>)
+  %codes = vector.concat<0> %lo, %hi : vector<16xi8>, vector<16xi8> -> vector<32xi8>
+  func.return %codes : vector<32xi8>
+}
+
+func.def inline @g_iq4_nl_icodes(%w: buffer, %origin: offset, %group: index) -> (vector<32xi8>, f32) {
+  %two = index.constant 2 : offset
+  %scale_view = buffer.view %w[%origin] : buffer -> view<1xf16>
+  %code_origin = index.add %origin, %two : offset
+  %code_view = buffer.view %w[%code_origin] : buffer -> view<16xi8>
+  %d_half = view.load %scale_view[0] : view<1xf16> -> f16
+  %d = scalar.extf %d_half : f16 to f32
+  %payload = vector.load %code_view[0] : view<16xi8> -> vector<16xi8>
+  %codes = func.call @g_iq4_icodes32(%payload) : (vector<16xi8>) -> (vector<32xi8>)
+  func.return %codes, %d : vector<32xi8>, f32
+}
+
+func.def inline @g_iq4_xs_icodes(%w: buffer, %origin: offset, %group: index) -> (vector<32xi8>, f32) {
+  %g = index.assume %group [range(%group, 0, 7)] : index
+  %dl = func.call @g_iq4_xs_scale(%w, %origin, %g) : (buffer, offset, index) -> (f32)
+  %qs_base = index.constant 8 : offset
+  %sixteen = index.constant 16 : offset
+  %qs_add = index.scale %g, %sixteen : index, offset -> offset
+  %qs0 = index.add %origin, %qs_base : offset
+  %qs_origin = index.add %qs0, %qs_add : offset
+  %code_view = buffer.view %w[%qs_origin] : buffer -> view<16xi8>
+  %payload = vector.load %code_view[0] : view<16xi8> -> vector<16xi8>
+  %codes = func.call @g_iq4_icodes32(%payload) : (vector<16xi8>) -> (vector<32xi8>)
+  func.return %codes, %dl : vector<32xi8>, f32
+}
+"""
+
+
 # emitted only when a Q5_0 tensor is used (see main): llama.cpp's Q4_K_M keeps projections whose rows are not a multiple
 # of 256 in Q5_0 (Qwen2.5-0.5B: hidden 896). Integer codes for the int8 matvecs and head (ACT_Q8), values for the rest
 # (embedding, f32 matvecs, the GEMM's dequant16 through gen_gemm.HELPER).
@@ -974,7 +1020,7 @@ func.def inline @g_q5_0_values(%w: buffer, %origin: offset, %group: index) -> (v
 def iq_decode(fmt, wi, w, ok, o, within):
     """ACT_Q8 weight side: integer codes %wq{wi} (+ scale %sc{wi}, and %mn{wi}: Q4_K/Q5_K minimum, Q6_K second
     half scale) of the lane's 32-value group, once per row."""
-    two = fmt not in ("q8_0", "mxfp4s")
+    two = fmt not in ONE_SCALE
     rt = "vector<32xi8>, f32, f32" if two else "vector<32xi8>, f32"
     split = fmt in SPLIT   # split planes: the scale plane's view and the block's scale offset %so (_mv)
     return (f"""    %wq{wi}, %sc{wi}""" + (f", %mn{wi}" if two else "") + f""" = scf.if {ok} -> ({rt}) {{
@@ -1008,7 +1054,7 @@ def iq_dot(fmt, wi, j, out):
         return "\n".join(t)
     t, di = chain(0, 8, "")
     t.append(f"    %df{wi}_{j} = scalar.sitofp {di} : i32 to f32")
-    if fmt in ("q8_0", "mxfp4s"):
+    if fmt in ONE_SCALE:
         t.append(f"""    %wd{wi}_{j} = scalar.mulf %sc{wi}, %da{j} : f32
     {out} = scalar.mulf %wd{wi}_{j}, %df{wi}_{j} : f32""")
     else:
@@ -2008,17 +2054,20 @@ def live_row_skip(text, prefill_conds=("%mm", "%gemm", "%big", "%huge"), skip_na
 # no re-read of h (twice) from memory. Same values as the two kernels (h f32 is still written: the 4-token matvecs
 # and the decode-shaped paths read it). Derived from NORMS' g_post_add_norm and ROW_SCALE's exponent code, so a
 # kit's POST_NORM / eps settings carry over.
-def post_add_norm_rs(live):
+def post_add_norm_rs(live, noh=False):
     a = NORMS.index('kernel.def export("g_post_add_norm")')
     t = NORMS[a:]
     t = t[:t.index("\n}\n") + 3]
-    name = "g_post_add_norm_rs_live" if live else "g_post_add_norm_rs"
+    name = ("g_post_add_norm_rs_live" if live else "g_post_add_norm_rs") + ("_noh" if noh else "")
     t = t.replace('export("g_post_add_norm") @g_post_add_norm(', f'export("{name}") @{name}(')
     t = t.replace("launch(%tokens_arg: index, %y: buffer,", "launch(%tokens_arg: index, " + ("%info: buffer, " if live else "") + "%y: buffer,")
     t = t.replace("%w_next: buffer, %h: buffer)", "%w_next: buffer, %h: buffer, %scales: buffer, %h16: buffer)")
     old_tail = t[t.rindex("  scf.if %active {"):]
     assert "vector.store %hv, %h_view" in old_tail and old_tail.rstrip().endswith("kernel.return\n}"), old_tail
     body = old_tail[:old_tail.index("  }\n  kernel.return")]
+    if noh:   # POST_NORM_NOH: no reader of this norm's f32 row in the GEMM branch (the FFN GEMMs read h16): do not store it
+        body = body.replace("    vector.store %hv, %h_view[%token, %bl, %c0] : vector<32xf32>, view<[%tokens]x{HG}x32xf32>\n".replace("{HG}", str(HG)), "")
+        assert "vector.store %hv, %h_view" not in body
     body = body.replace("  scf.if %active {", "  %hfin = scf.if %active -> (vector<32xf32>) {", 1) + "    scf.yield %hv : vector<32xf32>\n  } else {\n    scf.yield %zero32 : vector<32xf32>\n  }\n"
     rs = ROW_SCALE
     expo = rs[rs.index("  %bits = scalar.bitcast %maximum"):rs.index("  %scale4 = vector.splat")]
@@ -2073,18 +2122,499 @@ def fuse_post_add_row_scale(program):
         r"[ ]*kernel\.launch @g_row_scale_f16(?P<live>_live)?\[(?P=n)\]\((?P=n), (?P<info>%info, )?%nH, (?P=h), (?P<s>%\w+), (?P<h16>%\w+)\) : \[index\]\([^\n]*\)\n"
         r"(?P=ind2)\}(?P<els> else \{\n(?P<eb>(?:[^\n]*\n)*?)(?P=ind2)\})?\n")
     used = set()
+    from gen_mxfp4s import f8_enabled as _f8_on   # the gfx12 fp8 prefill path matches the unfused producers (gen_mxfp4s._PRODUCER): keep them
+    NOH = os.environ.get("POST_NORM_NOH", "1") == "1" and not MOE and not _f8_on()
     def rep(m):
         live = bool(m.group("live"))
-        used.add(live)
+        noh = bool(NOH and live and m.group("args").split(", ")[3].startswith("%ffn_norm_"))   # the post-attention norm: only the FFN GEMMs follow
+        used.add((live, noh))
         i2 = m.group("ind2")
-        name = "g_post_add_norm_rs_live" if live else "g_post_add_norm_rs"
+        name = ("g_post_add_norm_rs_live" if live else "g_post_add_norm_rs") + ("_noh" if noh else "")
         orig = f"{i2}  kernel.launch @g_post_add_norm[{m.group('n')}]({m.group('n')}, {m.group('args')}, {m.group('h')}) : [index](index, {m.group('ty')}, buffer)\n"
         fused = (f"{i2}  kernel.launch @{name}[{m.group('n')}]({m.group('n')}, {'%info, ' if live else ''}{m.group('args')}, {m.group('h')}, {m.group('s')}, {m.group('h16')})"
                  f" : [index](index, {'buffer, ' if live else ''}{m.group('ty')}, buffer, buffer, buffer)\n")
         return (m.group("cmt") + f"{i2}scf.if {m.group('c')} {{\n" + fused + f"{i2}}} else {{\n" + orig
                 + (m.group("eb") or "") + f"{i2}}}\n")
     program = pat.sub(rep, program)
-    return program, "".join(post_add_norm_rs(lv) for lv in sorted(used))
+    return program, "".join(post_add_norm_rs(lv, noh) for lv, noh in sorted(used))
+
+
+def noh_dead_h(text):
+    """POST_NORM_NOH_ALL (choice prefill.fuse.post_norm_noh_all): in @llm_advance, a g_post_add_norm_rs_live_lv launch whose f32 h row no
+    GEMM-epoch (t >= 64) launch reads before the next norm rewrites %h runs, in GEMM epochs, as the _noh_lv kernel (no f32 h store; same
+    h16 + scales). A reader is any launch with %h as an operand that is not inside `scf.if %single {`, `scf.if %ab_ngemm {` or the else
+    branch of `scf.if %mm` / `scf.if %gemm` (gen_gdn_ab moves the alpha / beta matvecs of GEMM epochs onto %h16, which frees the
+    input norm of every GDN layer; attention layers read only %h16 there). Returns (text, launches rewritten)."""
+    if 'export("g_post_add_norm_rs_live_noh_lv")' not in text:
+        return text, 0
+    a = text.index("command.def public @llm_advance(")
+    b = text.find("\ncommand.def ", a + 10)
+    b = len(text) if b < 0 else b + 1
+    lines = text[a:b].split("\n")
+    norm = re.compile(r"(\s*)kernel\.launch @g_post_add_norm\w*\[")
+    target = re.compile(r"(?P<ind>\s*)kernel\.launch @g_post_add_norm_rs_live_lv\[%t\]\((?P<args>[^)]*)\) : \[index\]\((?P<ty>[^)]*)\)$")
+    hread = re.compile(r"kernel\.launch @\w+\[[^\]]*\]\([^)]*(?:\(|, )%h(?:,|\))")
+    ctx, stack = [], []
+    for line in lines:
+        s_ = line.strip()
+        mi = re.match(r"scf\.if (%\w+) \{$", s_)
+        if mi:
+            stack.append([mi.group(1), "then"])
+        elif s_ == "} else {" and stack:
+            stack[-1][1] = "else"
+        elif s_ == "}" and stack:
+            stack.pop()
+        safe = any((c in ("%single", "%ab_ngemm") and br == "then") or (c in ("%mm", "%gemm") and br == "else") for c, br in stack)
+        ctx.append(safe)
+    n, out = 0, []
+    for i, line in enumerate(lines):
+        m = target.match(line)
+        if m:
+            dead = True
+            for j in range(i + 1, len(lines)):
+                if norm.match(lines[j]) and not ctx[j] and "%h" in lines[j]:
+                    break   # the next GEMM-epoch norm rewrites %h
+                if hread.search(lines[j]) and not ctx[j] and not norm.match(lines[j]):
+                    dead = False
+                    break
+            if dead:
+                ind = m.group("ind")
+                out += [f"{ind}scf.if %gemm {{",
+                        f"{ind}  kernel.launch @g_post_add_norm_rs_live_noh_lv[%t]({m.group('args')}) : [index]({m.group('ty')})",
+                        f"{ind}}} else {{", "  " + line, f"{ind}}}"]
+                n += 1
+                continue
+        out.append(line)
+    return text[:a] + "\n".join(out) + text[b:], n
+
+
+def prune_gemm(text):
+    """GEMM_PRUNE (choice prefill.gemm.prune): drop g_gemm_* kernel definitions nothing launches or calls (and the gfx12 twin of each,
+    `<name>_rdna4`): a program rewrite (f16o swiglu, qg split, residual epilogue) leaves the kernel it replaced in the library.
+    Keeps the library under hrx-loom's 16-bit encoding value ids (dual_target.encodings_first) when a format mix adds kernels.
+    Returns (text, pruned names)."""
+    parts = re.split(r"(?m)^(?=kernel\.def |func\.def |template\.|command\.def )", text)
+    defs = {}
+    for i, p in enumerate(parts):
+        m = re.match(r"kernel\.def (?:target\(@\w+\) )?(?:export\(\"[^\"]+\"\) )?@(g_gemm_\w+)\(", p)
+        if m:
+            defs[m.group(1)] = i
+    fam = {}   # base name -> its definitions (the kernel and its gfx12 twin)
+    for name, i in defs.items():
+        fam.setdefault(name[:-len("_rdna4")] if name.endswith("_rdna4") else name, []).append(i)
+    ref = re.compile(r"@(g_gemm_\w+?)(?:_rdna4)?[\[(]")
+    used = set()
+    for i, p in enumerate(parts):   # references outside a kernel's own definitions
+        for m in ref.finditer(p):
+            if i not in fam.get(m.group(1), ()):
+                used.add(m.group(1))
+    drop = {i for base, ix in fam.items() if base not in used for i in ix}
+    pruned = sorted(n for n, i in defs.items() if i in drop)
+    return "".join(p for i, p in enumerate(parts) if i not in drop), pruned
+
+
+def qg_split_on():
+    """QG_SPLIT (choice prefill.fuse.qg_split): fused query+gate projections (attn_gate fused_q) store q and gate straight from the 256-row GEMM's
+    epilogue (gen_gemm.qg_split) in whole 256-row epochs; g_split_qgate runs only in the other GEMM epochs."""
+    # the 128-column output tiles of the q GEMM must not straddle a head's query/gate halves: head_dim a multiple of 128
+    return FUSED_Q and D % 128 == 0 and os.environ.get("QG_SPLIT", "0").strip().lower() not in ("", "0", "false", "no", "off")
+
+
+def qg_split(text):
+    """QG_SPLIT program rewrite of @llm_advance. Returns (text, layers)."""
+    a = text.index("command.def public @llm_advance(")
+    b = text.find("\ncommand.def ", a + 10)
+    b = len(text) if b < 0 else b + 1
+    body = text[a:b]
+    body, n1 = re.subn(r"(?m)^(?P<ind>\s*)kernel\.launch @g_gemm_(?P<f>\w+?)_store_m256\[(?P<g>[^\]]*)\]\((?P<args>.*), %qg\) : (?P<ty>.*), buffer\)$",
+                       lambda m: f"{m.group('ind')}kernel.launch @g_gemm_{m.group('f')}_store_m256_qgs[{m.group('g')}]({m.group('args')}, %q, %gate) : {m.group('ty')}, buffer, buffer)", body)
+    # wrap the split of each layer whose q GEMM got the epilogue split; a layer whose q weight has no m256 kernel (a format
+    # without one, e.g. unsloth UD's iq4_xs q projections) keeps its unconditional split
+    split = re.compile(r"(?m)^  scf\.if %gemm \{\n\s*kernel\.launch @g_split_qgate(?:_lv)?\[[^\n]*\n  \} else \{\n[^\n]*\n  \}\n")
+    parts, pos, n2 = [], 0, 0
+    for m in split.finditer(body):
+        layer = body[pos:m.start()]   # since the previous layer's split: this layer's q GEMM launches
+        parts.append(layer)
+        if "_m256_qgs[" in layer:
+            parts.append("  scf.if %qgs_nhuge {\n" + "\n".join("  " + l for l in m.group(0).rstrip("\n").split("\n")) + "\n  }\n")
+            n2 += 1
+        else:
+            parts.append(m.group(0))
+        pos = m.end()
+    body = "".join(parts) + body[pos:]
+    assert n1 == n2, (n1, n2)
+    assert all("g_split_qgate" in l for l in body.split("\n") if "%qg, " in l and "kernel.launch" in l), "qg_split: another %qg reader"
+    if not n1:
+        return text, 0
+    anchor = re.search(r"(?m)^  %huge = scalar\.andi [^\n]*\n", body)
+    body = (body[:anchor.end()] + "  %qgs_t = index.cmp eq, %c0, %c0 : index\n  %qgs_f = index.cmp ne, %c0, %c0 : index\n"
+            "  %qgs_nhuge = scf.select %huge, %qgs_f, %qgs_t : i1\n" + body[anchor.end():])
+    return text[:a] + body + text[b:], n1
+
+
+def resid_epi_on():
+    """RESID_EPI (choice prefill.fuse.resid_epi): the residual add of whole 256-row epochs in the output GEMM's epilogue (see resid_epi)."""
+    return (os.environ.get("RESID_EPI", "0").strip().lower() not in ("", "0", "false", "no", "off")) and not POST_NORM and not MOE
+
+
+def add_norm_rs(noh):
+    """g_add_norm_rs_live[_noh]_lv: g_post_add_norm_rs_live[_noh]_lv for a residual row the output GEMM already added (RESID_EPI): x is read
+    (not y + x) and not stored; h16 + scales (+ the f32 h unless noh) as before. Same launch signature (the y operand is unused)."""
+    t = post_add_norm_rs(True, noh)
+    old = f"g_post_add_norm_rs_live{'_noh' if noh else ''}"
+    name = f"g_add_norm_rs_live{'_noh' if noh else ''}"
+    t = t.replace(f'export("{old}") @{old}(', f'export("{name}") @{name}(')
+    t, n1 = re.subn(r"    %a = vector\.load %y_view\[%token, %bl, %c0\] : [^\n]*\n", "    %a = vector.addf %zero32, %zero32 : vector<32xf32>\n", t)
+    t, n2 = re.subn(r"    vector\.store %sum, %x_view\[%token, %bl, %c0\] : [^\n]*\n", "", t)
+    assert n1 == 1 and n2 == 1, (n1, n2)
+    body, _ = live_skip_kernel(t.lstrip("\n"), name)
+    return "\n" + body
+
+
+def resid_epi(text):
+    """RESID_EPI, @llm_advance after live_row_skip / noh_dead_h: each output GEMM whose result %y only feeds the next
+    g_post_add_norm_rs_live[_noh]_lv (attention o, ssm_out, ffn down) accumulates into the residual stream %x in its 256-row kernel
+    (`g_gemm_<fmt>_acc_m256`, x += acc * inverse: the same f32 sum the norm did), and the norm block becomes
+    `scf.if %huge { g_add_norm_rs_live[_noh]_lv (reads x only) } else { <old block> }`. Other epoch shapes are unchanged.
+    Returns (text, pairs rewritten, formats needing acc_m256)."""
+    a = text.index("command.def public @llm_advance(")
+    b = text.find("\ncommand.def ", a + 10)
+    b = len(text) if b < 0 else b + 1
+    lines = text[a:b].split("\n")
+    gemm = re.compile(r"^(?P<ind>\s*)kernel\.launch @g_gemm_(?P<fmt>\w+?)_store_m256\[(?P<g>[^\]]*)\]\((?P<args>.*), %y\) : (?P<ty>.*)$")
+    normre = re.compile(r"^\s*kernel\.launch @g_post_add_norm_rs_live(?P<noh>_noh)?_lv\[%t\]\((?P<args>%t, %info, %y, [^)]*)\) : (?P<ty>.*)$")
+    n, fmts, i = 0, set(), 0
+    last_gemm = None
+    while i < len(lines):
+        if gemm.match(lines[i]):
+            last_gemm = i
+        if lines[i] == "  scf.if %mm {" and last_gemm is not None:
+            # the block up to its closing "  }" at the same indentation (with an optional "  } else {" ... "  }")
+            j = lines.index("  }", i + 1)   # "  } else {" is not "  }"
+            blk = lines[i:j + 1]
+            ms = [normre.match(l) for l in blk]
+            ms = [m for m in ms if m]
+            if ms:
+                gemm_ms = [m for m in ms if m.group("noh")] if len(ms) > 1 else ms   # the noh_dead_h form: GEMM epochs take the noh launch
+                m = gemm_ms[0]
+                noh = bool(m.group("noh"))
+                g = gemm.match(lines[last_gemm])
+                fmts.add(g.group("fmt"))
+                lines[last_gemm] = f"{g.group('ind')}kernel.launch @g_gemm_{g.group('fmt')}_acc_m256[{g.group('g')}]({g.group('args')}, %x) : {g.group('ty')}"
+                name = f"g_add_norm_rs_live{'_noh' if noh else ''}_lv"
+                new = ["  scf.if %huge {", f"    kernel.launch @{name}[%t]({m.group('args')}) : {m.group('ty')}", "  } else {"] + ["  " + l for l in blk] + ["  }"]
+                lines[i:j + 1] = new
+                i += len(new)
+                last_gemm = None
+                n += 1
+                continue
+        i += 1
+    return text[:a] + "\n".join(lines) + text[b:], n, fmts
+
+
+def gdn_o16(text):
+    """GDN_O16 (choice prefill.gdn.o16; with the gated chunk kernel, GDN_CHUNK11_GATE + GDN_SKIP_LONG): in GEMM epochs the GDN output o (the
+    ssm_out GEMM's operand) is written as F16 with unit row scales by its producers, g_gdn_chunk_o16 (the long spans' gated epilogue) and
+    g_gdn_norm_gate_s_o16 (the other live rows; zeros for padding rows; scales (1, 1) live / (0, 0) padding for every row), instead of f32
+    o + g_row_scale_f16_live (a 36 KB/row bandwidth pass). o is a gated RMSNorm output (|o| << 65504): a power-of-two row scale changes
+    no F16 mantissa, only underflow below 6e-5. Returns (text, layers)."""
+    def kern(name):
+        m = re.search(r'(?m)^kernel\.def (?:target\(@\w+\) )?export\("' + name + r'"\)', text)
+        if not m:
+            return None
+        e = text.index("\n  kernel.return\n}\n", m.start()) + len("\n  kernel.return\n}\n")
+        return text[m.start():e]
+    ck, ck4, ng = kern("g_gdn_chunk"), kern("g_gdn_chunk_rdna4"), kern("g_gdn_norm_gate_s")
+    if not (ck and ng and "%o_view = buffer.view %o[%zero]" in ck and "%sp_short" in ng):
+        return text, 0
+    def chunk16(t, name):
+        t = t.replace(f'export("{name}") @{name}(', f'export("{name.replace("g_gdn_chunk", "g_gdn_chunk_o16")}") @{name.replace("g_gdn_chunk", "g_gdn_chunk_o16")}(', 1)
+        t, n1 = re.subn(r"(%o_view = buffer\.view %o\[%zero\] : buffer -> view<\[%tokens\]x\d+x)f32>", r"\1f16>", t)
+        t, n2 = re.subn(r"(?m)^(\s*)vector\.store (%gon\w+), %o_view\[([^\]]*)\] : vector<4xf32>, view<\[%tokens\]x(\d+)xf32>$",
+                        r"\1\2_h = vector.fptrunc \2 : vector<4xf32> to vector<4xf16>\n\1vector.store \2_h, %o_view[\3] : vector<4xf16>, view<[%tokens]x\4xf16>", t)
+        assert n1 == 1 and n2 >= 1, (name, n1, n2)
+        return t
+    kernels = chunk16(ck, "g_gdn_chunk") + "\n" + (chunk16(ck4, "g_gdn_chunk_rdna4") + "\n" if ck4 else "")
+    t = ng.replace('export("g_gdn_norm_gate_s") @g_gdn_norm_gate_s(', 'export("g_gdn_norm_gate_s_o16") @g_gdn_norm_gate_s_o16(', 1)
+    t = t.replace(", %z: buffer, %o: buffer) {", ", %z: buffer, %o: buffer, %so: buffer) {", 1)
+    t, n1 = re.subn(r"(%o_view = buffer\.view %o\[%zero\] : buffer -> view<\[%tokens\]x(\d+)x)f32>", r"\1f16>", t)
+    VD = int(re.search(r"%o_view = buffer\.view %o\[%zero\] : buffer -> view<\[%tokens\]x(\d+)xf16>", t).group(1))
+    t, n2 = re.subn(r"(?m)^(\s*)view\.store (%res\d+), %o_view\[([^\]]*)\] : f32, view<\[%tokens\]x(\d+)xf32>$",
+                    r"\1\2_h = scalar.fptrunc \2 : f32 to f16\n\1view.store \2_h, %o_view[\3] : f16, view<[%tokens]x\4xf16>", t)
+    assert n1 == 1 and n2 >= 1, (n1, n2)
+    G_ = int(re.search(r"%groups = index\.constant (\d+) : index", t).group(1))
+    LN = int(re.search(r"%lanes = index\.constant (\d+) : index", t).group(1))
+    assert VD % (G_ * 4) == 0, (VD, G_)
+    tail = f"""  %q16_dead = scf.select %sl_live, %sl_false, %sl_true : i1
+  scf.if %q16_dead {{
+    %q16_g = kernel.workgroup.id<y> : index
+    %q16_tid = kernel.workitem.id<x> : index
+    %q16_chunk = index.constant {VD // G_} : index
+    %q16_c4 = index.constant 4 : index
+    %q16_base = index.mul %q16_g, %q16_chunk : index
+    %q16_t4 = index.mul %q16_tid, %q16_c4 : index
+    %q16_lo = index.add %q16_base, %q16_t4 : index
+    %q16_hi = index.add %q16_base, %q16_chunk : index
+    %q16_st = index.constant {4 * LN} : index
+    %q16_z = vector.splatf 0.0 : vector<4xf16>
+    %q16_vz = index.constant 0 : offset
+    %q16_view = buffer.view %o[%q16_vz] : buffer -> view<[%tokens]x{VD}xf16>
+    scf.for %q16_col = [%q16_lo to %q16_hi step %q16_st] {{
+      vector.store %q16_z, %q16_view[%token, %q16_col] : vector<4xf16>, view<[%tokens]x{VD}xf16>
+    }}
+  }}
+  %q16_gy = kernel.workgroup.id<y> : index
+  %q16_tid = kernel.workitem.id<x> : index
+  %q16_c0 = index.constant 0 : index
+  %q16_g0 = index.cmp eq, %q16_gy, %q16_c0 : index
+  %q16_t0 = index.cmp eq, %q16_tid, %q16_c0 : index
+  %q16_first = scalar.andi %q16_g0, %q16_t0 : i1
+  scf.if %q16_first {{
+    %q16_one = scalar.constant 1.0 : f32
+    %q16_zf = scalar.constant 0.0 : f32
+    %q16_sv = scf.select %sl_live, %q16_one, %q16_zf : f32
+    %q16_c1 = index.constant 1 : index
+    %q16_so0 = index.constant 0 : offset
+    %q16_sview = buffer.view %so[%q16_so0] : buffer -> view<[%tokens]x2xf32>
+    view.store %q16_sv, %q16_sview[%token, %q16_c0] : f32, view<[%tokens]x2xf32>
+    view.store %q16_sv, %q16_sview[%token, %q16_c1] : f32, view<[%tokens]x2xf32>
+  }}
+  kernel.return
+}}
+"""
+    assert t.endswith("  }\n  kernel.return\n}\n"), t[-80:]
+    t = t[:-len("  kernel.return\n}\n")] + tail
+    kernels += t
+    a = text.index("command.def public @llm_advance(")
+    b = text.find("\ncommand.def ", a + 10)
+    b = len(text) if b < 0 else b + 1
+    body = text[a:b]
+    n = 0
+    def chunk_rep(m):
+        return m.group(0).replace("kernel.launch @g_gdn_chunk[", "kernel.launch @g_gdn_chunk_o16[", 1).replace(", %o) : ", ", %o16) : ", 1)
+    body, nc = re.subn(r"(?m)^\s*kernel\.launch @g_gdn_chunk\[[^\n]*, %gz, %o\) : [^\n]*$", chunk_rep, body)
+    def ng_rep(m):
+        ind, args, ty = m.group("ind"), m.group("args"), m.group("ty")
+        return (f"{ind}scf.if %gemm {{\n{ind}  kernel.launch @g_gdn_norm_gate_s_o16[%t]({args[:-len(', %o')]}, %o16, %s_o) : [index]({ty}, buffer)\n"
+                f"{ind}}} else {{\n{ind}  {m.group(0).strip()}\n{ind}}}")
+    body, nn = re.subn(r"(?m)^(?P<ind>\s*)kernel\.launch @g_gdn_norm_gate_s\[%t\]\((?P<args>[^)]*, %gz, %o)\) : \[index\]\((?P<ty>[^)]*)\)$", ng_rep, body)
+    def rs_rep(m):
+        blk = m.group(0)
+        return "  scf.if %o16_ngemm {\n" + "\n".join("  " + l for l in blk.rstrip("\n").split("\n")) + "\n  }\n"
+    body, nr = re.subn(r"(?m)^  scf\.if %mm \{\n\s*kernel\.launch @g_row_scale_f16_live(?:_lv)?\[%t\]\(%t, %info, %nVD, %o, %s_o, %o16\) : [^\n]*\n  \} else \{\n[^\n]*\n  \}\n", rs_rep, body)
+    assert nc == nn == nr, (nc, nn, nr)
+    if not nc:
+        return text, 0
+    anchor = re.search(r"(?m)^  %gemm = index\.cmp uge, %t, %c64 : index\n", body)
+    body = body[:anchor.end()] + "  %o16_ngemm = index.cmp ult, %t, %c64 : index\n" + body[anchor.end():]
+    text = text[:a] + body + text[b:]
+    first = text.index("command.def ")
+    first = text.rfind("\n", 0, first) + 1
+    return text[:first] + kernels + "\n" + text[first:], nc
+
+
+# SILU_MUL_RS (env, default on; =0 selects the old path): g_silu_mul + g_row_scale_f16_live of its result in one kernel, GEMM-shape epochs only (layers whose
+# gate/up formats differ: Qwen3.8-27B Q4_K_M has 17). The row is read once (gate, up), activated, kept in registers (N / 1024 vec4 per lane),
+# its max |x| reduced, and written once as f16 + the row scale: the f32 activation row is never stored, and nothing re-reads it
+# (its only reader is the row scale). Same values as the two kernels. The decode-shaped branch keeps g_silu_mul + g_quant_q8.
+def silu_mul_rs_kernel(n):
+    assert n % 1024 == 0, n
+    ns, n4 = n // 1024, n // 4
+    name = f"g_silu_mul_rs_n{n}"
+    rs = ROW_SCALE
+    expo = rs[rs.index("  %bits = scalar.bitcast %maximum"):rs.index("  %scale4 = vector.splat")]
+    ld = "".join(f"""  %i{j}c = index.constant {256 * j} : index
+  %i{j}v = index.add %lane, %i{j}c : index
+  %i{j} = index.assume %i{j}v [range(%i{j}v, 0, {n4 - 1})] : index
+  %g{j} = vector.load %f_view[%token, %i{j}, %c0] : view<[%tokens]x{n4}x4xf32> -> vector<4xf32>
+  %u{j} = vector.load %u_view[%token, %i{j}, %c0] : view<[%tokens]x{n4}x4xf32> -> vector<4xf32>
+""" for j in range(ns))
+    act = "".join(f"""  %sg{j} = vector.logisticf<afn> %g{j} : vector<4xf32>
+  %s{j} = vector.mulf %g{j}, %sg{j} : vector<4xf32>
+  %o{j} = vector.mulf %s{j}, %u{j} : vector<4xf32>
+  %a{j} = vector.absf %o{j} : vector<4xf32>
+  %m{j} = vector.reduce<maxnumf> %a{j}, {"%zero_f" if j == 0 else f"%m{j - 1}"} : vector<4xf32>, f32
+""" for j in range(ns))
+    st = "".join(f"""  %sv{j} = vector.mulf %o{j}, %scale4 : vector<4xf32>
+  %hv{j} = vector.fptrunc %sv{j} : vector<4xf32> to vector<4xf16>
+  vector.store %hv{j}, %h_view[%token, %i{j}, %c0] : vector<4xf16>, view<[%tokens]x{n4}x4xf16>
+""" for j in range(ns))
+    return f"""
+// f16 row + scale of silu(gate) * up (g_silu_mul followed by g_row_scale_f16): the activation row stays in registers, no f32 store.
+kernel.def export("{name}") @{name}(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
+}} launch(%tokens_arg: index, %f: buffer, %u: buffer, %scales: buffer, %f16: buffer) {{
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %token_id = kernel.workgroup.id<x> : index
+  %token = index.assume %token_id [lt(%token_id, %tokens)] : index
+  %lane_id = kernel.workitem.id<x> : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 255)] : index
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %zero_f = scalar.constant 0.0 : f32
+  %f_view = buffer.view %f[%zero] : buffer -> view<[%tokens]x{n4}x4xf32>
+  %u_view = buffer.view %u[%zero] : buffer -> view<[%tokens]x{n4}x4xf32>
+  %h_view = buffer.view %f16[%zero] : buffer -> view<[%tokens]x{n4}x4xf16>
+{ld}{act}  %maximum = kernel.workgroup.reduce<maxnumf> %m{ns - 1} : f32
+{expo}  %scale4 = vector.splat %scale : vector<4xf32>
+{st}  %first = index.cmp eq, %lane, %c0 : index
+  scf.if %first {{
+    %s_view = buffer.view %scales[%zero] : buffer -> view<[%tokens]x2xf32>
+    view.store %scale, %s_view[%token, %c0] : f32, view<[%tokens]x2xf32>
+    view.store %inverse, %s_view[%token, %c1] : f32, view<[%tokens]x2xf32>
+  }}
+  kernel.return
+}}
+"""
+
+
+def fuse_silu_mul_row_scale(program):
+    """`g_silu_mul[%t](%t, N, %f, %fu)` followed by `scf.if C { g_row_scale_f16_live[%t](%t, %info, N, %f, S, F16) } [else { E }]`
+    becomes `scf.if C { g_silu_mul_rs_nN(%f, %fu, S, F16) } else { g_silu_mul; E }`. Returns (program, kernel texts)."""
+    import re as _re
+    pat = _re.compile(
+        r"(?P<ind>[ ]*)kernel\.launch @g_silu_mul\[%t\]\(%t, (?P<n>%\w+), %f, %fu\) : \[index\]\(index, index, buffer, buffer\)\n"
+        r"(?P<ind2>[ ]*)scf\.if (?P<c>%\w+) \{\n"
+        r"[ ]*kernel\.launch @g_row_scale_f16_live\[%t\]\(%t, %info, (?P=n), %f, (?P<s>%\w+), (?P<h16>%\w+)\) : \[index\]\([^\n]*\)\n"
+        r"(?P=ind2)\}(?P<els> else \{\n(?P<eb>(?:[^\n]*\n)*?)(?P=ind2)\})?\n")
+    widths = set()
+    def rep(m):
+        n = NVAL.get(m.group("n"))
+        if not n or n % 1024:
+            return m.group(0)
+        widths.add(n)
+        i2 = m.group("ind2")
+        return (f"{i2}scf.if {m.group('c')} {{\n{i2}  kernel.launch @g_silu_mul_rs_n{n}[%t](%t, %f, %fu, {m.group('s')}, {m.group('h16')})"
+                f" : [index](index, buffer, buffer, buffer, buffer)\n{i2}}} else {{\n{m.group('ind')}  kernel.launch @g_silu_mul[%t](%t, {m.group('n')}, %f, %fu) : [index](index, index, buffer, buffer)\n"
+                + (m.group("eb") or "") + f"{i2}}}\n")
+    program = pat.sub(rep, program)
+    return program, "".join(silu_mul_rs_kernel(n) for n in sorted(widths))
+
+
+# GDN_NORM_RS (env, default on; =0 selects the old path): g_gdn_norm_gate + g_row_scale_f16_live of its output (the ssm_out GEMM's operand) in one kernel,
+# GEMM-shape epochs. One workgroup per token covers every value head (W waves, HV / W heads each), the gated-norm outputs stay in
+# registers, the row max is a workgroup reduce, and only the f16 row + scale are stored: the 6144-wide f32 `o` row is neither
+# written nor re-read. Same values as the two kernels (same per-head arithmetic as g_gdn_norm_gate).
+def gdn_norm_gate_rs_kernel():
+    G = GDN
+    HV, DV, VD = G["HV"], G["DV"], G["VD"]
+    RV = DV // 32
+    W = max(w for w in range(1, 33) if HV % w == 0)
+    HP = HV // W
+    rs = ROW_SCALE
+    expo = rs[rs.index("  %bits = scalar.bitcast %maximum"):rs.index("  %scale4 = vector.splat")]
+    expo = expo.replace("  %scale = scalar.bitcast %scale_bits : i32 to f32\n  %inverse = scalar.bitcast %inverse_bits : i32 to f32\n",
+                        "  %scale_l = scalar.bitcast %scale_bits : i32 to f32\n  %inverse_l = scalar.bitcast %inverse_bits : i32 to f32\n"
+                        "  %scale = scf.select %live, %scale_l, %zero_f : f32\n  %inverse = scf.select %live, %inverse_l, %zero_f : f32\n")
+    assert "%scale_l" in expo
+    heads, stores = [], []
+    for hh in range(HP):
+        L = [f"""  %vh{hh}c = index.constant {W * hh} : index
+  %vh{hh}v = index.add %wave, %vh{hh}c : index
+  %vh{hh} = index.assume %vh{hh}v [range(%vh{hh}v, 0, {HV - 1})] : index
+  %hb{hh} = index.mul %vh{hh}, %cdv : index"""]
+        for m in range(RV):
+            L.append(f"""  %mc{hh}_{m} = index.constant {32 * m} : index
+  %nd{hh}_{m} = index.add %lane, %mc{hh}_{m} : index
+  %ncv{hh}_{m} = index.add %hb{hh}, %nd{hh}_{m} : index
+  %nc{hh}_{m} = index.assume %ncv{hh}_{m} [range(%ncv{hh}_{m}, 0, {VD - 1})] : index
+  %r{hh}_{m} = view.load %raw_view[%token, %nc{hh}_{m}] : view<[%tokens]x{VD}xf32> -> f32
+  %ss{hh}_{m} = scalar.fmaf %r{hh}_{m}, %r{hh}_{m}, {"%zero_f" if m == 0 else f"%ss{hh}_{m - 1}"} : f32""")
+        for m in range(RV):
+            L.append(f"""  %wd{hh}_{m} = view.load %w_view[%nd{hh}_{m}] : view<{DV}xf32> -> f32
+  %z{hh}_{m} = view.load %z_view[%token, %nc{hh}_{m}] : view<[%tokens]x{VD}xf32> -> f32""")
+        L.append(f"""  %sum{hh} = kernel.subgroup.reduce<addf> %ss{hh}_{RV - 1} : f32
+  %mean{hh} = scalar.divf %sum{hh}, %count : f32
+  %stable{hh} = scalar.addf %mean{hh}, %eps : f32
+  %inv{hh} = scalar.rsqrtf %stable{hh} : f32""")
+        for m in range(RV):
+            L.append(f"""  %zs{hh}_{m} = scalar.logisticf<afn> %z{hh}_{m} : f32
+  %zg{hh}_{m} = scalar.mulf %z{hh}_{m}, %zs{hh}_{m} : f32
+  %n{hh}_{m}a = scalar.mulf %r{hh}_{m}, %inv{hh} : f32
+  %n{hh}_{m}b = scalar.mulf %n{hh}_{m}a, %wd{hh}_{m} : f32
+  %n{hh}_{m} = scalar.mulf %n{hh}_{m}b, %zg{hh}_{m} : f32
+  %res{hh}_{m} = scf.select %live, %n{hh}_{m}, %zero_f : f32
+  %ab{hh}_{m} = scalar.absf %res{hh}_{m} : f32""")
+        heads.append("\n".join(L))
+        for m in range(RV):
+            stores.append(f"""  %sv{hh}_{m} = scalar.mulf %res{hh}_{m}, %scale : f32
+  %hv{hh}_{m} = scalar.fptrunc %sv{hh}_{m} : f32 to f16
+  view.store %hv{hh}_{m}, %o_view[%token, %nc{hh}_{m}] : f16, view<[%tokens]x{VD}xf16>""")
+    mx = "%zero_f"
+    mxl = []
+    for hh in range(HP):
+        for m in range(RV):
+            mxl.append(f"  %mx{hh}_{m} = scalar.maxnumf {mx}, %ab{hh}_{m} : f32")
+            mx = f"%mx{hh}_{m}"
+    nl, hs, sl = "\n", "\n".join(heads), "\n".join(stores)
+    return f"""
+// f16 row + scale of the gated RMSNorm output (g_gdn_norm_gate followed by g_row_scale_f16_live): one workgroup per token, {W} waves of
+// {HP} value heads, the row in registers, no f32 store.
+kernel.def export("g_gdn_norm_gate_rs") @g_gdn_norm_gate_rs(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %lanes = index.constant {32 * W} : index
+  kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%lanes, %c1, %c1) : index
+}} launch(%tokens_arg: index, %info: buffer, %raw: buffer, %weight: buffer, %z: buffer, %scales: buffer, %o16: buffer) {{
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %token_id = kernel.workgroup.id<x> : index
+  %token = index.assume %token_id [lt(%token_id, %tokens)] : index
+  %wave_id = kernel.subgroup.id : index
+  %wave = index.assume %wave_id [range(%wave_id, 0, {W - 1})] : index
+  %lane_id = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 31)] : index
+  %flat_id = kernel.workitem.id<x> : index
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1i = index.constant 1 : index
+  %live_zero = scalar.constant 0 : i32
+  %zero_f = scalar.constant 0.0 : f32
+  %eps = scalar.constant {EPS!r} : f32
+  %count = scalar.constant {float(DV)!r} : f32
+  %cdv = index.constant {DV} : index
+  %info_view = buffer.view %info[%zero] : buffer -> view<[%tokens]x4xi32>
+  %live32 = view.load %info_view[%token, 2] : view<[%tokens]x4xi32> -> i32
+  %live = scalar.cmpi ne, %live32, %live_zero : i32
+  %raw_view = buffer.view %raw[%zero] : buffer -> view<[%tokens]x{VD}xf32>
+  %z_view = buffer.view %z[%zero] : buffer -> view<[%tokens]x{VD}xf32>
+  %o_view = buffer.view %o16[%zero] : buffer -> view<[%tokens]x{VD}xf16>
+  %w_view = buffer.view %weight[%zero] : buffer -> view<{DV}xf32>
+{hs}
+{nl.join(mxl)}
+  %maximum = kernel.workgroup.reduce<maxnumf> {mx} : f32
+{expo}{sl}
+  %first = index.cmp eq, %flat_id, %c0 : index
+  scf.if %first {{
+    %s_view = buffer.view %scales[%zero] : buffer -> view<[%tokens]x2xf32>
+    view.store %scale, %s_view[%token, %c0] : f32, view<[%tokens]x2xf32>
+    view.store %inverse, %s_view[%token, %c1i] : f32, view<[%tokens]x2xf32>
+  }}
+  kernel.return
+}}
+"""
+
+
+def fuse_gdn_norm_row_scale(program):
+    """`g_gdn_norm_gate[%t](%t, %info, %graw, W, %gz, %o)` followed by `scf.if C { g_row_scale_f16_live[%t](%t, %info, %nVD, %o, S, O16) } [else { E }]`
+    becomes `scf.if C { g_gdn_norm_gate_rs(..., S, O16) } else { g_gdn_norm_gate; E }`. Returns (program, kernel text)."""
+    import re as _re
+    pat = _re.compile(
+        r"(?P<ind>[ ]*)kernel\.launch @g_gdn_norm_gate\[%t\]\(%t, %info, %graw, (?P<w>%\w+), %gz, %o\) : \[index\]\(index, buffer, buffer, (?P<wt>view<\d+xf32>), buffer, buffer\)\n"
+        r"(?P<ind2>[ ]*)scf\.if (?P<c>%\w+) \{\n"
+        r"[ ]*kernel\.launch @g_row_scale_f16_live\[%t\]\(%t, %info, %nVD, %o, (?P<s>%\w+), (?P<o16>%\w+)\) : \[index\]\([^\n]*\)\n"
+        r"(?P=ind2)\}(?P<els> else \{\n(?P<eb>(?:[^\n]*\n)*?)(?P=ind2)\})?\n")
+    used = [0]
+    def rep(m):
+        used[0] += 1
+        i2, wt = m.group("ind2"), m.group("wt")
+        return (f"{i2}scf.if {m.group('c')} {{\n{i2}  kernel.launch @g_gdn_norm_gate_rs[%t](%t, %info, %graw, {m.group('w')}, %gz, {m.group('s')}, {m.group('o16')})"
+                f" : [index](index, buffer, buffer, {wt}, buffer, buffer, buffer)\n"
+                f"{i2}}} else {{\n{m.group('ind')}  kernel.launch @g_gdn_norm_gate[%t](%t, %info, %graw, {m.group('w')}, %gz, %o) : [index](index, buffer, buffer, {wt}, buffer, buffer)\n"
+                + (m.group("eb") or "") + f"{i2}}}\n")
+    program = pat.sub(rep, program)
+    return program, (gdn_norm_gate_rs_kernel() if used[0] else "")
 
 
 # DeepStack (Qwen3-VL, cfg["vision"]["deepstack"] = n): an image row is n + 1 slices of H floats; g_embed takes slice 0,
@@ -2910,6 +3440,12 @@ def attention_twin(dec, S):
     return "\n" + twin_names(k(t)) if k(t) != k(dec) else ""
 
 
+# The split kernel's layer assumption (historically [0, 51]). A Gemma-4 assistant launches it from its propose program with
+# the target's LAST layers (L-2, L-1); on gfx12 the checker proves layer 59 of a 60-layer target (31B) outside [0, 51] and
+# refuses the package. Widened only for assistant builds of targets deeper than 52 layers: every other program is unchanged.
+SPLIT_LAYER_MAX = max(51, L - 1) if gen_draft.enabled() and gen_draft.DRAFT.get("kind") == "assist" else 51
+
+
 def attention_text(S, P, twin=False):
     """Split-K causal GQA attention: workgroup (token, KV head, split) of 16
     waves, wave w = query head 16*kv + w, lane l = dims 4l..4l+3. Sliding
@@ -3039,7 +3575,7 @@ kernel.def export("{P}_attention_split") @{P}_attention_split(%tokens: index) {{
   kernel.launch.config workgroups(%tokens, %ckvh, %cS) workgroup_size(%clanes, %c1, %c1) : index
 }} launch(%tokens_arg: index, %layer_arg: index, %sliding: i32, %context_arg: index, %pool_arg: index, %q: buffer, %info: buffer, %origins: buffer, %arena: buffer, %part_acc: buffer, %part_ml: buffer) {{
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
-  %layer = index.assume %layer_arg [range(%layer_arg, 0, 51)] : index
+  %layer = index.assume %layer_arg [range(%layer_arg, 0, {SPLIT_LAYER_MAX})] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
   %pool = index.assume %pool_arg [range(%pool_arg, 16, 2147483584)] : index
   %token_id = kernel.workgroup.id<x> : index
@@ -4626,6 +5162,15 @@ def mv_name(fmt, kval, sw, n, TG, iq=False):
     USED_MV_R.add((fmt, kval, sw, R, TG))
     return base + f"_r{R}"
 USED_GEMM = {}       # fmt -> set of GEMM modes
+# choice prefill.gemm.m256_mixed: a layer whose ffn_gate and ffn_up differ in format (Q4_K_M: q4_k gate, q6_k up) takes,
+# on whole 256-row epochs, one f16-output swiglu m256 kernel over both weights (gen_gemm.gemm_big256 fmt2 + f16out_m256)
+# instead of two f32 GEMMs + g_silu_mul + the row scale of f
+M256_MIXED = os.environ.get("GEMM_M256_MIXED_F16O", "0").lower() not in ("", "0", "false", "no", "off")
+# the formats the mixed kernel stages (256-value blocks with an inline dequant): the K-quants, and IQ4_XS under prefill.gemm.iq4_native
+M256_MIXED_FMTS = {"q4_k", "q5_k", "q6_k"} | ({"iq4_xs"} if __import__("gen_gemm").IQ4_NATIVE else set()) \
+    | ({"iq4_nl"} if __import__("gen_gemm").IQ4_NATIVE and os.environ.get("GEMM_M256_MIXED_NL", "0").strip().lower() not in ("", "0", "false", "no", "off") else set()) \
+    | ({"q3_k"} if __import__("gen_gemm").Q3_K_NATIVE else set())
+MIXED_PAIRS = set()  # (gate fmt, up fmt) the mixed kernels are generated for
 USED_MVQ = set()     # (fmt, K, swiglu, R, TG) of the int8-activation matvecs (ACT_Q8); swiglu 2 = pair (PAIR_PROJ)
 
 
@@ -4804,6 +5349,7 @@ USED_MOEF = set()
 def moe_iq(gu, fd, x):
     """Whether this layer's decode expert matvecs take int8 activations (needs the router input as %h: its h16q)."""
     return (ACT_Q8 and MOE_Q8 and x == "%h" and "+" not in gu and gu in IQ_FMTS and fd in IQ_FMTS
+            and not {gu, fd} & {"iq4_xs", "iq4_nl"}   # decode.iq4.act_q8 covers dense matvecs and the head only (gen_moe has no IQ4 codes path)
             and H // 32 <= 1024 and MOE["ffn"] // 32 <= 1024 and not MOE.get("expert_bias"))
 
 
@@ -4980,13 +5526,35 @@ def gdn_layer(i, b, nm, sz, par):
         # every span runs in exactly one of the two kernels (by its own length), so the pf kernel is only needed when
         # the epoch can hold a long span
         REC = REC + "\n  scf.if %gemm {\n  " + REC.replace("@g_gdn_recurrence[", "@g_gdn_recurrence_pf[") + "\n  }"
+    elif chunk11_mode(g) == "group":   # gfx11 chunked kernel g_gdn_chunk (and its gfx12 twin g_gdn_chunk_rdna4) takes the spans of 64+ tokens
+        CH = REC.strip().replace("@g_gdn_recurrence[", "@g_gdn_chunk[")
+        if chunk11_fuse(g):   # the fused chunk kernel convolves the raw qkv itself (+ the conv weights)
+            CH = CH.replace(f"%arena, %gs, %ginv,", f"%arena, %gq, %ginv,", 1).replace(", %graw) : [index](", f", %graw, %conv_{i}) : [index](", 1)
+            CH = CH[:-1] + f", view<{C * K}xf32>)"
+            assert "%gq" in CH and f"%conv_{i})" in CH, CH
+        if chunk11_gate(g):   # the gated norm of the chunk's rows in its epilogue
+            CH = CH.replace(") : [index](", f", %ssm_norm_{i}, %gz, %o) : [index](", 1)[:-1] + f", view<{DV}xf32>, buffer, buffer)"
+        REC = REC + "\n  scf.if %gemm {\n  " + CH + "\n  }"
     elif chunk_mode(g) == "group":   # gfx12: spans of 64+ tokens run the chunked kernel (a gfx11 build launches nothing here: its kernel takes every span)
         REC = REC + "\n  scf.if %gemm {\n  // dual-group: rdna4 " + REC.strip().replace("@g_gdn_recurrence[", "@g_gdn_chunk_rdna4[") + "\n  // dual-group: end\n  }"
     FRONT = f"""  kernel.launch @g_gdn_conv[%t](%t, %spans, %layer_{i}, %metadata, %info, %origins, %arena, %gq, %conv_{i}, %gs) : [index](index, index, index, buffer, buffer, buffer, buffer, buffer, view<{C * K}xf32>, buffer)
   kernel.launch @g_gdn_conv_commit[%spans](%t, %spans, %layer_{i}, %metadata, %origins, %arena, %gq) : [index](index, index, index, buffer, buffer, buffer, buffer)
   kernel.launch @g_gdn_qk_norm[%t](%t, %gs, %ginv) : [index](index, buffer, buffer)"""
     GATE = f"""  kernel.launch @g_gdn_norm_gate[%t](%t, %info, %graw, %ssm_norm_{i}, %gz, %o) : [index](index, buffer, buffer, view<{DV}xf32>, buffer, buffer)"""
-    if fused_mode(g):   # gfx12, GEMM-shape epochs: two launches (gen_gdn_fused.py) in place of conv .. norm_gate; gfx11 and short epochs keep the chain
+    if chunk11_gate(g) or fused11_mode(g):   # g_gdn_chunk / g_gdn_fb wrote the gated rows of the 64+-token spans
+        GATE = f"""  kernel.launch @g_gdn_norm_gate_s[%t](%t, %spans, %metadata, %info, %graw, %ssm_norm_{i}, %gz, %o) : [index](index, index, buffer, buffer, buffer, view<{DV}xf32>, buffer, buffer)"""
+    if (chunk11_fuse(g) or fused11_mode(g)) and skip_long_whole(g):   # the fused long-span kernels normalize their own q / k
+        FRONT = FRONT.replace("  kernel.launch @g_gdn_qk_norm[%t](%t, %gs, %ginv) : [index](index, buffer, buffer)",
+                              "  kernel.launch @g_gdn_qk_norm_s[%t](%t, %spans, %metadata, %info, %gs, %ginv) : [index](index, index, buffer, buffer, buffer, buffer)")
+        assert "@g_gdn_qk_norm_s[" in FRONT
+    if fused11_mode(g):   # gfx11 fused pair on the 64+-token spans after the chain of the shorter ones, before the history commit
+        F = FRONT.split("\n")
+        FA = (f"kernel.launch @g_gdn_fa[%t, %spans](%t, %spans, %layer_{i}, %metadata, %origins, %arena, %gq, %conv_{i}, %galpha, %gbeta, %ssm_a_{i}, %dt_bias_{i}, %gs)"
+              f" : [index, index](index, index, index, buffer, buffer, buffer, buffer, view<{C * K}xf32>, buffer, buffer, view<{HV}xf32>, view<{HV}xf32>, buffer)")
+        FB = (f"kernel.launch @g_gdn_fb[%spans](%t, %spans, %layer_{i}, %metadata, %origins, %arena, %gq, %gs, %ssm_norm_{i}, %gz, %o)"
+              f" : [index](index, index, index, buffer, buffer, buffer, buffer, buffer, view<{DV}xf32>, buffer, buffer)")
+        MIX = "\n".join([F[0], F[2], REC.split("\n")[0], f"  scf.if %gemm {{\n    {FA}\n    {FB}\n  }}", F[1], GATE])
+    elif fused_mode(g):   # gfx12, GEMM-shape epochs: two launches (gen_gdn_fused.py) in place of conv .. norm_gate; gfx11 and short epochs keep the chain
         REC0 = REC.split("\n")[0]
         FA = (f"kernel.launch @g_gdn_fa_rdna4[%t, %spans](%t, %spans, %layer_{i}, %metadata, %origins, %arena, %gq, %conv_{i}, %galpha, %gbeta, %ssm_a_{i}, %dt_bias_{i}, %gs)"
               f" : [index, index](index, index, index, buffer, buffer, buffer, buffer, view<{C * K}xf32>, buffer, buffer, view<{HV}xf32>, view<{HV}xf32>, buffer)")
@@ -5006,6 +5574,9 @@ def gdn_layer(i, b, nm, sz, par):
         cond, rest = ("%gemm", f"{FRONT}\n{REC if fold_enabled(g) else REC0}\n{GATE}") if fmin == 64 else ("%big", f"{FRONT}\n{REC}\n{GATE}")
         MIX = (f"  // gdn-fused: %layer_{i}\n  scf.if {cond} {{\n    // gdn-capture: %layer_{i}\n    // dual-group: rdna4 {FA}\n{ind(FRONT)}\n    // dual-group: end\n    // dual-group: rdna4 {FB}\n{ind(REC0)}\n{ind(GATE)}\n    // dual-group: end\n"
                f"  }} else {{\n  // gdn-chain: %layer_{i}\n{rest}\n  }}\n  // gdn-fused-end: %layer_{i}")
+    elif chunk11_fuse(g):   # the history commit after the chunk kernel read the old history
+        F = FRONT.split("\n")
+        MIX = "\n".join([F[0], F[2], REC, F[1], GATE])
     else:
         MIX = f"{FRONT}\n{REC}\n{GATE}"
     T = P + [
@@ -5623,7 +6194,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
     if GDN:
         g = GDN
         for name, width in (("gq", g["C"]), ("gs", g["C"]), ("gz", g["VD"]), ("graw", g["VD"]), ("ginv", 2 * g["HK"]), ("galpha", g["HV"]), ("gbeta", g["HV"])):
-            gw = name == "gs" and fused_mode(g)   # gfx12 fused GDN prefill: %gs (unused there) also holds the chunk workspace, ceil(t / 32) + spans + 1 slots
+            gw = name == "gs" and (fused_mode(g) or fused11_mode(g))   # gfx12 fused GDN prefill: %gs (unused there) also holds the chunk workspace, ceil(t / 32) + spans + 1 slots
             L_.append(f"  %{name}_bytes = index.constant {width * 4} : offset\n  %{name}_size{'_own' if gw else ''} = index.scale %t, %{name}_bytes : index, offset -> offset\n")
             if gw:
                 from gen_gdn_fused import nslots_bytes
@@ -5750,10 +6321,20 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
           if fg == fu:
               T.append("  " + lin(fg, "%h", "%s_h", (f"%w_gate_{i}", f"%w_up_{i}"), sz("ffn_gate"), "%f", "%nH", nff(i), H, mode="swiglu") + "\n")
           else:   # gate and up in different formats (unsloth UD mixes): two projections, then silu(gate) * up
+              mixed = (M256_MIXED and GEMM_M256 and {fg, fu} <= M256_MIXED_FMTS and int(NVAL.get(nff(i), 0) or 0) % 64 == 0
+                       and int(NVAL.get(nff(i), 0) or 0) > 0)
+              if mixed:
+                  MIXED_PAIRS.add((fg, fu))
+                  T.append(f"""  scf.if %huge {{
+    kernel.launch @g_gemm_{fg}_{fu}_swiglu_m256_f16o[%t, {nff(i)}](%t, %nH, {nff(i)}, %h16, %s_h, %w_gate_{i}, %w_up_{i}, %f16, %s_f) : [index, index](index, index, index, buffer, buffer, view<{sz("ffn_gate")}xi8>, view<{sz("ffn_up")}xi8>, buffer, buffer)
+  }} else {{
+""")
               T.append("  " + lin(fg, "%h", "%s_h", f"%w_gate_{i}", sz("ffn_gate"), "%f", "%nH", nff(i), H) + "\n")
               T.append("  " + lin(fu, "%h", "%s_h", f"%w_up_{i}", sz("ffn_up"), "%fu", "%nH", nff(i), H) + "\n")
               T.append(f"  kernel.launch @g_silu_mul[%t](%t, {nff(i)}, %f, %fu) : [index](index, index, buffer, buffer)\n")
           T.append(f"  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, {nff(i)}, %f, %s_f, %f16) : [index](index, index, buffer, buffer, buffer)\n  }}\n")
+          if fg != fu and mixed:
+              T.append("  }\n")
           T.append("  " + lin(fmt_of(nm("ffn_down")), "%f", "%s_f", f"%w_down_{i}", sz("ffn_down"), "%y", nff(i), "%nH", FFL[i]) + "\n")
         pf = f"%post_ffn_{i}" if POST_NORM else f"%ffn_norm_{i}"
         if last_norm:
@@ -5872,7 +6453,7 @@ if __name__ == "__main__":
                 for d in t["shape"]:
                     n *= d
                 return n * 4 if t["type"] == "f32" else n // SB[t["type"]] * FMT[t["type"]]
-            gfacts.update(assist=acfg, QH=QH, KVH=KVH, V=V, EFMT=EFMT, row_bytes=row_bytes, FMT=FMT, SB=SB,
+            gfacts.update(assist=acfg, QH=QH, KVH=KVH, KVH_G=CFG.get("kv_heads_global") or KVH, V=V, EFMT=EFMT, row_bytes=row_bytes, FMT=FMT, SB=SB,
                           afmt=lambda n: AT[n]["type"], asize=asize,
                           assist_attention=gen_assist.target_attention(program, L, L - 2, L - 1))
         spec = [gen_draft.advance_program(program, gfacts), gen_draft.verify_program(program, gfacts)]
@@ -5927,6 +6508,8 @@ if __name__ == "__main__":
         from gen_mxfp4s import mxfp4s_icodes as _mx_icodes
         COMMON += _mx_icodes()
     if USED_MVQ or USED_MOEQ or PH_ONLY:   # ACT_Q8: int8-activation matvecs, their weight-code helpers and g_quant_q8
+        if ({f for f, *_ in USED_MVQ} | {head_fmt}) & {"iq4_xs", "iq4_nl"}:   # choice decode.iq4.act_q8 (trunk matvecs or an IQ4 head)
+            COMMON += IQ4_ICODES
         COMMON += ICODES + "".join(mv(fmt, K, R=R, TG=TG, swiglu=sw == 1, pair=sw == 2, suffix=f"_r{R}" if R != 16 else "", iq=True)
                                    for fmt, K, sw, R, TG in sorted(USED_MVQ))
         program = quant_wiring_mtp_only(program) if MTP_ONLY_Q8 else quant_wiring(program)
@@ -5951,6 +6534,13 @@ if __name__ == "__main__":
         COMMON += ROW_SCALE_LIVE
     if os.environ.get("POST_ADD_ROW_SCALE", "1") != "0":   # after live_row_scale; =0 A/B it off
         program, _fused = fuse_post_add_row_scale(program)
+        COMMON += _fused
+    from gen_mxfp4s import f8_enabled as _f8_on2
+    if os.environ.get("SILU_MUL_RS", "1") == "1" and not GELU and not _f8_on2():   # f8: its swiglu-triple matcher needs g_silu_mul_lv   # after live_row_scale; the 17 mixed-format FFNs of Qwen3.8-27B
+        program, _fused = fuse_silu_mul_row_scale(program)
+        COMMON += _fused
+    if os.environ.get("GDN_NORM_RS", "1") == "1" and RECUR:
+        program, _fused = fuse_gdn_norm_row_scale(program)
         COMMON += _fused
     if os.environ.get("VERIFY_FUSE", "") in ("swq", "swqn", "full") and spec_kernels and USED_MVQ:   # choice decode.verify.fuse (gen_pstep.py): fused layers for 2-4 token epochs
         import gen_pstep
@@ -6004,7 +6594,20 @@ if __name__ == "__main__":
         _spec = importlib.util.spec_from_file_location("gen_gemm_mod", os.path.join(here, "gen_gemm.py"))
         _gg = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(_gg)
         parts.append(moe_kernels(ROW_SCALE, _gg.gemm))
-    env = dict(os.environ, GEMM_FORMATS=",".join(f"{f}:{'+'.join(sorted(m))}" for f, m in sorted(USED_GEMM.items())))
+    _ug = {f: set(m) for f, m in USED_GEMM.items()}
+    _acc256 = []
+    if resid_epi_on():   # the output GEMMs' accumulate kernels (256 rows only unless acc was already in use)
+        for f, m in _ug.items():
+            if "store" in m and "acc" not in m and f not in GEMM_HELPER:
+                m.add("acc"); _acc256.append(f)
+    env = dict(os.environ, GEMM_FORMATS=",".join(f"{f}:{'+'.join(sorted(m))}" for f, m in sorted(_ug.items())))
+    if _acc256:
+        env["GEMM_ACC_M256_ONLY"] = ",".join(sorted(_acc256))
+    if qg_split_on():
+        env["GEMM_QGS_FMTS"] = ",".join(sorted({fmt_of(f"blk.{i}.attn_q.weight") for i in range(L) if f"blk.{i}.attn_q.weight" in TENS}))
+        env["GEMM_QGS_D"] = str(D)
+    if MIXED_PAIRS:   # gen_gemm.py emits the mixed-format f16-output swiglu m256 kernels (choice prefill.gemm.m256_mixed)
+        env["GEMM_M256_MIXED"] = ",".join(f"{a}:{b}" for a, b in sorted(MIXED_PAIRS))
     from gen_gemm_rdna4 import f16o_swiglu as _f16o_env
     if _f16o_env(CFG):
         env["GEMM_F16O_ON"] = "swiglu"   # gen_gemm.py emits the f16-output swiglu twins (gen_gemm_rdna4.with_twins)
@@ -6041,11 +6644,40 @@ if __name__ == "__main__":
         print("rope_qg launches:", _nqg)
     if os.environ.get("LIVE_ROW_SKIP", "1") != "0":   # =0 A/B it off
         text = live_row_skip(text)
+    if GDN and os.environ.get("GDN_AB_WMMA", "0").strip().lower() not in ("", "0", "false", "no", "off"):   # choice prefill.gdn.ab_wmma (gen_gdn_ab.py)
+        import gen_gdn_ab
+        text, _nab = gen_gdn_ab.fuse(text)
+        if _nab:
+            _first = text.index("command.def ")   # kernels (and their gfx12 twins) before the programs that launch them
+            _first = text.rfind("\n", 0, _first) + 1
+            text = text[:_first] + "".join(gen_gdn_ab.kernel(H, GDN["HV"], _f) + "\n" for _f in sorted(gen_gdn_ab.USED)) + text[_first:]
+        print("alpha/beta wmma layers:", _nab)
+    if os.environ.get("POST_NORM_NOH_ALL", "0").strip().lower() not in ("", "0", "false", "no", "off"):   # choice prefill.fuse.post_norm_noh_all
+        text, _nnoh = noh_dead_h(text)
+        print("noh (dead h) norms:", _nnoh)
+    if GDN and os.environ.get("GDN_O16", "0").strip().lower() not in ("", "0", "false", "no", "off"):   # choice prefill.gdn.o16
+        text, _no16 = gdn_o16(text)
+        print("gdn o16 layers:", _no16)
+    if qg_split_on():   # choice prefill.fuse.qg_split
+        text, _nqgs = qg_split(text)
+        print("qg split layers:", _nqgs)
+    if resid_epi_on():   # choice prefill.fuse.resid_epi
+        text, _nre, _refmts = resid_epi(text)
+        _first = text.index("command.def ")
+        _first = text.rfind("\n", 0, _first) + 1
+        _kn = "".join(add_norm_rs(noh) for noh in (False, True) if f"@g_add_norm_rs_live{'_noh' if noh else ''}_lv[" in text)
+        text = text[:_first] + _kn + "\n" + text[_first:]
+        assert all(f'export("g_gemm_{f}_acc_m256")' in text for f in _refmts), _refmts
+        print("resid_epi pairs:", _nre, sorted(_refmts))
     from gen_gemm_rdna4 import f16o_swiglu as _f16o_on
     if _f16o_on(CFG):   # gfx12: swiglu GEMM + the row scale of its result (f16o_fuse.py; env GEMM_F16O=swiglu or llm_config rdna4_f16_ffn)
         from f16o_fuse import fuse as _f16o_fuse
         text, _nf16o = _f16o_fuse(text)
         print("f16o groups:", _nf16o)
+    if os.environ.get("GEMM_M256_F16O", "0").lower() not in ("", "0", "false", "no", "off"):   # gfx11: choice prefill.gemm.m256_f16o
+        from f16o_fuse import fuse as _f16o_fuse11
+        text, _nf16o11 = _f16o_fuse11(text, gfx11=True)
+        print("m256 f16o swiglu launches:", _nf16o11)
     from gen_mxfp4s import f8_enabled as _f8s_on
     if _f8s_on():   # gfx12: the split-plane MXFP4 prefill GEMMs on fp8 WMMA (choice prefill.gemm.mxfp4s_f8; gen_mxfp4s.fuse_mxfp4s_f8)
         from gen_mxfp4s import fuse_mxfp4s_f8 as _f8s_fuse
@@ -6092,6 +6724,9 @@ if __name__ == "__main__":
             V, CHUNKS = _V, _CH
             _pk.append(f"// head pieces: {_prefix} rows={_rows} piece={_sizes[0]} n={len(_sizes)} fmt={_pfmt} suffix={_suf} on {_root}\n")
         text += "\n" + "".join(_pk)
+    if os.environ.get("GEMM_PRUNE", "0").strip().lower() not in ("", "0", "false", "no", "off"):   # choice prefill.gemm.prune
+        text, _pruned = prune_gemm(text)
+        print("pruned unlaunched GEMM kernels:", _pruned)
     out = os.path.join(out_dir, "model.loom")
     open(out, "w", newline="\n").write(text)
     print("wrote", out)

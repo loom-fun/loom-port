@@ -1,8 +1,8 @@
 diff --git a/inspect_gguf.py b/inspect_gguf.py
-index 7d229da..afbf9f0 100644
+index 45ea1e8..4955bec 100644
 --- a/inspect_gguf.py
 +++ b/inspect_gguf.py
-@@ -102,6 +102,7 @@ cfg = {
+@@ -113,6 +113,7 @@ cfg = {
  if layer_heads:
      cfg["layer_heads"] = layer_heads[:L]
      print(f"query heads per layer: {sorted(set(layer_heads))}")
@@ -10,7 +10,7 @@ index 7d229da..afbf9f0 100644
  if arch not in KNOWN_ARCHS and not CATALOG:
      print(f"WARNING: arch {arch!r} is unknown to the generator: rope_type '{cfg['rope_type']}' is a guess (neox pairs d/d+D/2, "
            "norm pairs 2d/2d+1; llama4-style models are norm). Check llama.cpp's src/models/<arch>.cpp (LLAMA_ROPE_TYPE_*) "
-@@ -295,6 +296,10 @@ if _other or len(set(_qkv.values())) > 1 or (any(_qkv.values()) and cfg["attn_ga
+@@ -325,6 +326,10 @@ if _other or len(set(_qkv.values())) > 1 or (any(_qkv.values()) and cfg["attn_ga
  elif _attn and _qkv[_attn[0]]:
      cfg["attn_bias"] = list(_qkv[_attn[0]])
      print(f"attention biases: {cfg['attn_bias']} (added by g_qk_rope_store)")
@@ -21,7 +21,7 @@ index 7d229da..afbf9f0 100644
  # Attention sinks (one learned logit per query head, added to the softmax denominator).
  cfg["attn_sinks"] = "blk.0.attn_sinks.weight" in tensors
  # MoE FFN (gen_moe.py) after the leading dense layers: router (f32/bf16), top-k, optional selection bias, shared
-@@ -380,6 +385,20 @@ if template:
+@@ -416,6 +421,20 @@ if template:
              print("WARNING: the derived chat block does not reproduce the template (FAIL above); fix it by hand")
      except (chat_probe.ProbeError, ValueError, KeyError, TypeError, jinja2.TemplateError) as e:
          print("WARNING: chat template not derivable automatically:", e)
@@ -43,10 +43,10 @@ index 7d229da..afbf9f0 100644
  print(f"{cfg['name']}: arch={arch} L={L} H={H} heads={heads}/{cfg['kv_heads']} d={head_dim} ffn={cfg['ffn']} vocab={vocab} formats={fmts}")
  unsupported = [f for f in fmts if f not in formats.DECODES]   # what gen_llm.py decodes (formats.py)
 diff --git a/make_kernel_tests.py b/make_kernel_tests.py
-index 2765e69..cfbad2f 100644
+index 4eba253..58363e4 100644
 --- a/make_kernel_tests.py
 +++ b/make_kernel_tests.py
-@@ -200,6 +200,34 @@ if VIS:   # a media epoch: 8-word records, token 1 carries a feature row (copied
+@@ -214,6 +214,34 @@ if VIS:   # a media epoch: 8-word records, token 1 carries a feature row (copied
    check.return
  }}
  """)

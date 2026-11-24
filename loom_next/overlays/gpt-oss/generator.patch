@@ -1,8 +1,8 @@
 diff --git a/chat_probe.py b/chat_probe.py
-index 5fffb50..b204d58 100644
+index eba7a45..06e223d 100644
 --- a/chat_probe.py
 +++ b/chat_probe.py
-@@ -966,5 +966,309 @@ def main():
+@@ -1163,5 +1163,309 @@ def main():
          json.dump(chat, open(sys.argv[2], "w"), indent=1, ensure_ascii=False)
  
  
@@ -314,10 +314,10 @@ index 5fffb50..b204d58 100644
 +if __name__ == "__main__":  # last: main() must see the harmony overrides above
      main()
 diff --git a/inspect_gguf.py b/inspect_gguf.py
-index 7d229da..e3cb656 100644
+index 45ea1e8..337ed2d 100644
 --- a/inspect_gguf.py
 +++ b/inspect_gguf.py
-@@ -365,6 +365,9 @@ if template:
+@@ -401,6 +401,9 @@ if template:
          for name, ok, detail in results:
              print("chat", "OK  " if ok else "SKIP" if ok is None else "FAIL", name, "-", detail)
          cfg["chat"] = chat
