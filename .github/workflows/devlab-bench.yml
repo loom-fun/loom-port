@@ -1,0 +1,60 @@
+name: devlab-bench
+# Every 15 minutes: find the loom-draft cards whose current programs have no Strix Halo (gfx1151) performance session and
+# start devlab-bench-model.yml for up to 3 of them, one DevLab runner each (.github/scripts/devlab_bench.py schedule:
+# reference set first, then target set; a card queued, running, or failed on its current programs is not started again).
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      max:
+        description: cards to start (at most this many runs waiting for a runner)
+        default: "3"
+      dry_run:
+        description: list what would start, start nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: devlab-bench-schedule
+  cancel-in-progress: false
+
+env:
+  LOOM_SKILLS_REF: 6facf9ad6acd3252746ab941da73dd4da7543710
+
+jobs:
+  schedule:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: loom-fun/loom-skills
+          ref: ${{ env.LOOM_SKILLS_REF }}
+          path: loom-skills
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install huggingface_hub
+      - uses: actions/cache/restore@v4
+        with:
+          path: bench-cache.json
+          key: devlab-bench-cache-${{ github.run_id }}
+          restore-keys: devlab-bench-cache-
+      - name: schedule
+        env:
+          HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python .github/scripts/devlab_bench.py schedule --skills loom-skills --cache bench-cache.json
+          --max "${{ inputs.max || '3' }}" --ref "${{ github.ref_name }}" ${{ inputs.dry_run && '--dry-run' || '' }}
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: bench-cache.json
+          key: devlab-bench-cache-${{ github.run_id }}

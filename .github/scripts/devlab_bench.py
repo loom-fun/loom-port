@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Strix Halo (gfx1151) performance of the loom-draft cards on DevLab, with loom-skills' own tools (no LLM in the loop).
+
+  devlab_bench.py schedule --skills DIR [--max 3] [--cache F] [--dry-run]
+      Every loom-draft card tagged loom-reference-set or loom-target-set whose current programs have no Strix Halo
+      performance session (info.json devices.strix-halo.performance.sessions[].programs_sha256 against card_lib
+      programs_sha256 of the repo's program/ files). A card updated on the Hub has new programs, so it needs a session
+      again. Skipped: a card with a devlab-bench-model run queued or running, and a card whose current programs already
+      have a failed run. Reference set first, then target set, by name. Dispatches devlab-bench-model.yml for up to --max
+      cards, fewer while earlier runs still wait for a runner (one runner per card: at most --max runs waiting).
+  devlab_bench.py experiment --repo ORG/NAME --revision SHA --memory-bytes N --llamacpp BUILD --fast 0|1 --drafted 0|1 -o EXP.json
+      The devlab_perf.sh experiment of one card: loom-fleet reference/publish.md step 3, the standard card job.
+  devlab_bench.py check OUT
+      Exit 1 unless every step of the job's summary.json passed.
+  devlab_bench.py ingest --skills DIR --repo ORG/NAME --revision SHA --out OUT --run ID --url URL --llamacpp BUILD
+      make_info.py perf on the job's files, make_info.py build --from-info, render_card.py, and a card-only upload
+      (README.md, info.json, REPORT.md) on top of SHA: refused if the repo moved since (its new programs get a new job).
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+
+ORG = "loom-draft"
+TAGS = ("loom-reference-set", "loom-target-set")   # priority order
+GPU = "strix-halo"
+WORKFLOW = "devlab-bench-model.yml"
+DEFAULT_MEMORY = 80_000_000_000   # port's packages are sized for 75 GiB (the Strix Halo device.json build_memory_gib)
+FAST_WEIGHTS = 2_500_000_000      # decode above ~100 tok/s on a Strix Halo: 6 sessions and --repeat-rows 3 (publish.md step 3)
+WAITING = ("queued", "waiting", "pending", "requested")
+FAILED = ("failure", "timed_out", "startup_failure")
+LOOM_NEXT_TEXT = re.compile(r"generated (on an .*? )?with the \[loom-skills\]\([^)]*\) workflow\.")
+LOOM_NEXT = ("generated with [loom-next](https://github.com/loom-fun/loom-next) (the generator alone, no LLM in "
+             "the loop).")
+
+
+def card_lib(skills):
+    sys.path.insert(0, os.path.join(skills, "skills", "loom-benchmark", "scripts", "card"))
+    import card_lib as cl
+    return cl
+
+
+def run_title(repo, programs):
+    return f"bench {repo} {programs[:16]}"
+
+
+def gh(path, method="GET", body=None):
+    req = urllib.request.Request(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/{path}", method=method,
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                                          "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        data = r.read()
+    return json.loads(data) if data else None
+
+
+def bench_runs():
+    """{(repo, programs[:16]): [run]} of devlab-bench-model.yml, from the run titles."""
+    runs, page = {}, 1
+    while True:
+        try:
+            got = gh(f"actions/workflows/{WORKFLOW}/runs?per_page=100&page={page}")["workflow_runs"]
+        except urllib.error.HTTPError as e:
+            if e.code == 404:   # the workflow is not on the default branch yet: no runs
+                return runs
+            raise
+        for r in got:
+            m = re.fullmatch(r"bench (\S+) ([0-9a-f]{16})", r.get("display_title") or "")
+            if m:
+                runs.setdefault((m.group(1), m.group(2)), []).append(r)
+        if len(got) < 100:
+            return runs
+        page += 1
+
+
+def card_facts(cl, repo, sha):
+    """The card at SHA: its programs_sha256, the programs its Strix Halo sessions measured, its weights and drafting."""
+    from huggingface_hub import snapshot_download
+    with tempfile.TemporaryDirectory() as d:
+        snapshot_download(repo, revision=sha, local_dir=d,
+                          allow_patterns=["program/**", "info.json", "model.json", "model.json.lock"])
+        info = json.load(open(os.path.join(d, "info.json"), encoding="utf-8"))
+        model = json.load(open(os.path.join(d, "model.json"), encoding="utf-8"))
+        lock = json.load(open(os.path.join(d, "model.json.lock"), encoding="utf-8"))
+        programs = cl.programs_sha256(d)
+    sessions = ((info.get("devices") or {}).get(GPU) or {}).get("performance", {}).get("sessions") or []
+    first = next(iter(model["presets"].values()))
+    weights = sum(f.get("size") or 0 for f in lock.get("files", [])
+                  if f["origin"].startswith("@checkpoint/") and "mmproj" not in f["origin"].lower())
+    return {"sha": sha, "programs": programs, "measured": sorted({s.get("programs_sha256") for s in sessions} - {None}),
+            "weights": weights, "drafted": bool((first.get("execution") or {}).get("draft_depth"))}
+
+
+def nightly(skills):
+    """{loom-fun repo name, lowercase: entry} of loom-skills' .github/nightly-models.json (memory_bytes, llamacpp)."""
+    d = json.load(open(os.path.join(skills, ".github", "nightly-models.json"), encoding="utf-8"))
+    return {m["repo"].split("/")[1].lower(): m for m in d["models"]}
+
+
+def llamacpp_fallback(skills):
+    d = json.load(open(os.path.join(skills, "skills", "loom-kb", "method", "methodology.json"), encoding="utf-8"))
+    return d["baselines"][GPU]["rocm"]["fallback"]
+
+
+def cmd_schedule(a):
+    from huggingface_hub import HfApi
+    cl = card_lib(a.skills)
+    api = HfApi()
+    cache = json.load(open(a.cache)) if a.cache and os.path.exists(a.cache) else {}
+    cards = {}
+    for rank, tag in enumerate(TAGS):
+        for m in api.list_models(author=ORG, filter=tag, expand=["sha"]):
+            cards.setdefault(m.id, (rank, m.sha))
+    for repo, (_, sha) in sorted(cards.items()):
+        if (cache.get(repo) or {}).get("sha") != sha:
+            try:
+                cache[repo] = card_facts(cl, repo, sha)
+            except Exception as e:  # noqa: BLE001
+                print(f"{repo}: unreadable at {sha[:12]} ({e!r:.200}), skipped this round")
+                cache.pop(repo, None)
+    for repo in set(cache) - set(cards):
+        del cache[repo]
+    if a.cache:
+        json.dump(cache, open(a.cache, "w"), indent=1, sort_keys=True)
+
+    runs = bench_runs()
+    in_flight = {k for k, rs in runs.items() if any(r["status"] != "completed" for r in rs)}
+    waiting = sum(r["status"] in WAITING for rs in runs.values() for r in rs)
+    busy = {repo for repo, _ in in_flight}
+    failed = {k for k, rs in runs.items() if any(r["conclusion"] in FAILED for r in rs)}
+    need, skipped = [], []
+    for repo, (rank, _) in sorted(cards.items(), key=lambda kv: (kv[1][0], kv[0].lower())):
+        c = cache.get(repo)
+        if not c or not c["programs"] or c["programs"] in c["measured"]:
+            continue
+        key = (repo, c["programs"][:16])
+        if repo in busy:
+            skipped.append((repo, "queued or running"))
+        elif key in failed:
+            skipped.append((repo, "failed on these programs"))
+        else:
+            need.append(repo)
+    slots = max(0, min(a.max, a.max - waiting))
+    pick = need[:slots]
+    nm, fallback = nightly(a.skills), llamacpp_fallback(a.skills)
+    lines = [f"cards: {len(cards)}; need a Strix Halo session: {len(need) + len(skipped)}; runs waiting for a runner: {waiting}; "
+             f"dispatching {len(pick)}" + (" (dry run)" if a.dry_run else "")]
+    for repo in pick:
+        c, n = cache[repo], nm.get(repo.split("/")[1].lower()) or {}
+        inputs = {"repo": repo, "revision": c["sha"], "programs": c["programs"][:16],
+                  "memory_bytes": str(n.get("memory_bytes") or DEFAULT_MEMORY), "llamacpp": n.get("llamacpp") or fallback,
+                  "fast": str(int(c["weights"] < FAST_WEIGHTS)), "drafted": str(int(c["drafted"])),
+                  "set": TAGS[cards[repo][0]]}
+        lines.append(f"- {repo} ({inputs['set']}, programs {c['programs'][:12]}, llama.cpp {inputs['llamacpp']})")
+        if not a.dry_run:
+            gh(f"actions/workflows/{WORKFLOW}/dispatches", "POST", {"ref": a.ref, "inputs": inputs})
+    lines += [f"- skipped {repo}: {why}" for repo, why in skipped]
+    print("\n".join(lines))
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        open(os.environ["GITHUB_STEP_SUMMARY"], "a").write("\n".join(lines) + "\n")
+
+
+def cmd_experiment(a):
+    n = 6 if a.fast else 3
+    variants = [{"name": "card"}] + ([{"name": "nodraft", "execution": {"draft_depth": 0}}] if a.drafted else [])
+    steps = (["perf:card:1"] * n + ["perf:card:1:long"] * n + ["c4:nodraft" if a.drafted else "c4:card"]
+             + [f"llama@rocm.np1:{n}", f"llama@rocm.np1:{n}:long", "llamac4@rocm.nodraft"])
+    job = {"name": "bench", "runner": "strix", "variants": variants, "steps": steps, **({"repeat_rows": 3} if a.fast else {})}
+    exp = {"card": f"{a.repo}@{a.revision}", "memory_bytes": a.memory_bytes, "kit": None, "llamacpp": a.llamacpp, "jobs": [job]}
+    json.dump(exp, open(a.o, "w"), indent=1)
+    print(json.dumps(exp, indent=1))
+
+
+def cmd_check(a):
+    res = json.load(open(os.path.join(a.out, "summary.json")))["results"]
+    bad = {k: v for k, v in res.items() if re.match(r"(FAIL|ERROR|not supported)", str(v), re.I) or "FAIL" in str(v)[:40]}
+    for k, v in res.items():
+        print(f"{k}: {v}")
+    if bad or not res:
+        sys.exit(f"{len(bad)} step(s) failed: {', '.join(bad) or 'no results'}")
+
+
+def one(pattern):
+    got = sorted(glob.glob(pattern))
+    if len(got) != 1:
+        sys.exit(f"expected one file {pattern}, found {got}")
+    return got[0]
+
+
+def cmd_ingest(a):
+    from huggingface_hub import CommitOperationAdd, HfApi, snapshot_download
+    api = HfApi()
+    head = api.model_info(a.repo).sha
+    if head != a.revision and not a.no_upload:
+        sys.exit(f"{a.repo} moved from {a.revision[:12]} to {head[:12]} since this job fetched it: not ingested "
+                 f"(the new revision is scheduled on its own)")
+    card = os.path.join(a.skills, "skills", "loom-benchmark", "scripts", "card")
+    out = os.path.abspath(a.out)
+    pkg = tempfile.mkdtemp(prefix="card-")
+    snapshot_download(a.repo, revision=a.revision, local_dir=pkg,
+                      allow_patterns=["program/**", "gen/**", "*.json", "*.lock", "README.md", "REPORT.md", "weights.loom"])
+    shutil.rmtree(os.path.join(pkg, ".cache"), ignore_errors=True)
+    model_before = open(os.path.join(pkg, "model.json"), "rb").read()
+    loom_next = "github.com/loom-fun/loom-next" in open(os.path.join(pkg, "README.md"), encoding="utf-8").read()
+    py = sys.executable
+
+    def run(*args):
+        print("+", " ".join(args), flush=True)
+        subprocess.run(args, check=True)
+
+    run(py, os.path.join(card, "pull_devlab.py"), "--identity", out, "--device-out", os.path.join(out, "device.json"),
+        "--hrx-out", os.path.join(out, "hrx.json"))
+    llama = one(os.path.join(out, "perf_llamacpp-rocm.np1_n*.jsonl"))
+    nm = re.search(r"_n(\d+)\.jsonl$", llama).group(1)
+    args_file = next(p for p in (os.path.join(out, f"llamacpp_args-rocm.np1.n{nm}.txt"), os.path.join(out, "llamacpp_args-rocm.np1.txt"))
+                     if os.path.exists(p))
+    c4_loom = os.path.join(out, "c4_nodraft.txt" if os.path.exists(os.path.join(out, "c4_nodraft.txt")) else "c4_card.txt")
+    ev = os.path.join(out, "ev_perf.json")
+    run(py, os.path.join(card, "make_info.py"), "perf", "--loom-jsonl", os.path.join(out, "perf_card.jsonl"),
+        "--llama-jsonl", llama, "--c4-loom", c4_loom, "--c4-llama", one(os.path.join(out, "c4_llamacpp-rocm*_n*.txt")),
+        "--package", pkg, "--source-kind", "devlab", "--run", a.run, "--url", a.url,
+        "--device", os.path.join(out, "device.json"), "--hrx-loom", os.path.join(out, "hrx.json"),
+        "--baseline-version", f"llamacpp-rocm/{a.llamacpp}", "--baseline-args", open(args_file).read().strip(),
+        "--fetched-programs", open(os.path.join(out, "programs_sha256.txt")).read().strip(), "--gpu", GPU, "-o", ev)
+    run(py, os.path.join(card, "make_info.py"), "build", pkg, "--from-info", os.path.join(pkg, "info.json"), "--evidence", ev)
+    if open(os.path.join(pkg, "model.json"), "rb").read() != model_before:
+        sys.exit("make_info.py build changed model.json: a card-only upload would not match its package; not uploaded")
+    run(py, os.path.join(card, "render_card.py"), pkg)
+    if loom_next:
+        p = os.path.join(pkg, "README.md")
+        s = LOOM_NEXT_TEXT.sub(LOOM_NEXT, open(p, encoding="utf-8").read(), count=1)
+        open(p, "w", encoding="utf-8", newline="\n").write(s)
+    if a.no_upload:
+        print(f"not uploaded (--no-upload): the card is in {pkg}")
+        return
+    ops = [CommitOperationAdd(path_in_repo=f, path_or_fileobj=os.path.join(pkg, f))
+           for f in ("README.md", "info.json", "REPORT.md") if os.path.exists(os.path.join(pkg, f))]
+    c = api.create_commit(a.repo, ops, parent_commit=a.revision,
+                          commit_message="Strix Halo performance (DevLab)",
+                          commit_description=f"devlab_perf.sh job {a.url}, ingested with make_info.py perf --source-kind devlab.")
+    print(f"uploaded {a.repo}@{c.oid}")
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(f"{a.repo}: Strix Halo performance uploaded ({c.oid[:12]})\n")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("schedule")
+    s.add_argument("--skills", required=True); s.add_argument("--max", type=int, default=3)
+    s.add_argument("--cache"); s.add_argument("--ref", default="main"); s.add_argument("--dry-run", action="store_true")
+    e = sub.add_parser("experiment")
+    e.add_argument("--repo", required=True); e.add_argument("--revision", required=True)
+    e.add_argument("--memory-bytes", type=int, required=True); e.add_argument("--llamacpp", required=True)
+    e.add_argument("--fast", type=int, default=0); e.add_argument("--drafted", type=int, default=0); e.add_argument("-o", required=True)
+    c = sub.add_parser("check")
+    c.add_argument("out")
+    i = sub.add_parser("ingest")
+    for k in ("--skills", "--repo", "--revision", "--out", "--run", "--url", "--llamacpp"):
+        i.add_argument(k, required=True)
+    i.add_argument("--no-upload", action="store_true", help="write the card locally only (a test of the ingest)")
+    a = ap.parse_args()
+    {"schedule": cmd_schedule, "experiment": cmd_experiment, "check": cmd_check, "ingest": cmd_ingest}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()

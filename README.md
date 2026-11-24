@@ -167,6 +167,18 @@ gh workflow run port.yml -f checkpoint=bartowski/Qwen2.5-3B-Instruct-GGUF -f qua
 You can also start it from the repo's *Actions* tab. The run uploads the package (without weights) and a report. If
 the model needs a review, the run fails and the report explains why.
 
+### Measure the loom-draft cards on DevLab
+
+`devlab-bench.yml` runs every 15 minutes. It finds the
+[loom-draft](https://huggingface.co/loom-draft) cards whose current programs have no Strix Halo (gfx1151) performance
+yet, the reference set first, then the target set. It starts `devlab-bench-model.yml` for up to 3 of them, each on its
+own DevLab Strix Halo runner. That run measures Loom and llama.cpp on the same machine with loom-skills'
+`devlab_perf.sh`, adds the numbers to the card with loom-skills' card tools, and uploads the card. No LLM is involved.
+
+A card is not started again while its run is queued or running, or after a run failed on the same programs. When a card
+is uploaded with new programs, it is measured again. A cancelled run doesn't count as a failure, so it is retried.
+`gh workflow run devlab-bench.yml -f dry_run=true` lists what would start.
+
 ### Reproduce the evaluation
 
 ```bash
