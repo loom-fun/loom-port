@@ -210,9 +210,10 @@ def cmd_experiment(a):
     variants = [{"name": "card"}] + ([{"name": "nodraft", "execution": {"draft_depth": 0}}] if a.drafted else [])
     steps = (["perf:card:1"] * n + ["perf:card:1:long"] * n + ["c4:nodraft" if a.drafted else "c4:card"]
              + [f"llama@rocm.np1:{n}", f"llama@rocm.np1:{n}:long", "llamac4@rocm.nodraft"])
-    job = {"name": "bench", "runner": "strix", "variants": variants, "steps": steps, **({"repeat_rows": 3} if a.fast else {})}
-    exp = {"card": f"{a.repo}@{a.revision}", "memory_bytes": a.memory_bytes, "kit": None, "llamacpp": a.llamacpp,
-           **({} if a.llama_spec == "matched" else {"llama_spec": "" if a.llama_spec == "none" else a.llama_spec}), "jobs": [job]}
+    # on the job: devlab_perf.sh reads an empty experiment-level llama_spec as "matched"
+    job = {"name": "bench", "runner": "strix", "variants": variants, "steps": steps, **({"repeat_rows": 3} if a.fast else {}),
+           **({} if a.llama_spec == "matched" else {"llama_spec": "" if a.llama_spec == "none" else a.llama_spec})}
+    exp = {"card": f"{a.repo}@{a.revision}", "memory_bytes": a.memory_bytes, "kit": None, "llamacpp": a.llamacpp, "jobs": [job]}
     json.dump(exp, open(a.o, "w"), indent=1)
     print(json.dumps(exp, indent=1))
 
