@@ -2,7 +2,7 @@
 """GGUF header dumps and header-only stub files (stdlib only).
 
 The programs a build generates depend on a GGUF's metadata, tensor infos and file size, and on the data of a few tiny tensors
-(rope_freqs.weight), never on the weights. A dump keeps exactly that:
+(rope_freqs.weight, Phi-3's rope_factors_long/short.weight), never on the weights. A dump keeps exactly that:
 
     {"version", "alignment", "size", "header_sha256", "kv": [{"key", "type", "raw" | "blob"}],
      "tensors": [[name, dims, type, offset]], "data": {name: {"offset", "b64"}}}
@@ -34,7 +34,8 @@ CACHE = os.path.join(os.environ.get("LOOM_NEXT_CACHE") or os.path.join(os.path.e
 BLOB_MIN = 4096
 SCALAR = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
 STRING, ARRAY = 8, 9
-KEEP_DATA = ("rope_freqs.weight",)   # tensors whose data the generators read (inspect_gguf.py, draft/gen_assist.py)
+# tensors whose data the generators read (inspect_gguf.py, draft/gen_assist.py)
+KEEP_DATA = ("rope_freqs.weight", "rope_factors_long.weight", "rope_factors_short.weight")
 F32 = 0   # the only type a KEEP_DATA tensor has today
 
 
