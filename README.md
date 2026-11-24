@@ -171,9 +171,10 @@ the model needs a review, the run fails and the report explains why.
 
 `devlab-bench.yml` runs every 15 minutes. It finds the
 [loom-draft](https://huggingface.co/loom-draft) cards whose current programs have no Strix Halo (gfx1151) performance
-yet, the reference set first, then the target set. It starts `devlab-bench-model.yml` for up to 8 of them, each on its
+yet, the reference set first, then the target set. It starts `devlab-bench-model.yml` for up to 10 of them, each on its
 own DevLab Strix Halo runner. That run measures Loom and llama.cpp on the same machine with loom-skills'
 `devlab_perf.sh`, adds the numbers to the card with loom-skills' card tools, and uploads the card. No LLM is involved.
+No new run starts while 20 runs are queued or running, so it never takes more than 20 DevLab machines.
 
 A card is not started again while its run is queued or running, or after a run failed on the same programs. When a card
 is uploaded with new programs, it is measured again. A cancelled run doesn't count as a failure, so it is retried.
