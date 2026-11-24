@@ -1,4 +1,10 @@
-# The 52-model evaluation
+# The reference-set evaluation
+
+The reference set is the 57 models of `loom_next/support.json` (their test data is in `corpus/`): every one was run on
+a GPU and passed the kernel tests and gates. It is different from the target set, the popular Hugging Face models
+loom-next aims to cover (see [Two sets of models](../README.md#two-sets-of-models)). This page is about the reference
+set: it checks that the generator still builds each reference model exactly as validated. It doesn't measure coverage
+of new models.
 
 Does the generator, on its own, produce the packages loom-fun published? Each of the 52 GGUF models published on
 [huggingface.co/loom-fun](https://huggingface.co/loom-fun) is rebuilt from its GGUF header with no LLM, and its kernels
@@ -7,7 +13,7 @@ are compared with the published package.
 loom-fun publishes 53 packages. The 53rd, amd-Qwen3.8-27B-Quark-AWQ-MXFP4, is built from a safetensors checkpoint
 rather than a GGUF, so it isn't part of the corpus.
 
-`evaluate` rebuilds every model of `loom_next/support.json`, the one list of validated models that `port` also reads:
+`evaluate` rebuilds every model of the reference set, `loom_next/support.json`, the one list that `port` also reads:
 the 52 published ones, and the 5 ports loom-next validated on hardware itself (`record`). The results below are for the
 52 published models; the 5 others are [further down](#the-ports-loom-next-validated).
 

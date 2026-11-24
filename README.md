@@ -28,6 +28,22 @@ minute. If not, it stops and lists exactly what an LLM or a human needs to do.
 > review on 9 of them, mostly the only published model of their architecture.
 > [Details and limits →](docs/evaluation.md)
 
+## Two sets of models
+
+loom-next talks about two groups of models. They do different jobs, so it helps to keep the names apart.
+
+* **The reference set: the 57 models in `corpus/`.** Every one of them was run on a GPU and passed the kernel tests
+  and the gates against llama.cpp: the 52 published on loom-fun and 5 that loom-next validated itself. They are listed
+  in `loom_next/support.json`. This is the set loom-next trusts, and the set to maintain. `port` builds a new model on
+  its own only when everything that model needs is already in a reference model, and `evaluate` checks that every
+  reference model still builds exactly as validated.
+* **The target set: the popular Hugging Face models loom-next aims to cover** (a list of 500, 478 of them distinct).
+  It measures coverage: how many models `port` builds with no LLM. A target model that `port` builds is **ported**,
+  which means it uses only what the reference set covers. It is not proven to work on a GPU until it is run there.
+
+A target model joins the reference set when it passes the kernel tests and gates on a GPU and is added with `record`.
+That is how a new architecture becomes something `port` can build alone.
+
 ## How it works
 
 The package generator (`loom_next/generator/`) builds a whole package, with thousands of kernels, from the model file's
@@ -58,8 +74,8 @@ header:
    doesn't fit is recorded `unsupported`. A GPU with neither a fit rule nor a measurement for the model is left out.
 
 When a new model needs something the generator doesn't do yet, the fix goes into the generator (or an architecture's
-overlay, or the choices in `loom_next/choices/`), and `evaluate --use all` checks that every validated model (the 52
-published ones and the ports loom-next validated itself) still comes out identical.
+overlay, or the choices in `loom_next/choices/`), and `evaluate --use all` checks that every model of the reference set
+(the 52 published ones and the ports loom-next validated itself) still comes out identical.
 
 Example triage output:
 
@@ -158,8 +174,8 @@ python -m loom_next evaluate              # each model built exactly as port wou
 python -m loom_next evaluate --use all    # with every validated input: the regression check, 57/57
 ```
 
-Both rebuild every validated model of `loom_next/support.json`: the 52 published ones and the 5 ports loom-next
-validated on hardware.
+Both rebuild the reference set, every model of `loom_next/support.json`: the 52 published ones and the 5 ports
+loom-next validated on hardware. They read only `corpus/` and download nothing.
 
 Each takes about 3 minutes on a 32-thread CPU. `--use tuning,build,...` gives back only some of the published
 inputs. See [docs/evaluation.md](docs/evaluation.md).
@@ -177,7 +193,7 @@ inputs. See [docs/evaluation.md](docs/evaluation.md).
 | `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets and Quick starts (`presets.py`) |
 | `loom_next/overlays/` | per-architecture additions to the generator (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `lfm2moe`, `qwen4exp`) |
 | `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves, and the devices (memory, build budget, preset source, measured results) |
-| `corpus/` | the test payload of `evaluate`, not an input of `port`: every validated model's header dumps, validated config, tokenizer and expected kernels and presets (`headers/<slug>/`); a published model's expected kernels come from its package on Hugging Face, at the revision `support.json` pins |
+| `corpus/` | the reference set, the test payload of `evaluate` and not an input of `port`: every reference model's header dumps, validated config, tokenizer and expected kernels and presets (`headers/<slug>/`); a published model's expected kernels come from its package on Hugging Face, at the revision `support.json` pins |
 
 The generator, overlays and choices started as a copy of [loom-skills](https://github.com/loom-fun/loom-skills) at tag
 `sdk0.2.0-u5` (commit `33c407da`, MIT, see `LICENSE-loom-skills` and `THIRD_PARTY_NOTICES.md`). loom-next doesn't depend
