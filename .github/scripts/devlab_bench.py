@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Strix Halo (gfx1151) performance of the loom-draft cards on DevLab, with loom-skills' own tools (no LLM in the loop).
 
-  devlab_bench.py schedule --skills DIR [--max 8] [--cache F] [--dry-run]
+  devlab_bench.py schedule --skills DIR [--max 8] [--limit 20] [--cache F] [--dry-run]
       Every loom-draft card tagged loom-reference-set or loom-target-set whose current programs have no Strix Halo
       performance session (info.json devices.strix-halo.performance.sessions[].programs_sha256 against card_lib
       programs_sha256 of the repo's program/ files). A card updated on the Hub has new programs, so it needs a session
       again. Skipped: a card with a devlab-bench-model run queued or running, and a card whose current programs already
       have a failed run. Reference set first, then target set, by name. Dispatches devlab-bench-model.yml for up to --max
-      cards, fewer while earlier runs still wait for a runner (one runner per card: at most --max runs waiting).
+      cards, fewer while earlier runs still wait for a runner (one runner per card: at most --max runs waiting and at
+      most --limit runs not finished, so never more than --limit DevLab runners taken).
   devlab_bench.py experiment --repo ORG/NAME --revision SHA --memory-bytes N --llamacpp BUILD --fast 0|1 --drafted 0|1 -o EXP.json
       The devlab_perf.sh experiment of one card: loom-fleet reference/publish.md step 3, the standard card job.
   devlab_bench.py check OUT
@@ -133,6 +134,7 @@ def cmd_schedule(a):
     runs = bench_runs()
     in_flight = {k for k, rs in runs.items() if any(r["status"] != "completed" for r in rs)}
     waiting = sum(r["status"] in WAITING for rs in runs.values() for r in rs)
+    active = sum(r["status"] != "completed" for rs in runs.values() for r in rs)
     busy = {repo for repo, _ in in_flight}
     failed = {k for k, rs in runs.items() if any(r["conclusion"] in FAILED for r in rs)}
     need, skipped = [], []
@@ -147,11 +149,11 @@ def cmd_schedule(a):
             skipped.append((repo, "failed on these programs"))
         else:
             need.append(repo)
-    slots = max(0, min(a.max, a.max - waiting))
+    slots = max(0, min(a.max - waiting, a.limit - active))
     pick = need[:slots]
     nm, fallback = nightly(a.skills), llamacpp_fallback(a.skills)
     lines = [f"cards: {len(cards)}; need a Strix Halo session: {len(need) + len(skipped)}; runs waiting for a runner: {waiting}; "
-             f"dispatching {len(pick)}" + (" (dry run)" if a.dry_run else "")]
+             f"runs not finished: {active} of at most {a.limit}; dispatching {len(pick)}" + (" (dry run)" if a.dry_run else "")]
     for repo in pick:
         c, n = cache[repo], nm.get(repo.split("/")[1].lower()) or {}
         inputs = {"repo": repo, "revision": c["sha"], "programs": c["programs"][:16],
@@ -255,6 +257,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("schedule")
     s.add_argument("--skills", required=True); s.add_argument("--max", type=int, default=8)
+    s.add_argument("--limit", type=int, default=20)
     s.add_argument("--cache"); s.add_argument("--ref", default="main"); s.add_argument("--dry-run", action="store_true")
     e = sub.add_parser("experiment")
     e.add_argument("--repo", required=True); e.add_argument("--revision", required=True)
