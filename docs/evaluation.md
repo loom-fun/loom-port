@@ -174,8 +174,8 @@ the one this generator reproduces.
 
 This comparison skips some parts of a package: `global.rodata` blocks (constant data, such as chat-template strings),
 and `config.def` blocks. Of the JSON metadata, only `model.json`'s `presets` block is compared, field by field and in
-order. The `origins` references, `model.json.lock` and `info.json` come from loom-fun's publishing step, not from the
-generator.
+order. The `origins` references and `model.json.lock` come from loom-fun's publishing step, not from the generator.
+The generator's `info.json` records only each GPU's `quick_start`; the gates and performance come from publishing.
 
 ## Limits
 

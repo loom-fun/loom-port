@@ -202,6 +202,12 @@ def build(a, cfg, cdir, tokenizer):
     from kb_choices import exempt_block  # noqa: E402
     bench["resolved"] = exempt_block("catalog package: hand-written programs, no generator runs")
     json.dump({k: v for k, v in bench.items() if v is not None}, open(os.path.join(pkg, "llm_config.json"), "w"), indent=1)
+    # info.json: the Quick start of the default device, the only one a catalog package is sized for
+    import presets  # noqa: E402
+    served = {dev: {} for dev, d in presets.devices().items() if d.get("build_memory_gib")}
+    weight_bytes = sum(os.path.getsize(os.path.join(gguf_dir, os.path.basename(e["path"]))) for _, _, e in files)
+    json.dump(presets.info(card, served, weight_bytes, (budget // 10**9 + 1) * 10**9, (bench.get("serve") or {}).get("args") or []),
+              open(os.path.join(pkg, "info.json"), "w"), indent=1)
 
     print("package:", os.path.join(pkg, "model.json"), f"(model id {model_id!r}; catalog variant {variant}, preset {pname})")
     print("speculative decoding:", f"mtp, depth {depth}" if kind == "mtp" else "off")

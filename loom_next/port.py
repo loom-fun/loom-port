@@ -138,6 +138,10 @@ def port(a):
               open(os.path.join(work, "port.json"), "w", encoding="utf-8"), indent=1)
     got = loom_ir.l0set(os.path.join(work, "pkg", "program"))
     print(f"[5] built {len(got)} kernels/programs, context {b.get('context')}, KV pool {b.get('pool')}{compare_validated(got)}")
+    with open(os.path.join(work, "pkg", "info.json"), encoding="utf-8") as f:
+        for dev, d in json.load(f)["devices"].items():
+            qs = d.get("quick_start")
+            print(f"    {dev}: " + (" ".join([f"--preset={qs['preset']}", f"'--device={qs['device']}'"] + qs["args"]) if qs else "not served"))
     if a.weights:
         dst = os.path.join(work, "pkg", "parameter", main_name)
         if os.path.getsize(a.weights) != dumps[main_name]["size"]:

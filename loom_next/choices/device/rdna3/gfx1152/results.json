@@ -14,6 +14,10 @@
     "rows": 4,
     "prefill_capacity": 1024
    },
+   "serve_args": [
+    "--pool_backing=fixed",
+    "--parameter_mode=preload"
+   ],
    "note": "Completed a 262066-token request on the measured preset. Full-suite context admission: ADMITTED 262066 tokens of a 262144-token context, but the server did not cancel the request within 60s (WARN: later steps may stall)"
   },
   "unsloth-Qwen3.5-4B-loom": {
@@ -26,6 +30,10 @@
     "prefill_capacity": 1024,
     "draft_depth": 3
    },
+   "serve_args": [
+    "--pool_backing=fixed",
+    "--parameter_mode=preload"
+   ],
    "note": "Completed a 40882-token request on the measured preset. Full-suite context admission: ADMITTED 40882 tokens of a 40960-token context, but the server did not cancel the request within 60s (WARN: later steps may stall)"
   },
   "unsloth-Qwen3.5-9B-loom": {
@@ -38,6 +46,11 @@
     "prefill_capacity": 1024,
     "draft_depth": 3
    },
+   "serve_args": [
+    "--pool_backing=elastic",
+    "--memory_bytes=14000000000",
+    "--parameter_mode=preload"
+   ],
    "note": "Completed a 40882-token request on the measured preset. Full-suite context admission: ADMITTED 40882 tokens of a 40960-token context, but the server did not cancel the request within 60s (WARN: later steps may stall)"
   }
  }
