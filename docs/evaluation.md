@@ -168,9 +168,9 @@ Every `.loom` file in a package is split into blocks: kernels, functions, templa
 and blank lines are removed, and each block is hashed. Two packages are identical when they contain the same set of
 block hashes. A validated package's hashes and presets are saved in `corpus/headers/<slug>/expected.json.gz`: `record`
 writes them for a port it records, and `support --refresh` reads them from the published packages on Hugging Face,
-at the revision each `support.json` entry pins (`evidence.revision`). Five of those packages have been republished
-since (Qwen3.8-27B, Qwen3.5-2B, 4B and 9B, gemma-4-26B-A4B-it-qat), so they are pinned to an earlier revision: the one
-this generator reproduces.
+at the revision each `support.json` entry pins (`evidence.revision`). Two of those packages have been republished
+since by a newer loom-skills generator (Qwen3.8-27B, gemma-4-26B-A4B-it-qat), so they are pinned to an earlier revision:
+the one this generator reproduces.
 
 This comparison skips some parts of a package: `global.rodata` blocks (constant data, such as chat-template strings),
 and `config.def` blocks. Of the JSON metadata, only `model.json`'s `presets` block is compared, field by field and in

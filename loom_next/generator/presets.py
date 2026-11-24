@@ -85,15 +85,18 @@ def add(card, cfg, slug, draft, sizing):
         ex = fit_execution(d["memory_bytes"], rule, sizing, card["presets"][first]["execution"], fixed_backing)
         if ex:
             _with_preset(card, f"{first}{d['preset_suffix']}", ex)
-    for dev, d in sorted(devices.items()):
+    measured = []
+    for dev, d in devices.items():
         path = os.path.join(root, d["path"], "results.json")
         if d.get("preset_from") != "results" or not os.path.isfile(path):
             continue
         with open(path, encoding="utf-8") as f:
             res = json.load(f)
         entry = res["models"].get(slug)
-        if not entry or not entry["fits"]:
-            continue
+        if entry and entry["fits"]:
+            measured.append((entry.get("date") or "", dev, d, res, entry))
+    # presets in the order the devices were measured, as in the published model.json
+    for _, dev, d, res, entry in sorted(measured, key=lambda m: m[:2]):
         other = devices.get(res.get("same_programs_as"))
         base = f"{first}{other['preset_suffix']}" if other else None
         base_ex = (card["presets"].get(base) or card["presets"][first])["execution"]
