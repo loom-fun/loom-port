@@ -50,6 +50,12 @@ header:
    default ones (`chat-r9700`, `chat-16gb`, `chat-gfx1150`). The R9700's is computed from the package's own memory
    sizing; the 16 GB class and the Radeon 890M take the context measured on those GPUs
    (`loom_next/choices/device/<family>/<device>/results.json`), so a model never measured there gets none.
+5. **Record the Quick start.** `info.json` records, for each GPU the package serves on, the `quick_start` its card's
+   Quick start prints: the preset, the `--device` URI and the other `loom-serve` flags (the ones measured for the
+   model in the GPU's `results.json`, else the GPU's `serve_args` from its `device.json` plus
+   `--parameter_mode=preload` where the weights fit). Launchers such as
+   [Lemonade](https://github.com/lemonade-sdk/lemonade) start `loom-serve` with exactly these. A GPU the package
+   doesn't fit is recorded `unsupported`. A GPU with neither a fit rule nor a measurement for the model is left out.
 
 When a new model needs something the generator doesn't do yet, the fix goes into the generator (or an architecture's
 overlay, or the choices in `loom_next/choices/`), and `evaluate --use all` checks that every validated model (the 52
@@ -133,8 +139,8 @@ pip install "hrx-loom[hf]==0.2.0"
 loom-serve --model=pkg '--device=amdgpu://?completion_spin_ns=4294967295' --pool_backing=fixed --parameter_mode=preload
 ```
 
-These are the Strix Halo flags the loom-fun model cards use. Other GPUs may need other flags; see a published card
-for yours.
+These are the Strix Halo flags the loom-fun model cards use. `port` prints each GPU's flags, and `pkg/info.json`
+records them (`devices.<gpu>.quick_start`).
 
 ### Port from GitHub Actions
 
@@ -168,7 +174,7 @@ inputs. See [docs/evaluation.md](docs/evaluation.md).
 | `loom_next/drafters.py`, `drafters.json` | the drafter measured on hardware for each GGUF repo (imported from the loom-fun packages) |
 | `loom_next/workspace.py` | sets up a build workspace (generator + overlay + patch) and runs it |
 | `loom_next/corpus.py`, `gguf_header.py`, `hf.py`, `loom_ir.py` | reading the corpus (for `evaluate`), GGUF headers, Hugging Face repos and `.loom` kernels |
-| `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets (`presets.py`) |
+| `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets and Quick starts (`presets.py`) |
 | `loom_next/overlays/` | per-architecture additions to the generator (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `lfm2moe`, `qwen4exp`) |
 | `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves, and the devices (memory, build budget, preset source, measured results) |
 | `corpus/` | the test payload of `evaluate`, not an input of `port`: every validated model's header dumps, validated config, tokenizer and expected kernels and presets (`headers/<slug>/`); a published model's expected kernels come from its package on Hugging Face, at the revision `support.json` pins |

@@ -1024,7 +1024,7 @@ def resident(prefill, rows):
     return fixed, kv_per_position, min(native, KERNEL_CONTEXT)
 
 
-card = presets.add(card, cfg, a.slug, DRAFT["kind"] if DRAFT else None, resident)
+card, served = presets.add(card, cfg, a.slug, DRAFT["kind"] if DRAFT else None, resident)
 # Dual-target (RDNA3 + RDNA4) programs: every program file that has a `K_rdna4` twin kernel selects it per device
 # (dual_target.py; LOOM_RDNA4=0 turns it off, and files without twins are left as they are).
 dual_target.apply_dir(os.path.join(pkg, "program"))
@@ -1043,6 +1043,8 @@ bench["resolved"] = {k: v for k, v in RESOLVED.items() if k != "dirty"}
 json.dump(bench, open(os.path.join(pkg, "llm_config.json"), "w"), indent=1)
 kv = a.pool * kv_per_position
 need = weights_bytes + kv + workspace + 2 * a.rows * recurrent_bytes
+# info.json: the Quick start of every GPU the package serves on, which launchers (Lemonade) start loom-serve with
+json.dump(presets.info(card, served, weights_bytes, (need // 10**9 + 1) * 10**9), open(os.path.join(pkg, "info.json"), "w"), indent=1)
 if a.sizing_json:
     json.dump({"weights_bytes": weights_bytes, "workspace_bytes": workspace, "recurrent_bytes": 2 * a.rows * recurrent_bytes,
                "scratch_bytes": max(0, workspace - 3 * 2**30),
