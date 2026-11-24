@@ -3777,6 +3777,25 @@ if KIT == "inkling2":
 {q8_out("o")[1]}  check.return
 }}
 """)
+    # the controller's input alone (IK_CTRL_UP builds emit no g_ik_ctrl*, so the cases above are skipped there)
+    cases.append(f"""check.case public @ik_cat {{
+  %t = check.literal value({t}) : index
+  %a = check.file.read.npy path("ik_s0.npy") : {TT}
+  %m = check.file.read.npy path("ik_s2.npy") : {TT}
+  %ecat = check.file.read.npy path("ik_cat.npy") : {CT2}
+  %ec16 = check.file.read.npy path("ik_cat16.npy") : tensor<{t}x{2 * H}xf16>
+  %ecs = check.file.read.npy path("ik_cat_s.npy") : tensor<{t}x2xf32>
+  %cat = check.generate.fill value(0.0) : {CT2}
+  %c16 = check.generate.fill value(0.0) : tensor<{t}x{2 * H}xf16>
+  %cs = check.generate.fill value(0.0) : tensor<{t}x2xf32>
+  kernel.launch @g_ik_cat[%t](%t, %a, %m, %cat) : [index](index, {TT}, {TT}, {CT2})
+  kernel.launch @g_ik_cat_f16[%t](%t, %a, %m, %c16, %cs) : [index](index, {TT}, {TT}, tensor<{t}x{2 * H}xf16>, tensor<{t}x2xf32>)
+  check.expect.close actual(%cat) expected(%ecat) atol(1.0e-5) rtol(1.0e-4) nan(different) : {CT2}
+  check.expect.close actual(%cs) expected(%ecs) atol(0.0) rtol(0.0) nan(different) : tensor<{t}x2xf32>
+  check.expect.close actual(%c16) expected(%ec16) atol(1.0e-3) rtol(2.0e-3) nan(different) : tensor<{t}x{2 * H}xf16>
+  check.return
+}}
+""")
     # IK_CTRL_UP (prefill): g_ik_ctrl_up's WMMA up-projections and apply on a real controller's gain / forget weights (the
     # bf16-exact f32 tensors as bf16), 77 tokens (a partial second tile), then g_ik_norm_q8_f16; the reference rounds hd
     # and the weights to f16 as the kernel does

@@ -312,6 +312,10 @@ A('''kernel.def export("{P}_attention_flash2") @{P}_attention_flash2(%tokens: in
   %origin = index.constant 0 : offset
   %c0 = index.constant 0 : index
   %c1 = index.constant 1 : index
+  // the output layout is defined here, not in the epilogue's region: defined there, loom (gfx12 compiles, loom-check)
+  // resolved the _deep_rdna4 views' encoding to an unrelated value in some modules (ENCODING/004)
+  %c4096 = index.constant {QH * D} : index
+  %out_layout = encoding.layout.strided [%c1, %c4096] : encoding<layout>
   %c2 = index.constant 2 : index
   %c8 = index.constant 8 : index
   %c15 = index.constant 15 : index
@@ -726,8 +730,6 @@ A('''    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
   %one_f = scalar.constant 1.0 : f32
   %inv_l = scalar.divf %one_f, %l_final : f32
   %inv_v = vector.splat %inv_l : vector<8xf32>
-  %c4096 = index.constant {QH * D} : index
-  %out_layout = encoding.layout.strided [%c1, %c4096] : encoding<layout>
   %out_first_a = index.mul %first_token, %c4096 : index
   %cdim = index.constant {D} : index
 ''' + HEAD_COL + '''  %out_first = index.add %out_first_a, %head_col : index
