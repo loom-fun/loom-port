@@ -42,8 +42,42 @@ FMT = {
 }
 HELPER = {"q4_0", "q5_0", "iq4_nl", "iq4_xs", "q3_k", "iq3_s", "f16", "mxfp4", "mxfp4s", "nvfp4"}
 
-def dequant16(fmt, w, view_name, out):
-    """Loom snippet: dequantize 16 consecutive weights of row %w_row at column %w_col into F16 vector %{out}."""
+def dequant16(fmt, w, view_name, out, raw=False):
+    """Loom snippet: dequantize 16 consecutive weights of row %w_row at column %w_col into F16 vector %{out}.
+    raw (gemm_big's register prefetch): NVFP4 inline, its two loads (the sub-block's scale byte, its 8 code bytes)
+    ahead of the decode instead of inside the value helper."""
+    if fmt == "nvfp4" and raw:   # gen_llm.NVFP4's layout: sub-block s (16 values) = scale d[s], code bytes 4 + 8s ..
+        return f'''
+      %{out}_bv = index.constant 64 : index
+      %{out}_block = index.div %w_col, %{out}_bv : index
+      %{out}_within = index.rem %w_col, %{out}_bv : index
+      %{out}_sub_v = index.div %{out}_within, %c16 : index
+      %{out}_sub = index.assume %{out}_sub_v [range(%{out}_sub_v, 0, 3)] : index
+      %{out}_block_add = index.scale %{out}_block, %block_bytes : index, offset -> offset
+      %{out}_block_origin = index.add %w_row_origin, %{out}_block_add : offset
+      %{out}_c4o = index.constant 4 : offset
+      %{out}_c8o = index.constant 8 : offset
+      %{out}_d_view = buffer.view %{w}[%{out}_block_origin] : buffer -> view<4xi8>
+      %{out}_b0 = view.load %{out}_d_view[%{out}_sub] : view<4xi8> -> i8
+      %{out}_q_base = index.add %{out}_block_origin, %{out}_c4o : offset
+      %{out}_q_add = index.scale %{out}_sub, %{out}_c8o : index, offset -> offset
+      %{out}_q_off = index.add %{out}_q_base, %{out}_q_add : offset
+      %{out}_q_view = buffer.view %{w}[%{out}_q_off] : buffer -> view<2xi32>
+      %{out}_payload = vector.load %{out}_q_view[0] : view<2xi32> -> vector<2xi32>
+      %{out}_d = func.call @g_ue4m3_half(%{out}_b0) : (i8) -> (f32)
+      %{out}_bytes = vector.bitcast %{out}_payload : vector<2xi32> to vector<8xi8>
+      %{out}_mask = vector.splati 15 : vector<8xi8>
+      %{out}_four = vector.splati 4 : vector<8xi8>
+      %{out}_lower = vector.andi %{out}_bytes, %{out}_mask : vector<8xi8>
+      %{out}_shifted = vector.shrui %{out}_bytes, %{out}_four : vector<8xi8>
+      %{out}_upper = vector.andi %{out}_shifted, %{out}_mask : vector<8xi8>
+      %{out}_nibbles = vector.concat<0> %{out}_lower, %{out}_upper : vector<8xi8>, vector<8xi8> -> vector<16xi8>
+''' + "".join(f"      %{out}_k{i} = scalar.constant {v} : i8\n" for i, v in enumerate((0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12))) + f'''      %{out}_book = vector.from_elements {", ".join(f"%{out}_k{i}" for i in range(16))} : vector<16xi8>
+      %{out}_codes = vector.table.lookup %{out}_book[%{out}_nibbles] : vector<16xi8>, vector<16xi8> -> vector<16xi8>
+      %{out}_cf = vector.sitofp %{out}_codes : vector<16xi8> to vector<16xf32>
+      %{out}_ds = vector.splat %{out}_d : vector<16xf32>
+      %{out}_vals = vector.mulf %{out}_cf, %{out}_ds : vector<16xf32>
+      %{out} = vector.fptrunc %{out}_vals : vector<16xf32> to vector<16xf16>'''
     if fmt in HELPER:   # 16 consecutive weights = one half of a 32-value group from the shared value helper
         bv = FMT[fmt]["block_values"]
         sc_setup = f"""      %{out}_sidx = index.madd %bounded_w_out_row, %blocks, %{out}_block : index
@@ -562,7 +596,7 @@ def gemm_big(fmt, mode, tn=None, suffix="", T=RDNA3):
     for wi, w in enumerate(weights):
         for seg in range(per_thread_w // 16):
             out = f"dq{wi}_{seg}"
-            full = dequant16(fmt, w, None, out).replace("%w_col,", f"%wcol_{wi}_{seg},").replace("%w_col :", f"%wcol_{wi}_{seg} :")
+            full = dequant16(fmt, w, None, out, raw=True).replace("%w_col,", f"%wcol_{wi}_{seg},").replace("%w_col :", f"%wcol_{wi}_{seg} :")
             lines = [l for l in full.strip("\n").split("\n") if l.strip()]
             last = max(i for i, l in enumerate(lines) if ".load " in l)
             addr = lines[: last + 1]

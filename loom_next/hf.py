@@ -6,14 +6,14 @@ import sys
 from .coverage import kv_value
 
 
-def url(repo, path):
-    return f"https://huggingface.co/{repo}/resolve/main/{path}"
+def url(repo, path, revision="main"):
+    return f"https://huggingface.co/{repo}/resolve/{revision}/{path}"
 
 
-def pick_gguf(repo, quant="Q4_K_M"):
-    """-> (the QUANT GGUF, first part when split; the repo's mmproj, F16 preferred, or None)."""
+def pick_gguf(repo, quant="Q4_K_M", revision="main"):
+    """-> (the QUANT GGUF, first part when split; the repo's mmproj, F16 preferred, or None), at REVISION."""
     from huggingface_hub import HfApi
-    files = [f for f in HfApi().list_repo_files(repo) if f.endswith(".gguf")]
+    files = [f for f in HfApi().list_repo_files(repo, revision=revision) if f.endswith(".gguf")]
     main = [f for f in files if "mmproj" not in f.lower()]
     first = [f for f in main if "-of-" not in f or "00001-of" in f]
     fn = next((f for f in first if quant in f), None) or next((f for f in first if quant.lower() in f.lower()), None)

@@ -14,6 +14,7 @@ d = query - key < extent) and log-scaled queries on the full-attention layers. E
 The looped core is unrolled: visit il runs physical layer loop_layer(il) with its own KV plane and conv state.
 """
 import math
+import os
 
 C_K, C_V = 0, None   # channel offsets of the conv state, set by geometry()
 
@@ -49,26 +50,31 @@ TOKEN_HEAD = """  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192
 """
 
 
-def _def(name, params, grid_y="%c1"):
+def _def(name, params, grid_y="%c1", wg=256):
     return f"""kernel.def export("{name}") @{name}(%tokens: index) {{
   %c1 = index.constant 1 : index
-  %c256 = index.constant 256 : index
+  %c256 = index.constant {wg} : index
   %cgy = index.constant {grid_y} : index
   kernel.launch.config workgroups(%tokens, %cgy, %c1) workgroup_size(%c256, %c1, %c1) : index
 }} launch(%tokens_arg: index, {params}) {{
 """ if grid_y != "%c1" else f"""kernel.def export("{name}") @{name}(%tokens: index) {{
   %c1 = index.constant 1 : index
-  %c256 = index.constant 256 : index
+  %c256 = index.constant {wg} : index
   kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
 }} launch(%tokens_arg: index, {params}) {{
 """
 
 
+def _row_wg(G):
+    """Workgroup size of the row kernels: the waves their lanes need (H = 2304: 72 lanes, 3 waves, not 8)."""
+    return (G["H"] // 32 + 31) // 32 * 32
+
+
 def _rows(G, eps):
-    """Lane-per-32-values preamble of the row kernels (lane l < HG holds values 32l..32l+31)."""
+    """Lane-per-32-values preamble of the row kernels (lane l < HG holds values 32l..32l+31), _def(..., wg=_row_wg(G))."""
     HG = G["H"] // 32
     return TOKEN_HEAD + f"""  %lane_id = kernel.workitem.id<x> : index
-  %lane = index.assume %lane_id [range(%lane_id, 0, 255)] : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, {_row_wg(G) - 1})] : index
   %groups = index.constant {HG} : index
   %glast = index.constant {HG - 1} : index
   %bl_c = index.min %lane, %glast : index
@@ -112,20 +118,231 @@ def _store_row(G, val, buf, w=None):
     return t + f"    vector.store %{val}, %{buf}_sv[%token, %bl, %c0] : vector<32xf32>, view<[%tokens]x{HG}x32xf32>\n  }}\n"
 
 
-def mix_name(N, Q, weighted):
-    return f"g_ik_mix_n{N}_q{Q}" + ("_w" if weighted else "")
+Q8_CONSTS = """  %pq_c127 = scalar.constant 127.0 : f32
+  %pq_ones8 = vector.splati 1 : vector<32xi8>
+  %zero8i = vector.splati 0 : vector<8xi32>
+  %zero_i = scalar.constant 0 : i32
+"""
 
 
-def mix_kernel(G, eps, N, Q, weighted):
+def _store_q8(G, val, buf, w=None):
+    """The int8 copy of the row _store_row(G, val, ., w) stores, into %buf in g_quant_q8's layout and arithmetic
+    (gen_pstep.quant_lines: the lane's 32 values are one quant group, so the codes are bit-identical): replaces a
+    g_quant_q8 launch. The kernel defines Q8_CONSTS once."""
+    from gen_pstep import quant_lines
+    H, HG = G["H"], G["H"] // 32
+    p = f"{buf}_q"
+    t = ""
+    if w:
+        t += (f"  %{p}wv = buffer.view %{w}[%zero] : buffer -> view<{HG}x32xf32>\n"
+              f"  %{p}ww = vector.load %{p}wv[%bl, %c0] : view<{HG}x32xf32> -> vector<32xf32>\n"
+              f"  %{p}v = vector.mulf %{val}, %{p}ww : vector<32xf32>\n")
+        val = f"{p}v"
+    return t + quant_lines(p, val) + f"""
+  scf.if %active {{
+    %{p}qv = buffer.view %{buf}[%zero] : buffer -> view<[%tokens]x{HG}x8xi32>
+    %{p}mb = index.constant {H} : offset
+    %{p}mo = index.scale %tokens, %{p}mb : index, offset -> offset
+    %{p}mv = buffer.view %{buf}[%{p}mo] : buffer -> view<[%tokens]x{HG}x2xf32>
+    %{p}qw = vector.bitcast %q{p} : vector<32xi8> to vector<8xi32>
+    vector.store %{p}qw, %{p}qv[%token, %bl, %c0] : vector<8xi32>, view<[%tokens]x{HG}x8xi32>
+    %{p}meta = vector.from_elements %da{p}, %xs{p} : vector<2xf32>
+    vector.store %{p}meta, %{p}mv[%token, %bl, %c0] : vector<2xf32>, view<[%tokens]x{HG}x2xf32>
+  }}
+"""
+
+
+# Row kernels in the vec4 layout (IK_ROWS4=1, default): 256 threads per token, thread t holding values 4i..4i+3 for
+# i = t, t + 256, ... (coalesced 16-byte loads, every lane busy) instead of a lane per 32 values (72 of 256 lanes, each
+# streaming 128 contiguous bytes). An int8 quant group is then 8 neighbouring lanes (xor shuffles 1, 2, 4).
+ROWS4 = os.environ.get("IK_ROWS4", "1") == "1"
+
+
+def _g4(G):
+    """(slots S = H / 4, chunks NC, whether chunk c has all 256 threads)."""
+    S = G["H"] // 4
+    NC = (S + 255) // 256
+    return S, NC, [S - 256 * c >= 256 for c in range(NC)]
+
+
+def _rows4(G, eps):
+    S, NC, full = _g4(G)
+    t = TOKEN_HEAD + f"""  %tid_raw = kernel.workitem.id<x> : index
+  %tid = index.assume %tid_raw [range(%tid_raw, 0, 255)] : index
+  %zero4 = vector.splatf 0.0 : vector<4xf32>
+  %count = scalar.constant {float(G['H'])!r} : f32
+  %eps6 = scalar.constant 1.0e-06 : f32
+  %eps = scalar.constant {eps!r} : f32
+  %cS = index.constant {S} : index
+"""
+    for c in range(NC):
+        t += f"  %cio{c} = index.constant {256 * c} : index\n  %ci{c}_raw = index.add %tid, %cio{c} : index\n"
+        if full[c]:
+            t += f"  %ci{c} = index.assume %ci{c}_raw [range(%ci{c}_raw, 0, {S - 1})] : index\n"
+        else:
+            t += (f"  %has{c} = index.cmp ult, %ci{c}_raw, %cS : index\n  %ci{c}_cl = scf.select %has{c}, %ci{c}_raw, %c0 : index\n"
+                  f"  %ci{c} = index.assume %ci{c}_cl [range(%ci{c}_cl, 0, {S - 1})] : index\n")
+    return t
+
+
+def _guard4(G, c, body, ind="  "):
+    """body (lines without results) only on the threads chunk c covers."""
+    if _g4(G)[2][c]:
+        return body
+    return f"{ind}scf.if %has{c} {{\n" + "".join("  " + ln + "\n" for ln in body.rstrip("\n").split("\n")) + f"{ind}}}\n"
+
+
+def _load4(G, buf, dst, rows="[%tokens]x", idx="%token, ", off="%zero"):
+    """%{dst}_{c}: chunk c of a row of buf (zeros past the row's end)."""
+    S, NC, full = _g4(G)
+    t = f"  %{dst}_view = buffer.view %{buf}[{off}] : buffer -> view<{rows}{S}x4xf32>\n"
+    for c in range(NC):
+        ld = f"vector.load %{dst}_view[{idx}%ci{c}, %c0] : view<{rows}{S}x4xf32> -> vector<4xf32>"
+        t += (f"  %{dst}_{c} = {ld}\n" if full[c] else
+              f"  %{dst}_{c} = scf.if %has{c} -> (vector<4xf32>) {{\n    %{dst}_l{c} = {ld}\n    scf.yield %{dst}_l{c} : vector<4xf32>\n"
+              f"  }} else {{\n    scf.yield %zero4 : vector<4xf32>\n  }}\n")
+    return t
+
+
+def _rms4(G, src, dst, eps="%eps6"):
+    """%{dst}_c = %{src}_c / sqrt(mean(src^2) + eps) over the row."""
+    NC = _g4(G)[1]
+    t, acc = "", "%zero_f"
+    for c in range(NC):
+        t += (f"  %{dst}_sq{c} = vector.mulf %{src}_{c}, %{src}_{c} : vector<4xf32>\n"
+              f"  %{dst}_ls{c} = vector.reduce<addf> %{dst}_sq{c}, {acc} : vector<4xf32>, f32\n")
+        acc = f"%{dst}_ls{c}"
+    t += (f"  %{dst}_sum = kernel.workgroup.reduce<addf> {acc} : f32\n  %{dst}_mean = scalar.divf %{dst}_sum, %count : f32\n"
+          f"  %{dst}_st = scalar.addf %{dst}_mean, {eps} : f32\n  %{dst}_inv = scalar.rsqrtf %{dst}_st : f32\n"
+          f"  %{dst}_invs = vector.splat %{dst}_inv : vector<4xf32>\n")
+    return t + "".join(f"  %{dst}_{c} = vector.mulf %{src}_{c}, %{dst}_invs : vector<4xf32>\n" for c in range(NC))
+
+
+def _weighted4(G, val, w, dst):
+    """%{dst}_c = %{val}_c * w (an [H] f32 weight row)."""
+    return _load4(G, w, f"{dst}w", rows="", idx="") + "".join(
+        f"  %{dst}_{c} = vector.mulf %{val}_{c}, %{dst}w_{c} : vector<4xf32>\n" for c in range(_g4(G)[1]))
+
+
+def _store4(G, val, buf):
+    S, NC, _ = _g4(G)
+    t = f"  %{buf}_sv = buffer.view %{buf}[%zero] : buffer -> view<[%tokens]x{S}x4xf32>\n"
+    return t + "".join(_guard4(G, c, f"  vector.store %{val}_{c}, %{buf}_sv[%token, %ci{c}, %c0] : vector<4xf32>, view<[%tokens]x{S}x4xf32>\n")
+                       for c in range(NC))
+
+
+Q4_CONSTS = """  %q_c127 = scalar.constant 127.0 : f32
+  %q_x1 = scalar.constant 1 : i32
+  %q_x2 = scalar.constant 2 : i32
+  %q_x4 = scalar.constant 4 : i32
+  %q_w32 = scalar.constant 32 : i32
+  %q_c8 = index.constant 8 : index
+  %q_sub = index.rem %tid, %q_c8 : index
+  %q_first = index.cmp eq, %q_sub, %c0 : index
+"""
+
+
+def _store_q84(G, val, buf):
+    """The int8 copy of row %{val} into %buf in g_quant_q8's layout and arithmetic (amax / 127, per-element divide and
+    round, F16-rounded scale, code sum: the codes are bit-identical); a group is 8 lanes. The kernel defines Q4_CONSTS."""
+    S, NC, _ = _g4(G)
+    HG, p = S // 8, f"{buf}_"
+    t = (f"  %{p}qv = buffer.view %{buf}[%zero] : buffer -> view<[%tokens]x{HG}x8xi32>\n  %{p}mb = index.constant {G['H']} : offset\n"
+         f"  %{p}mo = index.scale %tokens, %{p}mb : index, offset -> offset\n"
+         f"  %{p}mv = buffer.view %{buf}[%{p}mo] : buffer -> view<[%tokens]x{HG}x2xf32>\n")
+    for c in range(NC):
+        q = f"%{p}{c}"
+        t += f"  {q}a = vector.absf %{val}_{c} : vector<4xf32>\n  {q}m0 = vector.reduce<maxnumf> {q}a, %zero_f : vector<4xf32>, f32\n"
+        for k, x in enumerate(("%q_x1", "%q_x2", "%q_x4")):
+            t += (f"  {q}o{k}, {q}ou{k} = kernel.subgroup.shuffle<xor> {q}m{k}, {x}, %q_w32 : f32, i32, i32\n"
+                  f"  {q}m{k + 1} = scalar.maxnumf {q}m{k}, {q}o{k} : f32\n")
+        t += (f"  {q}d = scalar.divf {q}m3, %q_c127 : f32\n  {q}nz = scalar.cmpf one, {q}m3, %zero_f : f32\n"
+              f"  {q}dv = vector.splat {q}d : vector<4xf32>\n  {q}sc = vector.divf %{val}_{c}, {q}dv : vector<4xf32>\n"
+              f"  {q}rd = vector.roundf {q}sc : vector<4xf32>\n  {q}nzv = vector.splat {q}nz : vector<4xi1>\n"
+              f"  {q}rs = vector.select {q}nzv, {q}rd, %zero4 : vector<4xf32>\n"
+              f"  {q}s0 = vector.reduce<addf> {q}rs, %zero_f : vector<4xf32>, f32\n")
+        for k, x in enumerate(("%q_x1", "%q_x2", "%q_x4")):
+            t += (f"  {q}so{k}, {q}sou{k} = kernel.subgroup.shuffle<xor> {q}s{k}, {x}, %q_w32 : f32, i32, i32\n"
+                  f"  {q}s{k + 1} = scalar.addf {q}s{k}, {q}so{k} : f32\n")
+        t += (f"  {q}i8 = vector.fptosi {q}rs : vector<4xf32> to vector<4xi8>\n  {q}wv = vector.bitcast {q}i8 : vector<4xi8> to vector<1xi32>\n"
+              f"  {q}w = vector.extract {q}wv[%c0] : vector<1xi32> -> i32\n  {q}dh = scalar.fptrunc {q}d : f32 to f16\n"
+              f"  {q}da = scalar.extf {q}dh : f16 to f32\n  {q}meta = vector.from_elements {q}da, {q}s3 : vector<2xf32>\n"
+              f"  {q}g_v = index.div %ci{c}, %q_c8 : index\n  {q}g = index.assume {q}g_v [range({q}g_v, 0, {HG - 1})] : index\n")
+        t += _guard4(G, c, f"  view.store {q}w, %{p}qv[%token, {q}g, %q_sub] : i32, view<[%tokens]x{HG}x8xi32>\n"
+                           f"  scf.if %q_first {{\n    vector.store {q}meta, %{p}mv[%token, {q}g, %c0] : vector<2xf32>, view<[%tokens]x{HG}x2xf32>\n  }}\n")
+    return t
+
+
+def mix_kernel4(G, eps, N, Q, weighted, q8=False, split=0):
+    """mix_kernel in the vec4 layout (ROWS4). split: queries 0..split-1 from %query, the rest from %query2 (both at row
+    qrow): two mixes of the same states in one launch (the loop bank's res and kv-res queries)."""
+    H, S, NC = G["H"], _g4(G)[0], _g4(G)[1]
+    name = mix_name(N, Q, weighted, q8, split)
+    params = ("%qrow_arg: index, " + ", ".join(f"%s{n}: buffer" for n in range(N)) + ", %query: buffer, " + ("%query2: buffer, " if split else "")
+              + ", ".join(f"%o{j}: buffer" for j in range(Q)) + "".join(f", %w{j}: buffer" for j in range(Q) if weighted)
+              + "".join(f", %oq{j}: buffer" for j in range(Q) if q8))
+    t = [f"// {name}: depth attention over {N} states with {Q} queries" + (" (then RMSNorm * w)" if weighted else "") + "\n",
+         _def(name, params) + _rows4(G, eps) + (Q4_CONSTS if q8 else "") + f"""  %qrow = index.assume %qrow_arg [range(%qrow_arg, 0, 63)] : index
+  %qbytes = index.constant {H * 4} : offset
+  %qoff = index.scale %qrow, %qbytes : index, offset -> offset
+  %qscale = scalar.constant {1.0 / math.sqrt(H)!r} : f32
+"""]
+    for n in range(N):
+        t.append(_load4(G, f"s{n}", f"x{n}") + _rms4(G, f"x{n}", f"S{n}"))
+    for j in range(Q):
+        qb, qj, qn = ("query2", j - split, Q - split) if split and j >= split else ("query", j, split or Q)
+        t.append(_load4(G, qb, f"q{j}", rows=f"{qn}x", idx=f"{qj}, ", off="%qoff"))
+        for n in range(N):
+            acc = "%zero_f"
+            for c in range(NC):
+                t.append(f"  %d{n}_{j}_{c} = vector.dotf<reassoc|contract> %S{n}_{c}, %q{j}_{c}, {acc} : vector<4xf32>, vector<4xf32>, f32\n")
+                acc = f"%d{n}_{j}_{c}"
+            t.append(f"  %e{n}_{j} = kernel.workgroup.reduce<addf> {acc} : f32\n  %c{n}_{j} = scalar.mulf %e{n}_{j}, %qscale : f32\n")
+        prev = f"%c0_{j}"
+        for n in range(1, N):
+            t.append(f"  %mx{n}_{j} = scalar.maxnumf {prev}, %c{n}_{j} : f32\n")
+            prev = f"%mx{n}_{j}"
+        for n in range(N):
+            t.append(f"  %sh{n}_{j} = scalar.subf %c{n}_{j}, {prev} : f32\n  %ex{n}_{j} = scalar.expf<afn> %sh{n}_{j} : f32\n")
+        tot = f"%ex0_{j}"
+        for n in range(1, N):
+            t.append(f"  %tt{n}_{j} = scalar.addf {tot}, %ex{n}_{j} : f32\n")
+            tot = f"%tt{n}_{j}"
+        for n in range(N):
+            t.append(f"  %p{n}_{j} = scalar.divf %ex{n}_{j}, {tot} : f32\n  %pv{n}_{j} = vector.splat %p{n}_{j} : vector<4xf32>\n")
+            for c in range(NC):
+                prev_c = "%zero4" if n == 0 else f"%a{n - 1}_{j}_{c}"
+                t.append(f"  %a{n}_{j}_{c} = vector.fmaf %pv{n}_{j}, %S{n}_{c}, {prev_c} : vector<4xf32>\n")
+        out = f"a{N - 1}_{j}"
+        if weighted:
+            t.append(_rms4(G, out, f"y{j}", "%eps") + _weighted4(G, f"y{j}", f"w{j}", f"yw{j}"))
+            out = f"yw{j}"
+        t.append(_store4(G, out, f"o{j}"))
+        if q8:
+            t.append(_store_q84(G, out, f"oq{j}"))
+    t.append("  kernel.return\n}\n")
+    return "".join(t)
+
+
+def mix_name(N, Q, weighted, q8=False, split=0):
+    return f"g_ik_mix_n{N}_q{Q}" + (f"_s{split}" if split else "") + ("_w" if weighted else "") + ("_q8" if q8 else "")
+
+
+def mix_kernel(G, eps, N, Q, weighted, q8=False):
     """out_j[t] = sum_n softmax_n(rms(s_n[t]) . query_j / sqrt(H)) rms(s_n[t]) (llama.cpp inkling2 mix(): the states
     are the earlier blocks and the current state, each RMS-normalized with eps 1e-6); weighted: out_j times
-    rmsnorm(out_j) * w_j instead (the input norm that follows the mix). Query rows qrow.. of the query tensor."""
+    rmsnorm(out_j) * w_j instead (the input norm that follows the mix). Query rows qrow.. of the query tensor.
+    q8 (weighted): also the int8 copy of each out_j into %oq_j (_store_q8)."""
     H, HG = G["H"], G["H"] // 32
-    name = mix_name(N, Q, weighted)
+    assert weighted or not q8
+    if ROWS4:
+        return mix_kernel4(G, eps, N, Q, weighted, q8)
+    name = mix_name(N, Q, weighted, q8)
     params = ("%qrow_arg: index, " + ", ".join(f"%s{n}: buffer" for n in range(N)) + ", %query: buffer, "
-              + ", ".join(f"%o{j}: buffer" for j in range(Q)) + "".join(f", %w{j}: buffer" for j in range(Q) if weighted))
+              + ", ".join(f"%o{j}: buffer" for j in range(Q)) + "".join(f", %w{j}: buffer" for j in range(Q) if weighted)
+              + "".join(f", %oq{j}: buffer" for j in range(Q) if q8))
     t = [f"// {name}: depth attention over {N} states with {Q} queries" + (" (then RMSNorm * w)" if weighted else "") + "\n",
-         _def(name, params) + _rows(G, eps) + f"""  %qrow = index.assume %qrow_arg [range(%qrow_arg, 0, 63)] : index
+         _def(name, params, wg=_row_wg(G)) + _rows(G, eps) + (Q8_CONSTS if q8 else "") + f"""  %qrow = index.assume %qrow_arg [range(%qrow_arg, 0, 63)] : index
   %qbytes = index.constant {H * 4} : offset
   %qoff = index.scale %qrow, %qbytes : index, offset -> offset
   %q_view = buffer.view %query[%qoff] : buffer -> view<{Q}x{HG}x32xf32>
@@ -160,19 +377,37 @@ def mix_kernel(G, eps, N, Q, weighted):
             t.append(_rms(out, f"y{j}", "%eps"))
             out = f"y{j}"
         t.append(_store_row(G, out, f"o{j}", f"w{j}" if weighted else None))
+        if q8:
+            t.append(_store_q8(G, out, f"oq{j}", f"w{j}"))
     t.append("  kernel.return\n}\n")
     return "".join(t)
 
 
-def norm_kernel(G, eps):
-    return ("// g_ik_norm: out = rmsnorm(x) * w\n" + _def("g_ik_norm", "%x: buffer, %out: buffer, %w: buffer") + _rows(G, eps)
-            + _load_row(G, "x", "xv") + _rms("xv", "y", "%eps") + _store_row(G, "y", "out", "w") + "  kernel.return\n}\n")
+def norm_kernel(G, eps, q8=False):
+    """out = rmsnorm(x) * w; q8: and its int8 copy into %outq (_store_q8)."""
+    name = "g_ik_norm_q8" if q8 else "g_ik_norm"
+    if ROWS4:
+        return (f"// {name}: out = rmsnorm(x) * w\n" + _def(name, "%x: buffer, %out: buffer, %w: buffer" + (", %outq: buffer" if q8 else ""))
+                + _rows4(G, eps) + (Q4_CONSTS if q8 else "") + _load4(G, "x", "xv") + _rms4(G, "xv", "y", "%eps")
+                + _weighted4(G, "y", "w", "yw") + _store4(G, "yw", "out") + (_store_q84(G, "yw", "outq") if q8 else "")
+                + "  kernel.return\n}\n")
+    return (f"// {name}: out = rmsnorm(x) * w\n" + _def(name, "%x: buffer, %out: buffer, %w: buffer" + (", %outq: buffer" if q8 else ""), wg=_row_wg(G))
+            + _rows(G, eps) + (Q8_CONSTS if q8 else "") + _load_row(G, "x", "xv") + _rms("xv", "y", "%eps") + _store_row(G, "y", "out", "w")
+            + (_store_q8(G, "y", "outq", "w") if q8 else "") + "  kernel.return\n}\n")
 
 
 def cat_kernel(G, eps):
     """cat[t] = [rms(a[t]); rms(m[t])] (the loop controller's input, eps 1e-6)."""
     HG = G["H"] // 32
-    return ("// g_ik_cat: cat = [rms(a); rms(m)]\n" + _def("g_ik_cat", "%a: buffer, %m: buffer, %cat: buffer") + _rows(G, eps)
+    if ROWS4:
+        S, NC, _ = _g4(G)
+        return ("// g_ik_cat: cat = [rms(a); rms(m)]\n" + _def("g_ik_cat", "%a: buffer, %m: buffer, %cat: buffer") + _rows4(G, eps)
+                + _load4(G, "a", "av") + _rms4(G, "av", "an") + _load4(G, "m", "mv") + _rms4(G, "mv", "mn")
+                + f"  %cat_v = buffer.view %cat[%zero] : buffer -> view<[%tokens]x2x{S}x4xf32>\n"
+                + "".join(_guard4(G, c, f"  vector.store %an_{c}, %cat_v[%token, 0, %ci{c}, %c0] : vector<4xf32>, view<[%tokens]x2x{S}x4xf32>\n"
+                                        f"  vector.store %mn_{c}, %cat_v[%token, 1, %ci{c}, %c0] : vector<4xf32>, view<[%tokens]x2x{S}x4xf32>\n")
+                          for c in range(NC)) + "  kernel.return\n}\n")
+    return ("// g_ik_cat: cat = [rms(a); rms(m)]\n" + _def("g_ik_cat", "%a: buffer, %m: buffer, %cat: buffer", wg=_row_wg(G)) + _rows(G, eps)
             + _load_row(G, "a", "av") + _rms("av", "an") + _load_row(G, "m", "mv") + _rms("mv", "mn") + f"""  scf.if %active {{
     %cat_v = buffer.view %cat[%zero] : buffer -> view<[%tokens]x2x{HG}x32xf32>
     vector.store %an, %cat_v[%token, 0, %bl, %c0] : vector<32xf32>, view<[%tokens]x2x{HG}x32xf32>
@@ -183,19 +418,79 @@ def cat_kernel(G, eps):
 """)
 
 
-def ctrl_kernel(G, eps):
-    """out = rmsnorm((1 - tanh(f)) * a + tanh(g) * m) * w: the loop controller's output (llama.cpp control()) and the
-    input norm that follows it."""
-    return ("// g_ik_ctrl: out = rmsnorm((1 - tanh f) a + tanh(g) m) * w\n"
-            + _def("g_ik_ctrl", "%a: buffer, %m: buffer, %gn: buffer, %fg: buffer, %w: buffer, %out: buffer") + _rows(G, eps)
-            + _load_row(G, "a", "av") + _load_row(G, "m", "mv") + _load_row(G, "gn", "gv") + _load_row(G, "fg", "fv") + """  %one32 = vector.splatf 1.0 : vector<32xf32>
+CTRL_APPLY = """  %one32 = vector.splatf 1.0 : vector<32xf32>
   %tg = vector.tanhf<afn> %gv : vector<32xf32>
   %tf = vector.tanhf<afn> %fv : vector<32xf32>
   %keep = vector.subf %one32, %tf : vector<32xf32>
   %ka = vector.mulf %keep, %av : vector<32xf32>
   %gm = vector.mulf %tg, %mv : vector<32xf32>
   %cv = vector.addf %ka, %gm : vector<32xf32>
-""" + _rms("cv", "y", "%eps") + _store_row(G, "y", "out", "w") + "  kernel.return\n}\n")
+"""
+
+
+def ctrl_kernel(G, eps, q8=False):
+    """out = rmsnorm((1 - tanh(f)) * a + tanh(g) * m) * w: the loop controller's output (llama.cpp control()) and the
+    input norm that follows it. q8: also its int8 copy into %outq (_store_q8)."""
+    name = "g_ik_ctrl_q8" if q8 else "g_ik_ctrl"
+    return (f"// {name}: out = rmsnorm((1 - tanh f) a + tanh(g) m) * w\n"
+            + _def(name, "%a: buffer, %m: buffer, %gn: buffer, %fg: buffer, %w: buffer, %out: buffer" + (", %outq: buffer" if q8 else ""), wg=_row_wg(G))
+            + _rows(G, eps) + (Q8_CONSTS if q8 else "")
+            + _load_row(G, "a", "av") + _load_row(G, "m", "mv") + _load_row(G, "gn", "gv") + _load_row(G, "fg", "fv") + CTRL_APPLY
+            + _rms("cv", "y", "%eps") + _store_row(G, "y", "out", "w") + (_store_q8(G, "y", "outq", "w") if q8 else "")
+            + "  kernel.return\n}\n")
+
+
+def ctrl_lr_kernel(G):
+    """g_ik_ctrl_lr: c = (1 - tanh(hd Wf^T)) a + tanh(hd Wg^T) m, the controller before its norm, with the two low-rank
+    up-projections (gain, forget: [H, rank] bf16 rows, the bf16-exact copies of gen_llm.BF16_EXACT) computed in place
+    from the down-projection hd[t, rank]: one thread per channel, H / 64 workgroups of 64 per token (one workgroup per
+    token streamed too few bytes per cycle: 12.9 us vs 3.9 us). g_ik_norm then applies the norm."""
+    H, R = G["H"], G["gate_rank"]
+    RG = R // 32
+    assert H % 64 == 0 and R % 32 == 0
+    t = [f"""// g_ik_ctrl_lr: c = (1 - tanh(hd Wf^T)) a + tanh(hd Wg^T) m, one thread per channel
+kernel.def export("g_ik_ctrl_lr") @g_ik_ctrl_lr(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c64 = index.constant 64 : index
+  %cb = index.constant {H // 64} : index
+  kernel.launch.config workgroups(%tokens, %cb, %c1) workgroup_size(%c64, %c1, %c1) : index
+}} launch(%tokens_arg: index, %a: buffer, %m: buffer, %hd: buffer, %wg: buffer, %wf: buffer, %out: buffer) {{
+{TOKEN_HEAD}  %blk = kernel.workgroup.id<y> : index
+  %tid = kernel.workitem.id<x> : index
+  %c64 = index.constant 64 : index
+  %cb0 = index.mul %blk, %c64 : index
+  %ch_raw = index.add %cb0, %tid : index
+  %ch = index.assume %ch_raw [range(%ch_raw, 0, {H - 1})] : index
+  %one_f = scalar.constant 1.0 : f32
+  %hd_view = buffer.view %hd[%zero] : buffer -> view<[%tokens]x{RG}x32xf32>
+  %wg_view = buffer.view %wg[%zero] : buffer -> view<{H}x{RG}x32xbf16>
+  %wf_view = buffer.view %wf[%zero] : buffer -> view<{H}x{RG}x32xbf16>
+  %a_view = buffer.view %a[%zero] : buffer -> view<[%tokens]x{H}xf32>
+  %m_view = buffer.view %m[%zero] : buffer -> view<[%tokens]x{H}xf32>
+  %o_view = buffer.view %out[%zero] : buffer -> view<[%tokens]x{H}xf32>
+"""]
+    acc = {0: "%zero_f", 1: "%zero_f"}
+    for k in range(RG):
+        t.append(f"  %hd{k} = vector.load %hd_view[%token, {k}, %c0] : view<[%tokens]x{RG}x32xf32> -> vector<32xf32>\n")
+        for j, wv in enumerate(("wg_view", "wf_view")):
+            t.append(f"""  %b{j}_{k} = vector.load %{wv}[%ch, {k}, %c0] : view<{H}x{RG}x32xbf16> -> vector<32xbf16>
+  %x{j}_{k} = vector.extf %b{j}_{k} : vector<32xbf16> to vector<32xf32>
+  %d{j}_{k} = vector.dotf<reassoc|contract> %x{j}_{k}, %hd{k}, {acc[j]} : vector<32xf32>, vector<32xf32>, f32
+""")
+            acc[j] = f"%d{j}_{k}"
+    t.append(f"""  %tg = scalar.tanhf<afn> {acc[0]} : f32
+  %tf = scalar.tanhf<afn> {acc[1]} : f32
+  %keep = scalar.subf %one_f, %tf : f32
+  %av = view.load %a_view[%token, %ch] : view<[%tokens]x{H}xf32> -> f32
+  %mv = view.load %m_view[%token, %ch] : view<[%tokens]x{H}xf32> -> f32
+  %ka = scalar.mulf %keep, %av : f32
+  %gm = scalar.mulf %tg, %mv : f32
+  %cv = scalar.addf %ka, %gm : f32
+  view.store %cv, %o_view[%token, %ch] : f32, view<[%tokens]x{H}xf32>
+  kernel.return
+}}
+""")
+    return "".join(t)
 
 
 def _ln(x, p):
@@ -486,18 +781,20 @@ def kv_kernel(G, eps, dyn, pos_bytes):
     return "".join(t)
 
 
-def attn_kernel(G, swa, pos_bytes, allred_setup, allreduce, rest=False):
+def attn_kernel(G, swa, pos_bytes, allred_setup, allreduce, rest=False, q8=False):
     """One workgroup per (token, query head); wave w scores keys in 8-key blocks w, w+8, ... of [lo, position]:
     s = q . k / sqrt(D) + sum_r rel_bias[d, r] R[head, r] (d = position - key < extent; SWA: keys with d >= window
     masked), online softmax per wave, then the waves combine with the head's sink logit t:
     o = sum exp(s) v / (exp(t) + sum exp(s)), times sigmoid(gate).
-    rest: only the tokens outside uniform tiles (the rest of g_ik_attn_t's step)."""
+    rest: only the tokens outside uniform tiles (the rest of g_ik_attn_t's step).
+    q8: also the int8 copy of o into %outq (g_quant_q8's layout and arithmetic; a quant group is one wave's 32 dims)."""
     QH, KVH, D, NR, EXT = G["QH"], G["KVH"], G["D"], G["nrel"], G["extent"]
     G_ = QH // KVH
     U = 8
-    name = "g_ik_attn" + ("_swa" if swa else "") + ("_rest" if rest else "")
+    assert not (q8 and rest) and D % 32 == 0
+    name = "g_ik_attn" + ("_swa" if swa else "") + ("_rest" if rest else "") + ("_q8" if q8 else "")
     params = ("%layer_arg: index, %context_arg: index, %pool_arg: index, %q: buffer, %r: buffer, %sink: buffer, %gate: buffer, "
-              "%relb: buffer, %info: buffer, %origins: buffer, %arena: buffer, %out: buffer")
+              "%relb: buffer, %info: buffer, %origins: buffer, %arena: buffer, %out: buffer" + (", %outq: buffer" if q8 else ""))
     t = [f"// {name}: relative-bias attention with sinks and output gate" + (" (sliding window)" if swa else "") + "\n",
          _def(name, params, QH) + TOKEN_HEAD + f"""  %layer = index.assume %layer_arg [range(%layer_arg, 0, {G['visits'] - 1})] : index
   %context = index.assume %context_arg [range(%context_arg, 16, 262144)] : index
@@ -682,9 +979,38 @@ def attn_kernel(G, swa, pos_bytes, allred_setup, allreduce, rest=False):
       scf.yield %zero_f : f32
     }}
     view.store %o_val, %out_view[%token, %head, %dd] : f32, view<[%tokens]x{QH}x{D}xf32>
-  }}
+""")
+    if q8:
+        NG = QH * D // 32
+        t.append(f"""    %qa = scalar.absf %o_val : f32
+    %qamax = kernel.subgroup.reduce<maxnumf> %qa : f32
+    %qc127 = scalar.constant 127.0 : f32
+    %qd = scalar.divf %qamax, %qc127 : f32
+    %qnz = scalar.cmpf one, %qamax, %zero_f : f32
+    %qsc = scalar.divf %o_val, %qd : f32
+    %qrd = scalar.roundf %qsc : f32
+    %qrs = scf.select %qnz, %qrd, %zero_f : f32
+    %qsum = kernel.subgroup.reduce<addf> %qrs : f32
+    %qi = scalar.fptosi %qrs : f32 to i8
+    %qdg = index.constant {D // 32} : index
+    %qhg = index.mul %head, %qdg : index
+    %qg_v = index.add %qhg, %wave : index
+    %qg = index.assume %qg_v [range(%qg_v, 0, {NG - 1})] : index
+    %qov = buffer.view %outq[%zero] : buffer -> view<[%tokens]x{NG}x32xi8>
+    view.store %qi, %qov[%token, %qg, %lane] : i8, view<[%tokens]x{NG}x32xi8>
+    scf.if %first {{
+      %qmb = index.constant {QH * D} : offset
+      %qmo = index.scale %tokens, %qmb : index, offset -> offset
+      %qmv = buffer.view %outq[%qmo] : buffer -> view<[%tokens]x{NG}x2xf32>
+      %qdh = scalar.fptrunc %qd : f32 to f16
+      %qda = scalar.extf %qdh : f16 to f32
+      view.store %qda, %qmv[%token, %qg, %c0] : f32, view<[%tokens]x{NG}x2xf32>
+      view.store %qsum, %qmv[%token, %qg, %c1] : f32, view<[%tokens]x{NG}x2xf32>
+    }}
+""")
+    t.append("""  }
   kernel.return
-}}
+}
 """)
     return "".join(t)
 
@@ -972,11 +1298,14 @@ def pconv_kernel(G, res):
               "%arena: buffer, %raw: buffer, %weight: buffer" + (", %res: buffer" if res else "") + ", %out: buffer")
     per = (H + 255) // 256
     t = [f"// {name}: post conv" + (" + residual" if res else "") + "\n",
-         _def(name, params) + TOKEN_HEAD + f"""  %spans = index.assume %spans_arg [range(%spans_arg, 1, 8192)] : index
+         _def(name, params, per) + TOKEN_HEAD + f"""  %spans = index.assume %spans_arg [range(%spans_arg, 1, 8192)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, {G['visits'] - 1})] : index
   %choff = index.assume %choff_arg [range(%choff_arg, 0, {G['C'] - H})] : index
   %thread_id = kernel.workitem.id<x> : index
   %thread = index.assume %thread_id [range(%thread_id, 0, 255)] : index
+  %cblk_id = kernel.workgroup.id<y> : index
+  %cblk = index.assume %cblk_id [range(%cblk_id, 0, {per - 1})] : index
+  %true = scalar.constant true : i1
   %c0_i32 = scalar.constant 0 : i32
   %c256 = index.constant 256 : index
   %cH = index.constant {H} : index
@@ -987,9 +1316,8 @@ def pconv_kernel(G, res):
   %w_view = buffer.view %weight[%zero] : buffer -> view<{H}x{K}xf32>
   %out_view = buffer.view %out[%zero] : buffer -> view<[%tokens]x{H}xf32>
 """ + (f"  %res_view = buffer.view %res[%zero] : buffer -> view<[%tokens]x{H}xf32>\n" if res else "") + """  scf.if %live {
-""" + _slot_head(G) + f"""    %cper = index.constant {per} : index
-    scf.for %i = [%c0 to %cper step %c1] {{
-      %cbase = index.mul %i, %c256 : index
+""" + _slot_head(G) + f"""    scf.if %true {{
+      %cbase = index.mul %cblk, %c256 : index
       %c_raw = index.add %cbase, %thread : index
       %in_c = index.cmp ult, %c_raw, %cH : index
       scf.if %in_c {{
@@ -1012,10 +1340,14 @@ def pconv_kernel(G, res):
     return "".join(t)
 
 
-def commit_kernel(G):
+def commit_kernel(G, mode="plain"):
     """Publish the last K-1 raw conv inputs of each span (K, V, attention output, FFN output: state channels
-    [0, C)) to the visit's writer slot; a span shorter than K-1 keeps the tail of the old history."""
-    K, C, KD, H = G["K"], G["C"], G["KD"], G["H"]
+    [0, C)) to the visit's writer slot; a span shorter than K-1 keeps the tail of the old history.
+    Speculative decoding (draft/gen_draft.py): "guard" (@llm_advance) skips the spans that do not publish (flag bit 4);
+    "cap" (g_ik_commit_cap, @llm_verify) writes those spans' raw inputs to %cap ([visit][token][C] f32) instead; "rep"
+    (g_ik_commit_rep, after acceptance) publishes every visit's history from %cap over the replay packet in one launch
+    (grid z = visit), so the verification needs no per-buffer save / restore launches."""
+    K, C, KD, H, NV = G["K"], G["C"], G["KD"], G["H"], G["visits"]
     CB = (C + 255) // 256
     srcs = [("%k_view", G["CH_K"], KD), ("%v_view", G["CH_V"], KD), ("%o_view", G["CH_O"], H), ("%f_view", G["CH_F"], H)]
 
@@ -1027,6 +1359,11 @@ def commit_kernel(G):
 
     def pick(k, n, ind):
         """(text, value) of the raw input at channel %ch: source n if %ch is below source n + 1's offset, else further."""
+        if mode == "rep":   # every channel from the capture (replay record `span` is speculative span `span` of the verification)
+            return (f"{ind}%cr{k}r = index.sub %bsrc{k}, %first : index\n{ind}%cr{k}a = index.madd %layer, %spans, %span : index\n"
+                    f"{ind}%cr{k}b = index.madd %cr{k}a, %cw, %cr{k}r : index\n"
+                    f"{ind}%cr{k} = index.assume %cr{k}b [range(%cr{k}b, 0, 2147483646), lt(%cr{k}b, %capn)] : index\n"
+                    f"{ind}%cv{k} = view.load %cap_view[%cr{k}, %ch] : view<[%capn]x{C}xf32> -> f32\n"), f"%cv{k}"
         if n == len(srcs) - 1:
             return load(k, n, ind), f"%sl{k}_{n}"
         inner, inner_v = pick(k, n + 1, ind + "  ")
@@ -1058,17 +1395,86 @@ def commit_kernel(G):
       }}
 """)
         writes.append(f"      view.store %val{k}, %new_view[{k}, %ch] : f32, view<{K - 1}x{C}xf32>\n")
-    return f"""// g_ik_commit: the visit's conv history (last {K - 1} raw inputs of K, V, attention and FFN outputs) to the writer slot
-kernel.def export("g_ik_commit") @g_ik_commit(%spans: index) {{
+    publish = f"""    %layer_stride = index.constant {G['layer_bytes']} : offset
+    %layer_bytes = index.scale %layer, %layer_stride : index, offset -> offset
+    %reader, %writer, %fresh = func.call @g_gdn_slots(%origins, %row, %start32, %layer_bytes) : (buffer, index, i32, offset) -> (offset, offset, i1)
+    %old_view = buffer.view %arena[%reader] : buffer -> view<{K - 1}x{C}xf32>
+    %new_view = buffer.view %arena[%writer] : buffer -> view<{K - 1}x{C}xf32>
+{"".join(reads)}{"".join(writes)}"""
+    raw_views = f"""    %k_view = buffer.view %kraw[%zero] : buffer -> view<[%tokens]x{KD}xf32>
+    %v_view = buffer.view %vraw[%zero] : buffer -> view<[%tokens]x{KD}xf32>
+    %o_view = buffer.view %oraw[%zero] : buffer -> view<[%tokens]x{H}xf32>
+    %f_view = buffer.view %fraw[%zero] : buffer -> view<[%tokens]x{H}xf32>
+"""
+    cap_view = f"""    %cw = index.constant {CAP_W} : index
+    %cap_sw = index.mul %spans, %cw : index
+    %capn = index.mul %cap_sw, %cvisits : index
+    %cap_view = buffer.view %cap[%zero] : buffer -> view<[%capn]x{C}xf32>
+"""
+    name = {"plain": "g_ik_commit", "guard": "g_ik_commit", "cap": "g_ik_commit_cap", "rep": "g_ik_commit_rep"}[mode]
+    if mode == "rep":
+        head = f"""kernel.def export("{name}") @{name}(%spans: index, %visits: index) {{
+  %c256 = index.constant 256 : index
+  %c1 = index.constant 1 : index
+  %cblocks = index.constant {CB} : index
+  kernel.launch.config workgroups(%spans, %cblocks, %visits) workgroup_size(%c256, %c1, %c1) : index
+}} launch(%tokens_arg: index, %spans_arg: index, %metadata: buffer, %origins: buffer, %arena: buffer, %cap: buffer) {{
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %spans = index.assume %spans_arg [range(%spans_arg, 1, 8192)] : index
+  %layer_id = kernel.workgroup.id<z> : index
+  %layer_last = index.constant {NV - 1} : index
+  %layer_c = index.min %layer_id, %layer_last : index
+  %layer = index.assume %layer_c [range(%layer_c, 0, {NV - 1})] : index
+  %cvisits = index.constant {NV} : index
+"""
+    else:
+        head = f"""kernel.def export("{name}") @{name}(%spans: index) {{
   %c1 = index.constant 1 : index
   %c256 = index.constant 256 : index
   %cblocks = index.constant {CB} : index
   kernel.launch.config workgroups(%spans, %cblocks, %c1) workgroup_size(%c256, %c1, %c1) : index
-}} launch(%tokens_arg: index, %spans_arg: index, %layer_arg: index, %metadata: buffer, %origins: buffer, %arena: buffer, %kraw: buffer, %vraw: buffer, %oraw: buffer, %fraw: buffer) {{
+}} launch(%tokens_arg: index, %spans_arg: index, %layer_arg: index, %metadata: buffer, %origins: buffer, %arena: buffer, %kraw: buffer, %vraw: buffer, %oraw: buffer, %fraw: buffer{", %cap: buffer" if mode == "cap" else ""}) {{
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
   %spans = index.assume %spans_arg [range(%spans_arg, 1, 8192)] : index
-  %layer = index.assume %layer_arg [range(%layer_arg, 0, {G['visits'] - 1})] : index
-  %span_id = kernel.workgroup.id<x> : index
+  %layer = index.assume %layer_arg [range(%layer_arg, 0, {NV - 1})] : index
+  %cvisits = index.constant {NV} : index
+"""
+    if mode == "rep":
+        body = cap_view + publish
+    elif mode == "plain":
+        body = raw_views + publish
+    else:
+        # the speculative span's raw inputs at every token, for g_ik_commit_rep (cap); nothing otherwise (guard)
+        cpick, cval = pick("c", 0, "        ")
+        capture = (f"""    }} else {{
+{cap_view}      %c16o = index.constant 16 : offset
+      %c4_i32 = scalar.constant 4 : i32
+      %c0_i32 = scalar.constant 0 : i32
+      %rpackets = buffer.view %metadata[%c16o] : buffer -> view<[%spans]x9xi32>
+      %rank = scf.for %rs = [%c0i to %span step %c1i](%racc = %c0i : index) -> (index) {{
+        %rsb = index.assume %rs [lt(%rs, %spans)] : index
+        %rflags = view.load %rpackets[%rsb, 6] : view<[%spans]x9xi32> -> i32
+        %rbit = scalar.andi %rflags, %c4_i32 : i32
+        %rspec = scalar.cmpi ne, %rbit, %c0_i32 : i32
+        %rinc = scf.select %rspec, %c1i, %c0i : index
+        %rnext = index.add %racc, %rinc : index
+        scf.yield %rnext : index
+      }}
+      %cap_len = index.min %length, %cw : index
+      scf.for %cj = [%c0i to %cap_len step %c1i] {{
+        %ctok = index.add %first, %cj : index
+        %bsrcc = index.assume %ctok [lt(%ctok, %tokens)] : index
+{cpick}        %crow_a = index.madd %layer, %spans, %rank : index
+        %crow_b = index.madd %crow_a, %cw, %cj : index
+        %crow = index.assume %crow_b [range(%crow_b, 0, 2147483646), lt(%crow_b, %capn)] : index
+        view.store {cval}, %cap_view[%crow, %ch] : f32, view<[%capn]x{C}xf32>
+      }}
+""" if mode == "cap" else "")
+        body = (raw_views + "    %publish = func.call @g_gdn_publish(%metadata, %spans, %span) : (buffer, index, index) -> (i1)\n"
+                "    %c0i = index.constant 0 : index\n    %c1i = index.constant 1 : index\n    scf.if %publish {\n"
+                + publish.replace("\n    ", "\n      ").replace("    %layer_stride", "      %layer_stride", 1) + capture + "    }\n")
+    return f"""// {name}: the visit's conv history (last {K - 1} raw inputs of K, V, attention and FFN outputs) to the writer slot{" (replay of the accepted speculative inputs)" if mode == "rep" else ""}
+{head}  %span_id = kernel.workgroup.id<x> : index
   %span = index.assume %span_id [lt(%span_id, %spans)] : index
   %thread_id = kernel.workitem.id<x> : index
   %thread = index.assume %thread_id [range(%thread_id, 0, 255)] : index
@@ -1084,22 +1490,63 @@ kernel.def export("g_ik_commit") @g_ik_commit(%spans: index) {{
   %go = scalar.andi %active, %in_c : i1
   scf.if %go {{
     %ch = index.assume %c_raw [range(%c_raw, 0, {C - 1})] : index
-    %layer_stride = index.constant {G['layer_bytes']} : offset
-    %layer_bytes = index.scale %layer, %layer_stride : index, offset -> offset
-    %reader, %writer, %fresh = func.call @g_gdn_slots(%origins, %row, %start32, %layer_bytes) : (buffer, index, i32, offset) -> (offset, offset, i1)
-    %old_view = buffer.view %arena[%reader] : buffer -> view<{K - 1}x{C}xf32>
-    %new_view = buffer.view %arena[%writer] : buffer -> view<{K - 1}x{C}xf32>
-    %k_view = buffer.view %kraw[%zero] : buffer -> view<[%tokens]x{KD}xf32>
-    %v_view = buffer.view %vraw[%zero] : buffer -> view<[%tokens]x{KD}xf32>
-    %o_view = buffer.view %oraw[%zero] : buffer -> view<[%tokens]x{H}xf32>
-    %f_view = buffer.view %fraw[%zero] : buffer -> view<[%tokens]x{H}xf32>
-{"".join(reads)}{"".join(writes)}  }}
+{body}  }}
   kernel.return
 }}
 """
 
 
+CAP_W = 8   # g_ik_commit_cap rows per speculative span (the verification width's range, config @llm.width <= 8)
+
+
+def spec_on():
+    return bool(os.environ.get("LLM_DRAFT")) and os.environ.get("LLM_DRAFT") != "null"
+
+
+def dflash_taps():
+    """DFlash drafter feature taps as visit indices: tap t is the input of visit t (HF hidden_states[t]); t = visits is the
+    output mix + output_norm (%h), what llama.cpp's Inkling2 graph gives the drafter for its last target layer."""
+    import json
+    d = json.loads(os.environ.get("LLM_DRAFT") or "null")
+    if not d or d.get("kind") != "dflash":
+        return []
+    import gen_dflash
+    return list(gen_dflash.config(d["gguf"])["target_layers"])
+
+
+def verify_hook(G):
+    """@llm_verify (gen_draft.verify_program, MODEL_PARTS["verify_hooks"]): the commits capture the speculative spans' raw inputs,
+    and one g_ik_commit_rep launch publishes the accepted ones."""
+    def body(text):
+        n = text.count("  kernel.launch @g_ik_commit[%spans](")
+        assert n == G["visits"], n
+        text = text.replace("  kernel.launch @g_ik_commit[%spans](", "  kernel.launch @g_ik_commit_cap[%spans](")
+        text = text.replace(", %ik_oraw, %y) : [index](index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)",
+                            ", %ik_oraw, %y, %ik_cap) : [index](index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)")
+        assert text.count("@g_ik_commit_cap[") == text.count("%ik_oraw, %y, %ik_cap)") == n
+        anchor = "  kernel.launch @g_token_info[%t]"
+        alloc = (f"  %ik_cap_bytes = index.constant {CAP_W * G['visits'] * G['C'] * 4} : offset\n"
+                 "  %ik_cap_size = index.scale %spans, %ik_cap_bytes : index, offset -> offset\n"
+                 "  %ik_cap = buffer.alloca<global> align(256) %ik_cap_size : buffer\n")
+        return text.replace(anchor, alloc + anchor, 1)
+    tail = ("  // ---- inkling2 conv histories over the accepted speculative inputs, published\n"
+            f"  %ik_rep_visits = index.constant {G['visits']} : index\n"
+            "  kernel.launch @g_ik_commit_rep[%spans, %ik_rep_visits](%t, %spans, %replay, %origins, %arena, %ik_cap) : "
+            "[index, index](index, index, buffer, buffer, buffer, buffer)\n")
+    return {"name": "inkling2", "body": body, "tail": tail}
+
+
 USED = set()   # (kind, args) of the kernels program() launched
+
+# GGUF f32 tensors that hold bf16 values (llama.cpp's converter upcasts the bf16 router and loop-controller matrices;
+# checked on unsloth/Inkling-2-Mini-GGUF UD-Q4_K_XL: every element's low 16 bits are zero): gen_llm.BF16_EXACT
+BF16_EXACT = (r"blk\.\d+\.ffn_gate_inp\.weight$", r"blk\.\d+\.loop_(attn|k|v|mlp)_(down|gain|forget)\.weight$")
+
+
+def flash2_env(cfg):
+    """gen_flash2's options for the prefill tiles: the relative bias, per-token sinks and the output gate."""
+    G = geometry(cfg)
+    return dict(FLASH2_RELB=f"{G['nrel']}:{G['extent']}", FLASH2_TOKEN_SINKS="1", FLASH2_GATE="1")
 
 
 def kernels(g):
@@ -1108,20 +1555,32 @@ def kernels(g):
     G = geometry(g["CFG"])
     eps, pos_bytes = g["EPS"], g["POS_BYTES"]
     a, b = SLOT.index("// Whether span `span` publishes"), SLOT.index("// Span `span` of the epoch")
-    T = [SLOT[:a] + SLOT[b:]]
-    for kind, args in sorted(USED):
+    T = [SLOT if spec_on() else SLOT[:a] + SLOT[b:]]
+    for kind, args in sorted(USED, key=repr):
         if kind == "mix":
             T.append(mix_kernel(G, eps, *args))
+        elif kind == "mix2":
+            N, Q, split = args
+            T.append(mix_kernel4(G, eps, N, Q, False, False, split))
         elif kind == "norm":
-            T.append(norm_kernel(G, eps))
+            T.append(norm_kernel(G, eps, *args))
         elif kind == "cat":
             T.append(cat_kernel(G, eps))
         elif kind == "ctrl":
-            T.append(ctrl_kernel(G, eps))
+            T.append(ctrl_kernel(G, eps, *args))
+        elif kind == "ctrl_lr":
+            T.append(ctrl_lr_kernel(G))
         elif kind == "qr":
             T.append(qr_kernel(G, *args))
         elif kind == "kv":
             T.append(kv_kernel(G, eps, args[0], pos_bytes))
+        elif kind == "attn" and args[1] == "listed":   # decode, and the prefill tokens outside flash2's tiles
+            text = attn_kernel(G, args[0], pos_bytes, g["ALLRED_SETUP"], g["allreduce"])
+            grid = (f"  %c1 = index.constant 1 : index\n  %c256 = index.constant 256 : index\n  %cgy = index.constant {G['QH']} : index\n"
+                    "  kernel.launch.config workgroups(%count, %cgy, %c1) workgroup_size(%c256, %c1, %c1) : index")
+            T.append(text + "\n" + g["listed"](text, "g_ik_attn" + ("_swa" if args[0] else ""), grid))
+        elif kind == "attn_q8":
+            T.append(attn_kernel(G, args[0], pos_bytes, g["ALLRED_SETUP"], g["allreduce"], q8=True))
         elif kind == "attn":
             T.append(attn_kernel(G, args[0], pos_bytes, g["ALLRED_SETUP"], g["allreduce"], rest=args[1]))
         elif kind == "attn_t":
@@ -1129,7 +1588,7 @@ def kernels(g):
         elif kind == "pconv":
             T.append(pconv_kernel(G, *args))
         elif kind == "commit":
-            T.append(commit_kernel(G))
+            T.extend([commit_kernel(G, "guard"), commit_kernel(G, "cap"), commit_kernel(G, "rep")] if spec_on() else [commit_kernel(G)])
     return "\n".join(T)
 
 
@@ -1141,7 +1600,8 @@ def program(g):
     G = geometry(cfg)
     H, QH, KVH, D, NR = G["H"], G["QH"], G["KVH"], G["D"], G["nrel"]
     TENS, lin, lin_mv, fmt_of, tbytes, NVAL = g["TENS"], g["lin"], g["lin_mv"], g["fmt_of"], g["tensor_bytes"], g["NVAL"]
-    NVAL.update({"%ik_n384": QH * NR, "%ik_nqh": QH, "%ik_ndyn": KVH * G["K"], "%ik_nrank": G["gate_rank"]})
+    lin_multi = g["lin_multi"]
+    NVAL.update({"%ik_n384": QH * NR, "%ik_nqh": QH, "%ik_ndyn": KVH * G["K"], "%ik_nrank": G["gate_rank"], "%ik_n2h": 2 * H})
     pat = G["swa_pattern"]
     cs, ce, loops, BLOCK = G["core_start"], G["core_end"], G["loops"], G["block"]
     core = ce - cs
@@ -1159,6 +1619,13 @@ def program(g):
 
     rows = lambda x, s, x16, n="%nH": (f"  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, {n}, {x}, {s}, {x16}) : "
                                        "[index](index, index, buffer, buffer, buffer)\n  }\n")
+    PQ = g["ACT_Q8"]   # the int8 activation copies come from the producing mix / controller (gen_llm.quant_wiring: Q8_PRODUCED)
+
+    def rows_pq(x, s, x16, n="%nH"):
+        if not PQ:
+            return rows(x, s, x16, n)
+        return (f"  scf.if %gemm {{\n    {g['Q8_PRODUCED']} {x16}q\n    kernel.launch @g_row_scale_f16[%t](%t, {n}, {x}, {s}, {x16}) : "
+                "[index](index, index, buffer, buffer, buffer)\n  }\n")
     pool, free_check = [], []
 
     def live_states():
@@ -1175,34 +1642,68 @@ def program(g):
         pool.append(p)
         return p
 
-    def mix(states, qtensor, qrow, Q, outs, weights=None):
+    def mix(states, qtensor, qrow, Q, outs, weights=None, q8=False):
         N = len(states)
-        USED.add(("mix", (N, Q, bool(weights))))
+        q8 = q8 and PQ
+        USED.add(("mix", (N, Q, bool(weights), q8)))
         qv = f"%ik_q_{qtensor.replace('.', '_')}"
         rows_n = tbytes(qtensor) // 4 // H
         t = fpar(qv, qtensor)
-        args = ["%t", f"%ik_c{qrow}"] + list(states) + [qv] + list(outs) + list(weights or [])
+        args = (["%t", f"%ik_c{qrow}"] + list(states) + [qv] + list(outs) + list(weights or [])
+                + [f"{o}16q" for o in outs if q8])
         types = (["index", "index"] + ["buffer"] * N + [f"view<{rows_n * H}xf32>"] + ["buffer"] * Q
-                 + [f"view<{H}xf32>"] * len(weights or []))
+                 + [f"view<{H}xf32>"] * len(weights or []) + ["buffer"] * (Q if q8 else 0))
         consts.add(qrow)
-        return t + f"  kernel.launch @{mix_name(N, Q, bool(weights))}[%t]({', '.join(args)}) : [index]({', '.join(types)})\n"
+        return t + f"  kernel.launch @{mix_name(N, Q, bool(weights), q8)}[%t]({', '.join(args)}) : [index]({', '.join(types)})\n"
+
+    def mix_pair(states, qtensors, qrow, outs):
+        """Two 2-query mixes of the same states (query tensors qtensors, row qrow of each) as one launch."""
+        N = len(states)
+        USED.add(("mix2", (N, 4, 2)))
+        qvs = [f"%ik_q_{q.replace('.', '_')}" for q in qtensors]
+        t = "".join(fpar(qv, q) for qv, q in zip(qvs, qtensors))
+        args = ["%t", f"%ik_c{qrow}"] + list(states) + qvs + list(outs)
+        types = ["index", "index"] + ["buffer"] * N + [f"view<{tbytes(q) // 4}xf32>" for q in qtensors] + ["buffer"] * 4
+        consts.add(qrow)
+        return t + f"  kernel.launch @{mix_name(N, 4, False, False, 2)}[%t]({', '.join(args)}) : [index]({', '.join(types)})\n"
 
     def control(il, b, a, m, module, w, outbuf):
-        """outbuf = rmsnorm(control(a, m)) * w (llama.cpp control() with the next input norm)."""
-        USED.add(("cat", ())); USED.add(("ctrl", ()))
+        """outbuf = rmsnorm(control(a, m)) * w (llama.cpp control() with the next input norm), and its int8 copy (PQ)."""
+        USED.add(("cat", ())); USED.add(("ctrl", (PQ,)))
         nmod = ("attn", "k", "v", "mlp")[module]
         dn, gn, fn = (f"{b}loop_{nmod}_{x}.weight" for x in ("down", "gain", "forget"))
         vd, vg, vf = (f"%ik_l{x}_{il}_{module}" for x in ("d", "g", "f"))
         t = par(vd, dn) + par(vg, gn) + par(vf, fn)
         t += f"  kernel.launch @g_ik_cat[%t](%t, {a}, {m}, %ik_cat) : [index](index, buffer, buffer, buffer)\n"
-        t += "  " + lin_mv(fmt_of(dn), "%ik_cat", vd, tbytes(dn), "%ik_hd", "%ik_nrank", 2 * H) + "\n"
-        t += "  " + lin_mv(fmt_of(gn), "%ik_hd", vg, tbytes(gn), "%ik_gn", "%nH", G["gate_rank"]) + "\n"
-        t += "  " + lin_mv(fmt_of(fn), "%ik_hd", vf, tbytes(fn), "%ik_fg", "%nH", G["gate_rank"]) + "\n"
-        t += (f"  kernel.launch @g_ik_ctrl[%t](%t, {a}, {m}, %ik_gn, %ik_fg, {w}, {outbuf}) : "
-              f"[index](index, buffer, buffer, buffer, buffer, view<{H}xf32>, buffer)\n")
-        return t
+        t += rows("%ik_cat", "%sik_cat", "%ik_cat16", "%ik_n2h")
+        t += "  " + lin(fmt_of(dn), "%ik_cat", "%sik_cat", vd, tbytes(dn), "%ik_hd", "%ik_n2h", "%ik_nrank", 2 * H) + "\n"
+        t += rows("%ik_hd", "%sik_hd", "%ik_hd16", "%ik_nrank")
+        q, qt = (f", {outbuf}16q", ", buffer") if PQ else ("", "")
+        sfx = "_q8" if PQ else ""
+        up = ("  " + lin(fmt_of(gn), "%ik_hd", "%sik_hd", vg, tbytes(gn), "%ik_gn", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
+              + "  " + lin(fmt_of(fn), "%ik_hd", "%sik_hd", vf, tbytes(fn), "%ik_fg", "%ik_nrank", "%nH", G["gate_rank"]) + "\n"
+              + f"  kernel.launch @g_ik_ctrl{sfx}[%t](%t, {a}, {m}, %ik_gn, %ik_fg, {w}, {outbuf}{q}) : "
+              f"[index](index, buffer, buffer, buffer, buffer, view<{H}xf32>, buffer{qt})\n")
+        if not (fmt_of(gn) == fmt_of(fn) == "bf16"):
+            return t + up
+        USED.add(("ctrl_lr", ())); USED.add(("norm", (PQ,)))   # decode: the up-projections inside the apply (ctrl_lr_kernel), then the norm
+        return t + (f"  scf.if %gemm {{\n{up}  }} else {{\n"
+                    f"    kernel.launch @g_ik_ctrl_lr[%t](%t, {a}, {m}, %ik_hd, {vg}, {vf}, %ik_gn) : "
+                    f"[index](index, buffer, buffer, buffer, view<{tbytes(gn)}xi8>, view<{tbytes(fn)}xi8>, buffer)\n"
+                    f"    kernel.launch @g_ik_norm{sfx}[%t](%t, %ik_gn, {outbuf}, {w}{q}) : [index](index, buffer, buffer, view<{H}xf32>{qt})\n  }}\n")
 
     consts = set()
+    if spec_on():
+        hooks = g["MODEL_PARTS"].setdefault("verify_hooks", [])
+        if not any(h["name"] == "inkling2" for h in hooks):
+            hooks.append(verify_hook(G))
+    taps = dflash_taps()
+    assert all(1 <= t <= G["visits"] for t in taps), taps
+
+    def tap(t, x):
+        k = taps.index(t)
+        return (f"  %tap_slot_{k} = index.constant {k} : index\n"
+                f"  kernel.launch @g_dfl_tap[%t](%t, %tap_slot_{k}, {x}, %features) : [index](index, index, buffer, buffer)\n")
     st = dict(cur="%ik_s0", blocks=[], prelude_blocks=None, prelude_cur=None, bank=None, bank_last=None, ffn_inp=None, inp=None)
     pool.append("%ik_s0")
     for il in range(G["visits"]):
@@ -1225,10 +1726,15 @@ def program(g):
                 msgs = True
                 row = 2 * (ip - cs)
                 bank = st["bank"] + [st["bank_last"]]
-                T.append(mix(bank, "loop_res_query.weight", row, 2, ["%ik_mq", "%ik_mm"]))
-                T.append(mix(bank, "loop_kv_res_query.weight", row, 2, ["%ik_mk", "%ik_mv"]))
+                if ROWS4:
+                    T.append(mix_pair(bank, ("loop_res_query.weight", "loop_kv_res_query.weight"), row, ["%ik_mq", "%ik_mm", "%ik_mk", "%ik_mv"]))
+                else:
+                    T.append(mix(bank, "loop_res_query.weight", row, 2, ["%ik_mq", "%ik_mm"]))
+                    T.append(mix(bank, "loop_kv_res_query.weight", row, 2, ["%ik_mk", "%ik_mv"]))
         st["inp"] = st["cur"]
         inp = st["cur"]
+        if il in taps:
+            T.append(tap(il, inp))
         states = st["blocks"] + [inp]
         # attention inputs (llama.cpp: mix, then the messages' controllers, then the input norms)
         if swa:
@@ -1241,13 +1747,13 @@ def program(g):
         has_q = b + "attn_res_query.weight" in TENS
         if not has_q:
             assert swa and not msgs
-            USED.add(("norm", ()))
+            USED.add(("norm", (False,)))
             T.append(f"  kernel.launch @g_ik_norm[%t](%t, {inp}, %ik_ia, {norms[0]}) : [index](index, buffer, buffer, view<{H}xf32>)\n")
             ins = ["%ik_ia"] * 3
         elif not msgs:
             nq = 1 if swa else 3
             outs = ["%ik_ia", "%ik_ib", "%ik_ic"][:nq]
-            T.append(mix(states, b + "attn_res_query.weight", 0, nq, outs, norms[:nq]))
+            T.append(mix(states, b + "attn_res_query.weight", 0, nq, outs, norms[:nq], q8=True))
             ins = outs * 3 if swa else outs
         else:
             nq = 1 if swa else 3
@@ -1258,7 +1764,7 @@ def program(g):
                 T.append(control(il, b, raws[0] if swa else raws[j], m, j, norms[j], ins[j]))
         x0, x1, x2 = ins[0], ins[1], ins[2]
         for x in dict.fromkeys(ins):
-            T.append(rows(x, f"%s{x[1:]}", f"{x}16"))
+            T.append((rows_pq if has_q else rows)(x, f"%s{x[1:]}", f"{x}16"))
         nm = lambda n: b + n + ".weight"
         sz = lambda n: tbytes(nm(n))
         w = lambda n: f"%ik_w{n}_{ip}"
@@ -1268,16 +1774,17 @@ def program(g):
             T.append(par(w("attn_k_conv_proj"), nm("attn_k_conv_proj")) + par(w("attn_v_conv_proj"), nm("attn_v_conv_proj")))
         for n in ("attn_k_conv", "attn_v_conv", "attn_post_conv", "ffn_post_conv", "attn_q_clip", "attn_rel_clip", "attn_rel_bias"):
             T.append(fpar(w(n), nm(n)))
-        T.append("  " + lin(fmt_of(nm("attn_q")), x0, f"%s{x0[1:]}", w("attn_q"), sz("attn_q"), "%q", "%nH", "%nQ", H) + "\n")
-        T.append("  " + lin(fmt_of(nm("attn_rel")), x0, f"%s{x0[1:]}", w("attn_rel"), sz("attn_rel"), "%ik_r", "%nH", "%ik_n384", H) + "\n")
-        T.append("  " + lin(fmt_of(nm("attn_gate")), x0, f"%s{x0[1:]}", w("attn_gate"), sz("attn_gate"), "%ik_gate", "%nH", "%nQ", H) + "\n")
+        groups = {}   # projections of one input and format: one multi-matrix decode launch (lin_multi)
+        for x, n, y, nout in ((x0, "attn_q", "%q", "%nQ"), (x0, "attn_rel", "%ik_r", "%ik_n384"), (x0, "attn_gate", "%ik_gate", "%nQ"),
+                              (x1, "attn_k", "%ik_kraw", "%nKV"), (x2, "attn_v", "%ik_vraw", "%nKV")):
+            groups.setdefault((x, fmt_of(nm(n))), []).append((w(n), sz(n), y, nout, None))
+        for (x, fmt), mats in groups.items():
+            T.append("  " + lin_multi(fmt, x, f"%s{x[1:]}", mats, "%nH", H) + "\n")
         T.append("  " + lin_mv(fmt_of(nm("attn_sink_proj")), x0, w("attn_sink_proj"), sz("attn_sink_proj"), "%ik_sink", "%ik_nqh", H) + "\n")
-        T.append("  " + lin(fmt_of(nm("attn_k")), x1, f"%s{x1[1:]}", w("attn_k"), sz("attn_k"), "%ik_kraw", "%nH", "%nKV", H) + "\n")
-        T.append("  " + lin(fmt_of(nm("attn_v")), x2, f"%s{x2[1:]}", w("attn_v"), sz("attn_v"), "%ik_vraw", "%nH", "%nKV", H) + "\n")
         if not swa:
             T.append("  " + lin_mv(fmt_of(nm("attn_k_conv_proj")), x1, w("attn_k_conv_proj"), sz("attn_k_conv_proj"), "%ik_dk", "%ik_ndyn", H) + "\n")
             T.append("  " + lin_mv(fmt_of(nm("attn_v_conv_proj")), x2, w("attn_v_conv_proj"), sz("attn_v_conv_proj"), "%ik_dv", "%ik_ndyn", H) + "\n")
-        USED.add(("qr", (not swa,))); USED.add(("kv", (not swa,))); USED.add(("attn", (swa, False)))
+        USED.add(("qr", (not swa,))); USED.add(("kv", (not swa,)))
         T.append(f"  kernel.launch @g_ik_qr{'' if swa else '_tau'}[%t](%t, %info, %q, %ik_r, {w('attn_q_clip')}, {w('attn_rel_clip')}) : "
                  f"[index](index, buffer, buffer, buffer, view<{QH * D}xf32>, view<{QH * NR}xf32>)\n")
         cw = f"view<{G['KD'] * G['K']}xf32>"
@@ -1285,13 +1792,22 @@ def program(g):
         T.append(f"  kernel.launch @g_ik_kv{'' if swa else '_dyn'}[%t](%t, %spans, {lay}, %context, %pool, %metadata, %info, %origins, %arena, "
                  f"%ik_kraw, %ik_vraw, {w('attn_k_conv')}, {w('attn_v_conv')}{dyn_a}) : [index](index, index, index, index, index, buffer, "
                  f"buffer, buffer, buffer, buffer, buffer, {cw}, {cw}{dyn_t})\n")
-        USED.add(("attn", (swa, True))); USED.add(("attn_t", (swa,)))
+        USED.add(("attn", (swa, "listed")))
+        if PQ:
+            USED.add(("attn_q8", (swa,)))
         sw = "_swa" if swa else ""
-        launch = (f"[%t](%t, {lay}, %context, %pool, %q, %ik_r, %ik_sink, %ik_gate, {w('attn_rel_bias')}, %info, %origins, %arena, %o) : "
-                  f"[index](index, index, index, index, buffer, buffer, buffer, buffer, view<{G['extent'] * NR}xf32>, buffer, buffer, buffer, buffer)")
-        T.append(f"  scf.if %gemm {{\n    kernel.launch @g_ik_attn_t{sw}{launch}\n    kernel.launch @g_ik_attn{sw}_rest{launch}\n"
-                 f"  }} else {{\n    kernel.launch @g_ik_attn{sw}{launch}\n  }}\n")
-        T.append(rows("%o", "%s_o", "%o16", "%nQ"))
+        rb, rbt = w("attn_rel_bias"), f"view<{G['extent'] * NR}xf32>"
+        args = f"{lay}, %context, %pool, %q, %ik_r, %ik_sink, %ik_gate, {rb}, %info, %origins, %arena, %o"
+        types = f"index, index, index, buffer, buffer, buffer, buffer, {rbt}, buffer, buffer, buffer, buffer"
+        # prefill: the tiles by gen_flash2 (gen_llm adds its partial / deep kernels after the launch), the other tokens per token
+        T.append(f"  scf.if %gemm {{\n"
+                 f"    kernel.launch @g_attention_flash2[%t](%t, {lay}, {'%ik_swa1' if swa else '%ik_swa0'}, %context, %pool, %q, %ik_r, {rb}, "
+                 f"%ik_sink, %ik_gate, %info, %flash_tiles, %origins, %arena, %o) : [index](index, index, i32, index, index, buffer, buffer, "
+                 f"{rbt}, buffer, buffer, buffer, buffer, buffer, buffer, buffer)\n"
+                 f"    kernel.launch @g_ik_attn{sw}_listed[%fallback_count](%t, %fallback_list, {args}) : [buffer](index, buffer, {types})\n"
+                 f"  }} else {{\n    kernel.launch @g_ik_attn{sw}{'_q8' if PQ else ''}[%t](%t, {args}{', %o16q' if PQ else ''}) : "
+                 f"[index](index, {types}{', buffer' if PQ else ''})\n  }}\n")
+        T.append(rows_pq("%o", "%s_o", "%o16", "%nQ"))
         T.append("  " + lin(fmt_of(nm("attn_output")), "%o", "%s_o", w("attn_output"), sz("attn_output"), "%ik_oraw", "%nQ", "%nH", QH * D) + "\n")
         hw = f"view<{H * G['K']}xf32>"
         if ip % BLOCK == 0:
@@ -1313,11 +1829,11 @@ def program(g):
         # FFN: mix (+ the mlp message's controller) and ffn_norm into %h, the MoE into %y
         T.append(fpar(f"%ik_fn_{ip}", b + "ffn_norm.weight"))
         if not msgs:
-            T.append(mix(st["blocks"] + [new], b + "ffn_res_query.weight", 0, 1, ["%h"], [f"%ik_fn_{ip}"]))
+            T.append(mix(st["blocks"] + [new], b + "ffn_res_query.weight", 0, 1, ["%h"], [f"%ik_fn_{ip}"], q8=True))
         else:
             T.append(mix(st["blocks"] + [new], b + "ffn_res_query.weight", 0, 1, ["%ik_m0"]))
             T.append(control(il, b, "%ik_m0", "%ik_mm", 3, f"%ik_fn_{ip}", "%h"))
-        T.append(rows("%h", "%s_h", "%h16"))
+        T.append(rows_pq("%h", "%s_h", "%h16"))
         T.append(g["moe_routed"](il, b))
         fin = alloc()
         USED.add(("pconv", (True,)))
@@ -1331,7 +1847,8 @@ def program(g):
                  "[index](index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)\n")
         out.append("".join(T))
     out.append("  // ---- output: depth mix, output_norm\n" + fpar("%ik_on", "output_norm.weight")
-               + mix(st["blocks"] + [st["cur"]], "output_res_query.weight", 0, 1, ["%h"], ["%ik_on"]))
+               + mix(st["blocks"] + [st["cur"]], "output_res_query.weight", 0, 1, ["%h"], ["%ik_on"])
+               + (tap(G["visits"], "%h") if G["visits"] in taps else ""))
     xs = lambda n: f"  %ik_b{n} = index.constant {n} : offset\n  %ik_z{n} = index.scale %t, %ik_b{n} : index, offset -> offset\n"
     widths = {H * 4, 2 * H * 4, QH * NR * 4, QH * 4, KVH * G["K"] * 4, G["gate_rank"] * 4, QH * D * 4, G["KD"] * 4}
     head = "".join(xs(n) for n in sorted(widths))
@@ -1344,8 +1861,15 @@ def program(g):
         head += f"  {p} = buffer.alloca<global> align(256) %ik_z{n} : buffer\n"
     for x in ("%ik_ia", "%ik_ib", "%ik_ic"):
         head += f"  {x}16 = buffer.alloca<global> align(256) %h16_size : buffer\n  %s{x[1:]} = buffer.alloca<global> align(256) %scale_size : buffer\n"
+    if loops > 1:   # the controllers' GEMM inputs: f16 copies of [a, m] and of the rank-wide hidden
+        head += (f"  %ik_b16c = index.constant {2 * H * 2} : offset\n  %ik_z16c = index.scale %t, %ik_b16c : index, offset -> offset\n"
+                 f"  %ik_b16r = index.constant {G['gate_rank'] * 2} : offset\n  %ik_z16r = index.scale %t, %ik_b16r : index, offset -> offset\n"
+                 "  %ik_cat16 = buffer.alloca<global> align(256) %ik_z16c : buffer\n  %sik_cat = buffer.alloca<global> align(256) %scale_size : buffer\n"
+                 "  %ik_hd16 = buffer.alloca<global> align(256) %ik_z16r : buffer\n  %sik_hd = buffer.alloca<global> align(256) %scale_size : buffer\n"
+                 f"  %ik_n2h = index.constant {2 * H} : index\n")
     head += (f"  %ik_n384 = index.constant {QH * NR} : index\n  %ik_nqh = index.constant {QH} : index\n"
              f"  %ik_ndyn = index.constant {KVH * G['K']} : index\n  %ik_nrank = index.constant {G['gate_rank']} : index\n"
-             f"  %ik_ch_o = index.constant {G['CH_O']} : index\n  %ik_ch_f = index.constant {G['CH_F']} : index\n")
+             f"  %ik_ch_o = index.constant {G['CH_O']} : index\n  %ik_ch_f = index.constant {G['CH_F']} : index\n"
+             "  %ik_swa0 = scalar.constant 0 : i32\n  %ik_swa1 = scalar.constant 1 : i32\n")
     head += "".join(f"  %ik_c{r} = index.constant {r} : index\n" for r in sorted(consts))
     return head + "".join(out)
