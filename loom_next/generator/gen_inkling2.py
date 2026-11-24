@@ -1340,10 +1340,14 @@ def pconv_kernel(G, res):
     return "".join(t)
 
 
-def commit_kernel(G):
+def commit_kernel(G, mode="plain"):
     """Publish the last K-1 raw conv inputs of each span (K, V, attention output, FFN output: state channels
-    [0, C)) to the visit's writer slot; a span shorter than K-1 keeps the tail of the old history."""
-    K, C, KD, H = G["K"], G["C"], G["KD"], G["H"]
+    [0, C)) to the visit's writer slot; a span shorter than K-1 keeps the tail of the old history.
+    Speculative decoding (draft/gen_draft.py): "guard" (@llm_advance) skips the spans that do not publish (flag bit 4);
+    "cap" (g_ik_commit_cap, @llm_verify) writes those spans' raw inputs to %cap ([visit][token][C] f32) instead; "rep"
+    (g_ik_commit_rep, after acceptance) publishes every visit's history from %cap over the replay packet in one launch
+    (grid z = visit), so the verification needs no per-buffer save / restore launches."""
+    K, C, KD, H, NV = G["K"], G["C"], G["KD"], G["H"], G["visits"]
     CB = (C + 255) // 256
     srcs = [("%k_view", G["CH_K"], KD), ("%v_view", G["CH_V"], KD), ("%o_view", G["CH_O"], H), ("%f_view", G["CH_F"], H)]
 
@@ -1355,6 +1359,11 @@ def commit_kernel(G):
 
     def pick(k, n, ind):
         """(text, value) of the raw input at channel %ch: source n if %ch is below source n + 1's offset, else further."""
+        if mode == "rep":   # every channel from the capture (replay record `span` is speculative span `span` of the verification)
+            return (f"{ind}%cr{k}r = index.sub %bsrc{k}, %first : index\n{ind}%cr{k}a = index.madd %layer, %spans, %span : index\n"
+                    f"{ind}%cr{k}b = index.madd %cr{k}a, %cw, %cr{k}r : index\n"
+                    f"{ind}%cr{k} = index.assume %cr{k}b [range(%cr{k}b, 0, 2147483646), lt(%cr{k}b, %capn)] : index\n"
+                    f"{ind}%cv{k} = view.load %cap_view[%cr{k}, %ch] : view<[%capn]x{C}xf32> -> f32\n"), f"%cv{k}"
         if n == len(srcs) - 1:
             return load(k, n, ind), f"%sl{k}_{n}"
         inner, inner_v = pick(k, n + 1, ind + "  ")
@@ -1386,17 +1395,86 @@ def commit_kernel(G):
       }}
 """)
         writes.append(f"      view.store %val{k}, %new_view[{k}, %ch] : f32, view<{K - 1}x{C}xf32>\n")
-    return f"""// g_ik_commit: the visit's conv history (last {K - 1} raw inputs of K, V, attention and FFN outputs) to the writer slot
-kernel.def export("g_ik_commit") @g_ik_commit(%spans: index) {{
+    publish = f"""    %layer_stride = index.constant {G['layer_bytes']} : offset
+    %layer_bytes = index.scale %layer, %layer_stride : index, offset -> offset
+    %reader, %writer, %fresh = func.call @g_gdn_slots(%origins, %row, %start32, %layer_bytes) : (buffer, index, i32, offset) -> (offset, offset, i1)
+    %old_view = buffer.view %arena[%reader] : buffer -> view<{K - 1}x{C}xf32>
+    %new_view = buffer.view %arena[%writer] : buffer -> view<{K - 1}x{C}xf32>
+{"".join(reads)}{"".join(writes)}"""
+    raw_views = f"""    %k_view = buffer.view %kraw[%zero] : buffer -> view<[%tokens]x{KD}xf32>
+    %v_view = buffer.view %vraw[%zero] : buffer -> view<[%tokens]x{KD}xf32>
+    %o_view = buffer.view %oraw[%zero] : buffer -> view<[%tokens]x{H}xf32>
+    %f_view = buffer.view %fraw[%zero] : buffer -> view<[%tokens]x{H}xf32>
+"""
+    cap_view = f"""    %cw = index.constant {CAP_W} : index
+    %cap_sw = index.mul %spans, %cw : index
+    %capn = index.mul %cap_sw, %cvisits : index
+    %cap_view = buffer.view %cap[%zero] : buffer -> view<[%capn]x{C}xf32>
+"""
+    name = {"plain": "g_ik_commit", "guard": "g_ik_commit", "cap": "g_ik_commit_cap", "rep": "g_ik_commit_rep"}[mode]
+    if mode == "rep":
+        head = f"""kernel.def export("{name}") @{name}(%spans: index, %visits: index) {{
+  %c256 = index.constant 256 : index
+  %c1 = index.constant 1 : index
+  %cblocks = index.constant {CB} : index
+  kernel.launch.config workgroups(%spans, %cblocks, %visits) workgroup_size(%c256, %c1, %c1) : index
+}} launch(%tokens_arg: index, %spans_arg: index, %metadata: buffer, %origins: buffer, %arena: buffer, %cap: buffer) {{
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %spans = index.assume %spans_arg [range(%spans_arg, 1, 8192)] : index
+  %layer_id = kernel.workgroup.id<z> : index
+  %layer_last = index.constant {NV - 1} : index
+  %layer_c = index.min %layer_id, %layer_last : index
+  %layer = index.assume %layer_c [range(%layer_c, 0, {NV - 1})] : index
+  %cvisits = index.constant {NV} : index
+"""
+    else:
+        head = f"""kernel.def export("{name}") @{name}(%spans: index) {{
   %c1 = index.constant 1 : index
   %c256 = index.constant 256 : index
   %cblocks = index.constant {CB} : index
   kernel.launch.config workgroups(%spans, %cblocks, %c1) workgroup_size(%c256, %c1, %c1) : index
-}} launch(%tokens_arg: index, %spans_arg: index, %layer_arg: index, %metadata: buffer, %origins: buffer, %arena: buffer, %kraw: buffer, %vraw: buffer, %oraw: buffer, %fraw: buffer) {{
+}} launch(%tokens_arg: index, %spans_arg: index, %layer_arg: index, %metadata: buffer, %origins: buffer, %arena: buffer, %kraw: buffer, %vraw: buffer, %oraw: buffer, %fraw: buffer{", %cap: buffer" if mode == "cap" else ""}) {{
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
   %spans = index.assume %spans_arg [range(%spans_arg, 1, 8192)] : index
-  %layer = index.assume %layer_arg [range(%layer_arg, 0, {G['visits'] - 1})] : index
-  %span_id = kernel.workgroup.id<x> : index
+  %layer = index.assume %layer_arg [range(%layer_arg, 0, {NV - 1})] : index
+  %cvisits = index.constant {NV} : index
+"""
+    if mode == "rep":
+        body = cap_view + publish
+    elif mode == "plain":
+        body = raw_views + publish
+    else:
+        # the speculative span's raw inputs at every token, for g_ik_commit_rep (cap); nothing otherwise (guard)
+        cpick, cval = pick("c", 0, "        ")
+        capture = (f"""    }} else {{
+{cap_view}      %c16o = index.constant 16 : offset
+      %c4_i32 = scalar.constant 4 : i32
+      %c0_i32 = scalar.constant 0 : i32
+      %rpackets = buffer.view %metadata[%c16o] : buffer -> view<[%spans]x9xi32>
+      %rank = scf.for %rs = [%c0i to %span step %c1i](%racc = %c0i : index) -> (index) {{
+        %rsb = index.assume %rs [lt(%rs, %spans)] : index
+        %rflags = view.load %rpackets[%rsb, 6] : view<[%spans]x9xi32> -> i32
+        %rbit = scalar.andi %rflags, %c4_i32 : i32
+        %rspec = scalar.cmpi ne, %rbit, %c0_i32 : i32
+        %rinc = scf.select %rspec, %c1i, %c0i : index
+        %rnext = index.add %racc, %rinc : index
+        scf.yield %rnext : index
+      }}
+      %cap_len = index.min %length, %cw : index
+      scf.for %cj = [%c0i to %cap_len step %c1i] {{
+        %ctok = index.add %first, %cj : index
+        %bsrcc = index.assume %ctok [lt(%ctok, %tokens)] : index
+{cpick}        %crow_a = index.madd %layer, %spans, %rank : index
+        %crow_b = index.madd %crow_a, %cw, %cj : index
+        %crow = index.assume %crow_b [range(%crow_b, 0, 2147483646), lt(%crow_b, %capn)] : index
+        view.store {cval}, %cap_view[%crow, %ch] : f32, view<[%capn]x{C}xf32>
+      }}
+""" if mode == "cap" else "")
+        body = (raw_views + "    %publish = func.call @g_gdn_publish(%metadata, %spans, %span) : (buffer, index, index) -> (i1)\n"
+                "    %c0i = index.constant 0 : index\n    %c1i = index.constant 1 : index\n    scf.if %publish {\n"
+                + publish.replace("\n    ", "\n      ").replace("    %layer_stride", "      %layer_stride", 1) + capture + "    }\n")
+    return f"""// {name}: the visit's conv history (last {K - 1} raw inputs of K, V, attention and FFN outputs) to the writer slot{" (replay of the accepted speculative inputs)" if mode == "rep" else ""}
+{head}  %span_id = kernel.workgroup.id<x> : index
   %span = index.assume %span_id [lt(%span_id, %spans)] : index
   %thread_id = kernel.workitem.id<x> : index
   %thread = index.assume %thread_id [range(%thread_id, 0, 255)] : index
@@ -1412,19 +1490,50 @@ kernel.def export("g_ik_commit") @g_ik_commit(%spans: index) {{
   %go = scalar.andi %active, %in_c : i1
   scf.if %go {{
     %ch = index.assume %c_raw [range(%c_raw, 0, {C - 1})] : index
-    %layer_stride = index.constant {G['layer_bytes']} : offset
-    %layer_bytes = index.scale %layer, %layer_stride : index, offset -> offset
-    %reader, %writer, %fresh = func.call @g_gdn_slots(%origins, %row, %start32, %layer_bytes) : (buffer, index, i32, offset) -> (offset, offset, i1)
-    %old_view = buffer.view %arena[%reader] : buffer -> view<{K - 1}x{C}xf32>
-    %new_view = buffer.view %arena[%writer] : buffer -> view<{K - 1}x{C}xf32>
-    %k_view = buffer.view %kraw[%zero] : buffer -> view<[%tokens]x{KD}xf32>
-    %v_view = buffer.view %vraw[%zero] : buffer -> view<[%tokens]x{KD}xf32>
-    %o_view = buffer.view %oraw[%zero] : buffer -> view<[%tokens]x{H}xf32>
-    %f_view = buffer.view %fraw[%zero] : buffer -> view<[%tokens]x{H}xf32>
-{"".join(reads)}{"".join(writes)}  }}
+{body}  }}
   kernel.return
 }}
 """
+
+
+CAP_W = 8   # g_ik_commit_cap rows per speculative span (the verification width's range, config @llm.width <= 8)
+
+
+def spec_on():
+    return bool(os.environ.get("LLM_DRAFT")) and os.environ.get("LLM_DRAFT") != "null"
+
+
+def dflash_taps():
+    """DFlash drafter feature taps as visit indices: tap t is the input of visit t (HF hidden_states[t]); t = visits is the
+    output mix + output_norm (%h), what llama.cpp's Inkling2 graph gives the drafter for its last target layer."""
+    import json
+    d = json.loads(os.environ.get("LLM_DRAFT") or "null")
+    if not d or d.get("kind") != "dflash":
+        return []
+    import gen_dflash
+    return list(gen_dflash.config(d["gguf"])["target_layers"])
+
+
+def verify_hook(G):
+    """@llm_verify (gen_draft.verify_program, MODEL_PARTS["verify_hooks"]): the commits capture the speculative spans' raw inputs,
+    and one g_ik_commit_rep launch publishes the accepted ones."""
+    def body(text):
+        n = text.count("  kernel.launch @g_ik_commit[%spans](")
+        assert n == G["visits"], n
+        text = text.replace("  kernel.launch @g_ik_commit[%spans](", "  kernel.launch @g_ik_commit_cap[%spans](")
+        text = text.replace(", %ik_oraw, %y) : [index](index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)",
+                            ", %ik_oraw, %y, %ik_cap) : [index](index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)")
+        assert text.count("@g_ik_commit_cap[") == text.count("%ik_oraw, %y, %ik_cap)") == n
+        anchor = "  kernel.launch @g_token_info[%t]"
+        alloc = (f"  %ik_cap_bytes = index.constant {CAP_W * G['visits'] * G['C'] * 4} : offset\n"
+                 "  %ik_cap_size = index.scale %spans, %ik_cap_bytes : index, offset -> offset\n"
+                 "  %ik_cap = buffer.alloca<global> align(256) %ik_cap_size : buffer\n")
+        return text.replace(anchor, alloc + anchor, 1)
+    tail = ("  // ---- inkling2 conv histories over the accepted speculative inputs, published\n"
+            f"  %ik_rep_visits = index.constant {G['visits']} : index\n"
+            "  kernel.launch @g_ik_commit_rep[%spans, %ik_rep_visits](%t, %spans, %replay, %origins, %arena, %ik_cap) : "
+            "[index, index](index, index, buffer, buffer, buffer, buffer)\n")
+    return {"name": "inkling2", "body": body, "tail": tail}
 
 
 USED = set()   # (kind, args) of the kernels program() launched
@@ -1446,7 +1555,7 @@ def kernels(g):
     G = geometry(g["CFG"])
     eps, pos_bytes = g["EPS"], g["POS_BYTES"]
     a, b = SLOT.index("// Whether span `span` publishes"), SLOT.index("// Span `span` of the epoch")
-    T = [SLOT[:a] + SLOT[b:]]
+    T = [SLOT if spec_on() else SLOT[:a] + SLOT[b:]]
     for kind, args in sorted(USED, key=repr):
         if kind == "mix":
             T.append(mix_kernel(G, eps, *args))
@@ -1479,7 +1588,7 @@ def kernels(g):
         elif kind == "pconv":
             T.append(pconv_kernel(G, *args))
         elif kind == "commit":
-            T.append(commit_kernel(G))
+            T.extend([commit_kernel(G, "guard"), commit_kernel(G, "cap"), commit_kernel(G, "rep")] if spec_on() else [commit_kernel(G)])
     return "\n".join(T)
 
 
@@ -1584,6 +1693,17 @@ def program(g):
                     f"    kernel.launch @g_ik_norm{sfx}[%t](%t, %ik_gn, {outbuf}, {w}{q}) : [index](index, buffer, buffer, view<{H}xf32>{qt})\n  }}\n")
 
     consts = set()
+    if spec_on():
+        hooks = g["MODEL_PARTS"].setdefault("verify_hooks", [])
+        if not any(h["name"] == "inkling2" for h in hooks):
+            hooks.append(verify_hook(G))
+    taps = dflash_taps()
+    assert all(1 <= t <= G["visits"] for t in taps), taps
+
+    def tap(t, x):
+        k = taps.index(t)
+        return (f"  %tap_slot_{k} = index.constant {k} : index\n"
+                f"  kernel.launch @g_dfl_tap[%t](%t, %tap_slot_{k}, {x}, %features) : [index](index, index, buffer, buffer)\n")
     st = dict(cur="%ik_s0", blocks=[], prelude_blocks=None, prelude_cur=None, bank=None, bank_last=None, ffn_inp=None, inp=None)
     pool.append("%ik_s0")
     for il in range(G["visits"]):
@@ -1613,6 +1733,8 @@ def program(g):
                     T.append(mix(bank, "loop_kv_res_query.weight", row, 2, ["%ik_mk", "%ik_mv"]))
         st["inp"] = st["cur"]
         inp = st["cur"]
+        if il in taps:
+            T.append(tap(il, inp))
         states = st["blocks"] + [inp]
         # attention inputs (llama.cpp: mix, then the messages' controllers, then the input norms)
         if swa:
@@ -1725,7 +1847,8 @@ def program(g):
                  "[index](index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)\n")
         out.append("".join(T))
     out.append("  // ---- output: depth mix, output_norm\n" + fpar("%ik_on", "output_norm.weight")
-               + mix(st["blocks"] + [st["cur"]], "output_res_query.weight", 0, 1, ["%h"], ["%ik_on"]))
+               + mix(st["blocks"] + [st["cur"]], "output_res_query.weight", 0, 1, ["%h"], ["%ik_on"])
+               + (tap(G["visits"], "%h") if G["visits"] in taps else ""))
     xs = lambda n: f"  %ik_b{n} = index.constant {n} : offset\n  %ik_z{n} = index.scale %t, %ik_b{n} : index, offset -> offset\n"
     widths = {H * 4, 2 * H * 4, QH * NR * 4, QH * 4, KVH * G["K"] * 4, G["gate_rank"] * 4, QH * D * 4, G["KD"] * 4}
     head = "".join(xs(n) for n in sorted(widths))

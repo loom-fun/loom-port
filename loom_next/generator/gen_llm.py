@@ -4408,11 +4408,24 @@ def base_vocab():
     return b
 
 
-def head_select_propose(rows, split, base):
+def head_select_propose(rows, split, base, mapped=False):
     """g_head_select_p: the greedy argmax of the proposal head's per-chunk partials, mapped back to a token id (row
-    index below `split` is the token id; from there the tail segment starts at token id `base`). Proposals are always
-    greedy (g_mtp_prepare zeroes the temperature), so the sampling path of g_head_select is not needed."""
+    index below `split` is the token id; from there the tail segment starts at token id `base`; mapped: the token id is
+    prep_weights.MAP_GLOBAL[row]). Proposals are always greedy (g_mtp_prepare zeroes the temperature), so the sampling
+    path of g_head_select is not needed."""
     chunks = (rows + 127) // 128
+    import prep_weights
+    to_token = f"""        %map = global.load {prep_weights.MAP_GLOBAL} : buffer
+        %map_v = buffer.view %map[%zero] : buffer -> view<{rows}xi32>
+        %row_i = index.cast %row : i32 to index
+        %row_b = index.assume %row_i [range(%row_i, 0, {rows - 1})] : index
+        %winner = view.load %map_v[%row_b] : view<{rows}xi32> -> i32
+""" if mapped else f"""        %split = scalar.constant {split} : i32
+        %shift = scalar.constant {base - split} : i32
+        %in_tail = scalar.cmpi sge, %row, %split : i32
+        %moved = scalar.addi %row, %shift : i32
+        %winner = scf.select %in_tail, %moved, %row : i32
+"""
     return f"""
 // MTP proposals over the reduced-vocabulary head (PROPOSE_HEAD_ROWS): greedy argmax of {rows} rows, row -> token id.
 kernel.def export("g_head_select_p") @g_head_select_p(%spans: index) {{
@@ -4463,12 +4476,7 @@ kernel.def export("g_head_select_p") @g_head_select_p(%spans: index) {{
       %candidate = scf.select %is_best, %bi, %big : i32
       %row = kernel.workgroup.reduce<minsi> %candidate : i32
       scf.if %first {{
-        %split = scalar.constant {split} : i32
-        %shift = scalar.constant {base - split} : i32
-        %in_tail = scalar.cmpi sge, %row, %split : i32
-        %moved = scalar.addi %row, %shift : i32
-        %winner = scf.select %in_tail, %moved, %row : i32
-        %eos = view.load %header[1] : view<4xi32> -> i32
+{to_token}        %eos = view.load %header[1] : view<4xi32> -> i32
 {eos_text()}
         %result = buffer.view %outputs[%zero] : buffer -> view<[%spans]xi32>
         view.store %token, %result[%span] : i32, view<[%spans]xi32>
@@ -6554,23 +6562,42 @@ if __name__ == "__main__":
                       GDN=GDN, NG=len(RECUR), gdn_layers=[(i, n) for n, i in enumerate(sorted(RECUR))],
                       head_name=head_name, head_size=tensor_bytes(head_name), esize=tensor_bytes("token_embd.weight"),
                       prologue=MODEL_PARTS.get("prologue"), layer_text=MODEL_PARTS.get("layer_text"), lin=lin, lin2=lin2, pair_kv=PAIR_PROJ in ("1", "kv"),
-                      fmt=fmt_of, size=tensor_bytes, mtp_layer=MTP_LAYER, replay=MODEL_PARTS.get("replay", []), rope_bias=rope_bias)
+                      fmt=fmt_of, size=tensor_bytes, mtp_layer=MTP_LAYER, replay=MODEL_PARTS.get("replay", []), rope_bias=rope_bias,
+                      MODEL_PARTS=MODEL_PARTS, lin_mv=lin_mv, NVAL=NVAL)
         # PROPOSE_HEAD_ROWS=N (MTP and DFlash proposals, Q6_K head): the proposals' head pass reads a load-time Q4_0 copy of the head's
         # rows [0, N) plus the added tokens' rows (a reduced draft vocabulary, prep_weights.subset_entry); verification keeps the head
         PROWS = int(os.environ.get("PROPOSE_HEAD_ROWS", "0") or 0)
         if PROWS > 0 and os.environ.get("PROPOSE_HEAD_PIECES") == "1" and PROWS >= V:
             PROWS = V   # every row: the full head as a Q4_0 copy (rows past the vocabulary mean all of it)
-        HPREP, PHEAD_ROWS = {}, None
+        HPREP, PHEAD_ROWS, PMAP = {}, None, None
         if PROWS > 0 and gen_draft.DRAFT["kind"] in ("mtp", "dflash") and (gen_draft.DRAFT["kind"] == "dflash" or MTP_LAYER is not None):
             import prep_weights
-            PSRC = "bf16r" if src_fmt(head_name) == "bf16" else src_fmt(head_name)   # bf16r: BF16 rows re-encoded (safetensors head)
+            # bf16r: BF16 rows re-encoded (safetensors head); q8_0g: Q8_0 rows re-encoded per 32-value block
+            PSRC = {"bf16": "bf16r", "q8_0": "q8_0g"}.get(src_fmt(head_name), src_fmt(head_name))
             assert PSRC in prep_weights.SRC_SUPER and ACT_Q8 and H % 32 == 0, \
-                f"PROPOSE_HEAD_ROWS needs a Q6_K or BF16 head with int8 activations (head {src_fmt(head_name)}, ACT_Q8={ACT_Q8})"
+                f"PROPOSE_HEAD_ROWS needs a Q6_K, Q8_0 or BF16 head with int8 activations (head {src_fmt(head_name)}, ACT_Q8={ACT_Q8})"
             PBASE = base_vocab() or V
             PDST = "q6_k" if os.environ.get("PROPOSE_HEAD", "q4_0") == "q6_k" and PSRC == "q6_k" else "q4_0"   # q6_k: the rows kept as they are (no re-rounding)
-            HPREP = {TENS[head_name].get("hf", head_name): prep_weights.subset_entry(PSRC, PDST, PROWS, PBASE, V, H)}
             HKEY = TENS[head_name].get("hf", head_name)
-            PHEAD_ROWS = prep_weights.subset_rows(PROWS, PBASE, V)
+            # PROPOSE_HEAD_RANK=drafter (choice draft.propose.head_rank): the rows are the drafter's own ranking of the vocabulary
+            # (gen_dflash.head_rank, a DSpark Markov head), not the leading ids
+            if os.environ.get("PROPOSE_HEAD_RANK") == "drafter" and gen_draft.DRAFT["kind"] == "dflash" and PSRC != "bf16r" and PROWS < V:
+                import gen_dflash
+                _tk = os.environ.get("LLM_TOKENIZER")
+                _tj = json.load(open(_tk, encoding="utf-8")) if _tk and os.path.exists(_tk) else {}
+                _added = [t["id"] for t in _tj.get("added_tokens", [])]
+                _vocab = (_tj.get("model") or {}).get("vocab") or {}
+                _ids = [*(_vocab.values() if isinstance(_vocab, dict) else []), *_added]
+                _VT = min(V, max(_ids) + 1) if _ids else V   # the tokenizer's ids: the head's padding rows never rank
+                PMAP = gen_dflash.head_rank(gen_draft.DRAFT["gguf"], PROWS, _VT, keep=list(range(256)) + _added)   # byte tokens + added tokens
+                print(f"  [propose] head rows: {PROWS} ranked by the drafter" if PMAP else
+                      "  [propose] head rank: the drafter has no readable markov_w1 (and no draft/vocab record): leading rows")
+            if PMAP:
+                HPREP = {HKEY: prep_weights.mapped_entry(PSRC, PDST, PROWS, V, H)}
+                PHEAD_ROWS = (PROWS, PROWS, PROWS)
+            else:
+                HPREP = {HKEY: prep_weights.subset_entry(PSRC, PDST, PROWS, PBASE, V, H)}
+                PHEAD_ROWS = prep_weights.subset_rows(PROWS, PBASE, V)
             _hpol = HPREP
             if os.environ.get("PROPOSE_HEAD_PIECES") == "1":   # choice draft.propose.head_pieces: the copy as HEAD_PIECE_ROWS-row prepared tensors
                 assert PSRC == "bf16r", "PROPOSE_HEAD_PIECES: a BF16 (safetensors) head"
@@ -6655,9 +6682,13 @@ if __name__ == "__main__":
         if gen_draft.DRAFT["kind"] == "mtp" and "phead" in gfacts:
             spec_kernels += prep_weights.library({e[:2] for e in HPREP.values()})
         if PHEAD_ROWS and PHEAD_ROWS[2] < V:   # a reduced vocabulary: its own select (row -> token id)
-            spec_kernels += head_select_propose(PHEAD_ROWS[2], PHEAD_ROWS[0], PHEAD_ROWS[1])
+            spec_kernels += head_select_propose(PHEAD_ROWS[2], PHEAD_ROWS[0], PHEAD_ROWS[1], mapped=bool(PMAP))
+            if PMAP:
+                spec_kernels += prep_weights.map_global(PMAP)
         if gen_draft.DRAFT["kind"] == "dflash":
             spec_kernels += gen_dflash.kernels(gfacts) + prep_weights.library({e[:2] for e in list(DPREP.values()) + list(HPREP.values())})
+            if dcfg.get("dspark"):   # the head's context vector rides the MTP carry (g_mtp_save / g_mtp_gather)
+                spec_kernels += gen_draft.mtp_kernels(gfacts)
         if gen_draft.DRAFT["kind"] == "ngram":
             spec_kernels += gen_ngram.kernels(gfacts)
         if gen_draft.DRAFT["kind"] == "assist":

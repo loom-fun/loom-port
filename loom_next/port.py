@@ -63,7 +63,8 @@ def compare_published(got):
 
 def port(a):
     rev = a.revision
-    main_f, mmproj_f = hf.pick_gguf(a.repo, a.quant, rev)
+    drafter = drafters.lookup(a.repo)
+    main_f, mmproj_f = hf.pick_gguf(a.repo, a.quant or (drafter or {}).get("quant") or "Q4_K_M", rev)
     slug = a.repo.replace("/", "-") + "-loom"
     work = os.path.abspath(a.out or os.path.join(os.getcwd(), "out", slug))
     shutil.rmtree(work, ignore_errors=True)
@@ -118,7 +119,6 @@ def port(a):
         cfg, note = workspace.vision(work, cfg, a.repo, os.path.basename(mmproj_f))
         print(f"[4] vision: {'yes, ' if 'vision' in cfg else 'no, '}{note}")
     cfg["model_id"] = model_id = a.repo.split("/")[-1].lower().removesuffix("-gguf")
-    drafter = drafters.lookup(a.repo)
     drafter_files = drafters.files(drafter) if drafter else []
     if drafter:
         for repo, f in drafter_files:

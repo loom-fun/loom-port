@@ -22,7 +22,9 @@ SRC = {"bf16": 64, "f16": 64, "q8_0": 34, "bf16e": 2, "f32e": 4}     # bytes per
 DST = {"q8_0": 34, "q4_0": 18, "q6_k": 210, "f32_copy": 4, "f32_add1": 4, "f32_negexp": 4, "bf16": 2}   # ... of a prepared format (f32_*, bf16: per element)
 # f32e -> bf16: a GGUF's f32 tensor whose values are all bf16 (the converter upcast a bf16 original: Inkling-2's router and loop
 # controller matrices) as the exact bf16 copy, half the bytes per matvec / GEMM (gen_llm BF16_EXACT)
-SRC_SUPER = {"q6_k": 210, "bf16r": 512}       # bytes per 256 values of a source with a row subset (see subset_entry); bf16r: a BF16 head (32-value units)
+SRC_SUPER = {"q6_k": 210, "q8_0g": 272, "bf16r": 512}   # bytes per 256 values of a source with a row subset (see subset_entry); bf16r: a BF16 head, q8_0g: a Q8_0 head (32-value units)
+SRC_SUPER.update({s + "m": SRC_SUPER[s] for s in ("q6_k", "q8_0g")})   # <src>m: a mapped row subset (mapped_entry)
+MAP_GLOBAL = "@phead_map"   # mapped_entry's row table (llm.loom): output row r is source row MAP[r]
 
 # Elementwise bf16 -> f32 conversions of a safetensors checkpoint's small tensors (one lane per element; safetensors.py's name map
 # says which tensor takes which op): copy (conv1d, dt_bias, the gated norm), add1 (the zero-centred RMSNorm weights: w + 1 is
@@ -56,6 +58,20 @@ def subset_entry(src, dst, N, base, V, H):
     split = n * H // unit
     skip = tail * H // unit - split
     return (src, dst, rows * H // unit, (V * H // 256 * SRC_SUPER[src], split, skip))
+
+
+def mapped_entry(src, dst, N, V, H):
+    """A policy entry of a mapped row subset: output row r is source row MAP_GLOBAL[r] (N ascending token ids, map_global);
+    extra = (source bytes, rows, units per row)."""
+    unit = 256 if dst == src else 32
+    return (src + "m", dst, N * H // unit, (V * H // 256 * SRC_SUPER[src], N, H // unit))
+
+
+def map_global(ids):
+    """The row table of mapped_entry, as llm.loom rodata."""
+    import struct
+    return f"\n// The proposal head's rows (draft/prep_weights.mapped_entry): {len(ids)} token ids, ascending.\n" \
+           f'global.rodata.def {MAP_GLOBAL} = align(64) bytes("{struct.pack(f"<{len(ids)}i", *ids).hex()}")\n'
 
 
 def piece_entries(dst, key, N, base, V, H, piece_rows, prefix):
@@ -204,13 +220,18 @@ def _element_decode_encode(dst, src="bf16e"):
 
 
 def _kernel_super(src, dst):
-    """g_prep_<src>_<dst> for a superblock source (Q6_K) with a row subset: output unit g reads source unit g below
+    """g_prep_<src>_<dst> for a superblock source (Q6_K, or Q8_0 per block) with a row subset: output unit g reads source unit g below
     llm.prep_split, g + llm.prep_skip from there on. dst Q4_0: a unit is a 32-value block (g_q6_k_values, the trunk's
     dequantizer in llm.loom, then quantize_row_q4_0); dst == src: a 256-value superblock, copied byte for byte."""
     n = f"{src}_{dst}"
+    mapped = src.endswith("m")   # mapped_entry: llm.prep_split = rows, llm.prep_skip = units per row
+    src = src[:-1] if mapped else src
     same = dst == src
     unit = "256-value superblock" if same else "32-value block"
-    if same:
+    q8 = src == "q8_0g"   # 34-byte Q8_0 blocks: a source unit is one output unit
+    if q8:
+        body = _decode("q8_0", "%sg") + _encode(dst)
+    elif same:
         body = """    %src_view = buffer.view %input[%origin] : buffer -> view<210xi8>
     %oo = index.scale %g, %sb_bytes : index, offset -> offset
     %dst_view = buffer.view %output[%oo] : buffer -> view<210xi8>
@@ -227,11 +248,31 @@ def _kernel_super(src, dst):
     else:
         body = f"""    %v = func.call @g_q6_k_values(%input, %origin, %grp) : (buffer, offset, index) -> (vector<32xf32>)
 {_encode(dst)}"""
-    sbuf = "%sg" if same else "%sb"
-    locate = ("" if same else "    %sb = index.div %sg, %c8 : index\n    %grp = index.rem %sg, %c8 : index\n")
+    sbuf = "%sg" if same or q8 else "%sb"
+    locate = ("" if same or q8 else "    %sb = index.div %sg, %c8 : index\n    %grp = index.rem %sg, %c8 : index\n")
+    origin = "" if q8 else f"""    %sbo = index.scale {sbuf}, %sb_bytes : index, offset -> offset
+    %origin = index.add %in_origin, %sbo : offset
+"""
+    pick = f"""    %row = index.div %g, %skip : index
+    %within = index.rem %g, %skip : index
+    %row_b = index.assume %row [lt(%row, %split)] : index
+    %map = global.load {MAP_GLOBAL} : buffer
+    %map_o = index.constant 0 : offset
+    %map_v = buffer.view %map[%map_o] : buffer -> view<[%split]xi32>
+    %src_r32 = view.load %map_v[%row_b] : view<[%split]xi32> -> i32
+    %src_rb = scalar.assume %src_r32 [range(%src_r32, 0, 1073741823)] : i32
+    %src_r = index.cast %src_rb : i32 to index
+    %src_base = index.mul %src_r, %skip : index
+    %sg = index.add %src_base, %within : index
+""" if mapped else """    %in_tail = index.cmp uge, %g, %split : index
+    %shifted = index.add %g, %skip : index
+    %sg = scf.select %in_tail, %shifted, %g : index
+"""
+    reads = (f"source unit MAP[g / skip] * skip + g % skip ({MAP_GLOBAL}, split rows)" if mapped
+             else "source unit g (g < split) or g + skip")
     return f"""
 // Load-time weight preparation (draft/prep_weights.py): staged {src.upper()} tensor (input + llm.prep_input) ->
-// {dst.upper()} in output, one lane per {unit}; output unit g reads source unit g (g < split) or g + skip.
+// {dst.upper()} in output, one lane per {unit}; output unit g reads {reads}.
 kernel.def export("g_prep_{n}") @g_prep_{n}(%blocks: index) {{
   %c1 = index.constant 1 : index
   %c63 = index.constant 63 : index
@@ -257,12 +298,7 @@ kernel.def export("g_prep_{n}") @g_prep_{n}(%blocks: index) {{
   %g = index.add %base, %lane : index
   %live = index.cmp ult, %g, %blocks : index
   scf.if %live {{
-    %in_tail = index.cmp uge, %g, %split : index
-    %shifted = index.add %g, %skip : index
-    %sg = scf.select %in_tail, %shifted, %g : index
-{locate}    %sbo = index.scale {sbuf}, %sb_bytes : index, offset -> offset
-    %origin = index.add %in_origin, %sbo : offset
-{body}  }}
+{pick}{locate}{origin}{body}  }}
   kernel.return
 }}
 
