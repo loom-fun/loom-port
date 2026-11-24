@@ -1,6 +1,7 @@
 name: devlab-bench
 # Every 15 minutes: find the loom-draft cards whose current programs have no Strix Halo (gfx1151) performance session and
-# start devlab-bench-model.yml for up to 8 of them, one DevLab runner each (.github/scripts/devlab_bench.py schedule:
+# start devlab-bench-model.yml for up to 8 of them, one DevLab runner each, never more than 20 runs not finished
+# (.github/scripts/devlab_bench.py schedule:
 # reference set first, then target set; a card queued, running, or failed on its current programs is not started again).
 on:
   schedule:
@@ -10,6 +11,9 @@ on:
       max:
         description: cards to start (at most this many runs waiting for a runner)
         default: "8"
+      limit:
+        description: runs not finished, queued or running (at most this many DevLab runners taken)
+        default: "20"
       dry_run:
         description: list what would start, start nothing
         type: boolean
@@ -52,7 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python .github/scripts/devlab_bench.py schedule --skills loom-skills --cache bench-cache.json
-          --max "${{ inputs.max || '8' }}" --ref "${{ github.ref_name }}" ${{ inputs.dry_run && '--dry-run' || '' }}
+          --max "${{ inputs.max || '8' }}" --limit "${{ inputs.limit || '20' }}" --ref "${{ github.ref_name }}" ${{ inputs.dry_run && '--dry-run' || '' }}
       - uses: actions/cache/save@v4
         if: always()
         with:
