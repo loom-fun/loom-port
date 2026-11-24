@@ -1955,9 +1955,10 @@ BF16_EXACT = (r"blk\.\d+\.ffn_gate_inp\.weight$", r"blk\.\d+\.loop_(attn|k|v|mlp
 
 
 def flash2_env(cfg):
-    """gen_flash2's options for the prefill tiles: the relative bias, per-token sinks and the output gate."""
+    """gen_flash2's options for the prefill tiles: the relative bias, per-token sinks, the output gate, and the gfx12 deep
+    kernel's output layout in its entry block (FLASH2_ENTRY_LAYOUT)."""
     G = geometry(cfg)
-    return dict(FLASH2_RELB=f"{G['nrel']}:{G['extent']}", FLASH2_TOKEN_SINKS="1", FLASH2_GATE="1")
+    return dict(FLASH2_RELB=f"{G['nrel']}:{G['extent']}", FLASH2_TOKEN_SINKS="1", FLASH2_GATE="1", FLASH2_ENTRY_LAYOUT="1")
 
 
 def kernels(g):

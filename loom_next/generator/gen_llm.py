@@ -2183,7 +2183,9 @@ def live_skip_kernel(text, name):
   scf.if %lv_live {{
 """
     els = ""
-    scales = re.findall(r"(?:^|, )%(scales\w*): buffer", params)   # every row-scale output (%scales, %scales_<x>, ...)
+    # every row-scale output (%scales, %scales_<x>, ...); the first one's view keeps the name %lv_s, which
+    # gen_mxfp4s.f8_producer matches
+    scales = re.findall(r"(?:^|, )%(scales\w*): buffer", params)
     if scales:
         els = f"""  }} else {{
     %lv_lane = kernel.workitem.id<x> : index
@@ -2192,9 +2194,9 @@ def live_skip_kernel(text, name):
     %lv_first = index.cmp eq, %lv_lane, %lv_c0 : index
     scf.if %lv_first {{
       %lv_zf = scalar.constant 0.0 : f32
-""" + "".join(f"""      %lv_s{i} = buffer.view %{s}[%lv_zero] : buffer -> view<[%{rows}]x2xf32>
-      view.store %lv_zf, %lv_s{i}[%{tok}, %lv_c0] : f32, view<[%{rows}]x2xf32>
-      view.store %lv_zf, %lv_s{i}[%{tok}, %lv_c1] : f32, view<[%{rows}]x2xf32>
+""" + "".join(f"""      %lv_s{i or ''} = buffer.view %{s}[%lv_zero] : buffer -> view<[%{rows}]x2xf32>
+      view.store %lv_zf, %lv_s{i or ''}[%{tok}, %lv_c0] : f32, view<[%{rows}]x2xf32>
+      view.store %lv_zf, %lv_s{i or ''}[%{tok}, %lv_c1] : f32, view<[%{rows}]x2xf32>
 """ for i, s in enumerate(scales)) + """    }
 """
     end = body.rindex("  kernel.return\n}")
