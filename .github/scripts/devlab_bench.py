@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Strix Halo (gfx1151) performance of the loom-draft cards on DevLab, with loom-skills' own tools (no LLM in the loop).
 
-  devlab_bench.py schedule --skills DIR [--max 8] [--limit 20] [--cache F] [--dry-run]
+  devlab_bench.py schedule --skills DIR [--max 10] [--limit 20] [--cache F] [--dry-run]
       Every loom-draft card tagged loom-reference-set or loom-target-set whose current programs have no Strix Halo
       performance session (info.json devices.strix-halo.performance.sessions[].programs_sha256 against card_lib
       programs_sha256 of the repo's program/ files). A card updated on the Hub has new programs, so it needs a session
@@ -256,7 +256,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("schedule")
-    s.add_argument("--skills", required=True); s.add_argument("--max", type=int, default=8)
+    s.add_argument("--skills", required=True); s.add_argument("--max", type=int, default=10)
     s.add_argument("--limit", type=int, default=20)
     s.add_argument("--cache"); s.add_argument("--ref", default="main"); s.add_argument("--dry-run", action="store_true")
     e = sub.add_parser("experiment")
