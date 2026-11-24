@@ -6,7 +6,7 @@ that package's hardware run, and both must pass:
   --kernel-tests LOG   run_kernel_tests.sh's output, ending "N/N passed" (numpy references from the real GGUF)
   --gates LOG          loom-benchmark gates.sh's output, with "GATES PASS level=..." (golden, agent, ... vs llama.cpp)
 The model's test payload goes to corpus/headers/<slug>/: its header dumps (read from WORK's stubs), the package's
-llm_config.json, tokenizer_min.json and expected.json.gz.
+llm_config.json, tokenizer_min.json (the added tokens, all the generator reads) and expected.json.gz.
 """
 import datetime
 import json
@@ -59,7 +59,9 @@ def record(a):
         files[name] = {"origin": "checkpoint", "repo": p["repo"], "path": path, "size": dump["size"],
                        "header": f"{slug}/gguf/{name}.json.gz"}
     shutil.copy(os.path.join(pkg, "llm_config.json"), dst)
-    shutil.copy(os.path.join(work, "tokenizer_min.json"), dst)
+    added = json.load(open(os.path.join(work, "tokenizer_min.json"), encoding="utf-8")).get("added_tokens", [])
+    json.dump({"added_tokens": [{"content": t["content"], "id": t["id"]} for t in added]},
+              open(os.path.join(dst, "tokenizer_min.json"), "w"), separators=(",", ":"))
     corpus.save_expected(slug, pkg)
     presets = json.load(open(os.path.join(pkg, "model.json"), encoding="utf-8"))["presets"]
     build = {k: p["build"][k] for k in ("context", "pool") if k in p["build"]}
