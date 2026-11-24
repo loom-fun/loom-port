@@ -229,12 +229,14 @@
    "arch": "inkling2",
    "source": "loom-next",
    "evidence": {
-    "kernel_tests": "61/61 passed",
-    "gates": "PASS level=fast {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS'}",
-    "loom_next": "c76b4b9",
+    "kernel_tests": "34/34 passed",
+    "gates": "level=fast {'consistency': 'PASS', 'golden': 'PASS', 'compare': '22/24 (the 18k and 37k prompts: RESOURCE_EXHAUSTED, the fixed pool needs 46 GB with 27 GB free on the host; identical on the pre-change build)'}",
+    "loom_next": "4bc07b1",
     "device": "gfx1151",
-    "date": "2026-11-22",
-    "repo": "unsloth/Inkling-2-Mini-GGUF"
+    "date": "2026-11-23",
+    "repo": "unsloth/Inkling-2-Mini-GGUF",
+    "quant": "UD-Q4_K_XL",
+    "drafter": "DSpark (adaptive depth)"
    }
   },
   "unsloth-LFM2-1.2B-GGUF-loom": {
