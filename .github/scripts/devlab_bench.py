@@ -9,8 +9,10 @@
       have a failed run. Reference set first, then target set, by name. Dispatches devlab-bench-model.yml for up to --max
       cards, fewer while earlier runs still wait for a runner (one runner per card: at most --max runs waiting and at
       most --limit runs not finished, so never more than --limit DevLab runners taken).
-  devlab_bench.py experiment --repo ORG/NAME --revision SHA --memory-bytes N --llamacpp BUILD --fast 0|1 --drafted 0|1 -o EXP.json
-      The devlab_perf.sh experiment of one card: loom-fleet reference/publish.md step 3, the standard card job.
+  devlab_bench.py experiment --repo ORG/NAME --revision SHA --memory-bytes N --llamacpp BUILD --fast 0|1 --drafted 0|1
+                  [--llama-spec matched|none|ARGS] -o EXP.json
+      The devlab_perf.sh experiment of one card: loom-fleet reference/publish.md step 3, the standard card job. A card
+      not in loom-skills' drafting classification gets its own drafting as llama.cpp arguments (llama_spec).
   devlab_bench.py check OUT
       Exit 1 unless every step of the job's summary.json passed.
   devlab_bench.py ingest --skills DIR --repo ORG/NAME --revision SHA --out OUT --run ID --url URL --llamacpp BUILD
@@ -18,6 +20,7 @@
       (README.md, info.json, REPORT.md) on top of SHA: refused if the repo moved since (its new programs get a new job).
 """
 import argparse
+import functools
 import glob
 import json
 import os
@@ -81,22 +84,48 @@ def bench_runs():
         page += 1
 
 
-def card_facts(cl, repo, sha):
+@functools.lru_cache(None)
+def classified(skills):
+    """The loom-fun cards of loom-skills' data/drafting_classification.json (matched_spec.py looks a card up as loom-fun/NAME)."""
+    d = json.load(open(os.path.join(skills, "skills", "loom-benchmark", "data", "drafting_classification.json"), encoding="utf-8"))
+    return {k for k, v in d.items() if isinstance(v, dict)}
+
+
+def llama_spec(skills, repo, cfg):
+    """devlab_perf.sh llama_spec of a card: "matched" when the classification has it, else the same drafting as the card's
+    llm_config.json in the classification's argument forms ({drafter}: the drafter GGUF the card ships); "none": no drafting."""
+    if "loom-fun/" + repo.split("/")[1] in classified(skills):
+        return "matched"
+    kind = (cfg.get("draft") or {}).get("kind") or "none"
+    has_drafter = any(isinstance(cfg.get(k), dict) and cfg[k].get("gguf") for k in ("drafter", "assistant")) \
+        or bool((cfg.get("draft") or {}).get("gguf"))
+    if kind == "mtp":
+        return "--spec-type draft-mtp --spec-draft-model {drafter} -ngld 99" if has_drafter else "--spec-type draft-mtp"
+    if kind == "assist":
+        return "--spec-type draft-mtp --spec-draft-model {drafter} -ngld 99"
+    if kind == "dflash":
+        return "--spec-type draft-dflash --spec-draft-model {drafter} -ngld 99"
+    return "none"
+
+
+def card_facts(cl, skills, repo, sha):
     """The card at SHA: its programs_sha256, the programs its Strix Halo sessions measured, its weights and drafting."""
     from huggingface_hub import snapshot_download
     with tempfile.TemporaryDirectory() as d:
         snapshot_download(repo, revision=sha, local_dir=d,
-                          allow_patterns=["program/**", "info.json", "model.json", "model.json.lock"])
+                          allow_patterns=["program/**", "info.json", "model.json", "model.json.lock", "llm_config.json"])
         info = json.load(open(os.path.join(d, "info.json"), encoding="utf-8"))
         model = json.load(open(os.path.join(d, "model.json"), encoding="utf-8"))
         lock = json.load(open(os.path.join(d, "model.json.lock"), encoding="utf-8"))
+        cfg = json.load(open(os.path.join(d, "llm_config.json"), encoding="utf-8"))
         programs = cl.programs_sha256(d)
     sessions = ((info.get("devices") or {}).get(GPU) or {}).get("performance", {}).get("sessions") or []
     first = next(iter(model["presets"].values()))
     weights = sum(f.get("size") or 0 for f in lock.get("files", [])
                   if f["origin"].startswith("@checkpoint/") and "mmproj" not in f["origin"].lower())
     return {"sha": sha, "programs": programs, "measured": sorted({s.get("programs_sha256") for s in sessions} - {None}),
-            "weights": weights, "drafted": bool((first.get("execution") or {}).get("draft_depth"))}
+            "weights": weights, "drafted": bool((first.get("execution") or {}).get("draft_depth")),
+            "llama_spec": llama_spec(skills, repo, cfg)}
 
 
 def nightly(skills):
@@ -120,9 +149,15 @@ def cmd_schedule(a):
         for m in api.list_models(author=ORG, filter=tag, expand=["sha"]):
             cards.setdefault(m.id, (rank, m.sha))
     for repo, (_, sha) in sorted(cards.items()):
-        if (cache.get(repo) or {}).get("sha") != sha:
+        c = cache.get(repo) or {}
+        if c.get("sha") != sha or "llama_spec" not in c:
             try:
-                cache[repo] = card_facts(cl, repo, sha)
+                if c.get("sha") == sha:
+                    from huggingface_hub import hf_hub_download
+                    cfg = json.load(open(hf_hub_download(repo, "llm_config.json", revision=sha), encoding="utf-8"))
+                    cache[repo] = dict(c, llama_spec=llama_spec(a.skills, repo, cfg))
+                else:
+                    cache[repo] = card_facts(cl, a.skills, repo, sha)
             except Exception as e:  # noqa: BLE001
                 print(f"{repo}: unreadable at {sha[:12]} ({e!r:.200}), skipped this round")
                 cache.pop(repo, None)
@@ -159,8 +194,9 @@ def cmd_schedule(a):
         inputs = {"repo": repo, "revision": c["sha"], "programs": c["programs"][:16],
                   "memory_bytes": str(n.get("memory_bytes") or DEFAULT_MEMORY), "llamacpp": n.get("llamacpp") or fallback,
                   "fast": str(int(c["weights"] < FAST_WEIGHTS)), "drafted": str(int(c["drafted"])),
-                  "set": TAGS[cards[repo][0]]}
-        lines.append(f"- {repo} ({inputs['set']}, programs {c['programs'][:12]}, llama.cpp {inputs['llamacpp']})")
+                  "llama_spec": c["llama_spec"], "set": TAGS[cards[repo][0]]}
+        lines.append(f"- {repo} ({inputs['set']}, programs {c['programs'][:12]}, llama.cpp {inputs['llamacpp']}, "
+                     f"llama_spec {c['llama_spec']})")
         if not a.dry_run:
             gh(f"actions/workflows/{WORKFLOW}/dispatches", "POST", {"ref": a.ref, "inputs": inputs})
     lines += [f"- skipped {repo}: {why}" for repo, why in skipped]
@@ -175,7 +211,8 @@ def cmd_experiment(a):
     steps = (["perf:card:1"] * n + ["perf:card:1:long"] * n + ["c4:nodraft" if a.drafted else "c4:card"]
              + [f"llama@rocm.np1:{n}", f"llama@rocm.np1:{n}:long", "llamac4@rocm.nodraft"])
     job = {"name": "bench", "runner": "strix", "variants": variants, "steps": steps, **({"repeat_rows": 3} if a.fast else {})}
-    exp = {"card": f"{a.repo}@{a.revision}", "memory_bytes": a.memory_bytes, "kit": None, "llamacpp": a.llamacpp, "jobs": [job]}
+    exp = {"card": f"{a.repo}@{a.revision}", "memory_bytes": a.memory_bytes, "kit": None, "llamacpp": a.llamacpp,
+           **({} if a.llama_spec == "matched" else {"llama_spec": "" if a.llama_spec == "none" else a.llama_spec}), "jobs": [job]}
     json.dump(exp, open(a.o, "w"), indent=1)
     print(json.dumps(exp, indent=1))
 
@@ -263,6 +300,7 @@ def main():
     e.add_argument("--repo", required=True); e.add_argument("--revision", required=True)
     e.add_argument("--memory-bytes", type=int, required=True); e.add_argument("--llamacpp", required=True)
     e.add_argument("--fast", type=int, default=0); e.add_argument("--drafted", type=int, default=0); e.add_argument("-o", required=True)
+    e.add_argument("--llama-spec", default="matched", help='"matched", "none" or explicit llama.cpp drafting arguments')
     c = sub.add_parser("check")
     c.add_argument("out")
     i = sub.add_parser("ingest")
