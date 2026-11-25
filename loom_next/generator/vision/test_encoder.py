@@ -1,9 +1,10 @@
 """Whole-encoder test: plan -> check.case with real mmproj weights; compares to ref_vit. usage: test_encoder.py MMPROJ H W [atol]
 A safetensors checkpoint instead of an mmproj: test_encoder.py [--nowrite] LLM_CONFIG.json CHECKPOINT.safetensors H W [atol] (the config's vision block,
 inspect_safetensors.py): the weights are the checkpoint's own bytes (bf16 matrices, the f32 prepared copies of the small tensors)."""
-import sys, os, json, numpy as np, gguf, re
+import sys, os, json, numpy as np, re
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import encoder as EN, vk_common as V, ref_vit as R
+import gguf_file  # noqa: E402  (ref_vit puts the generator directory on sys.path)
 NOWRITE_ARG = "--nowrite" in sys.argv
 if NOWRITE_ARG:
     sys.argv.remove("--nowrite")
@@ -20,7 +21,7 @@ yy, xx = np.mgrid[0:H, 0:Wd]; img = np.stack([(127 + 120 * np.sin(xx / 7.0)), (1
 vals = dict(T=T, Tp=-(-T // 256) * 256, M=M, Mp=-(-M // 64) * 64, gw=gw, gh=gh, img_w=Wd, n_pix=H * Wd * 3, NH=c["NH"])
 def ev(expr):
     return int(eval(expr.replace("Tp", str(vals["Tp"])).replace("Mp", str(vals["Mp"])), {}, {k: v for k, v in vals.items()}))
-raw = st_load.raw_weights([path], vis) if ST else {t.name: np.array(t.data).reshape(-1).view(np.int8) for t in gguf.GGUFReader(path).tensors}
+raw = st_load.raw_weights([path], vis) if ST else {t.name: np.array(t.data).reshape(-1).view(np.int8) for t in gguf_file.read(path).tensors}
 cs = V.Case("t_encoder_" + c["family"].replace("-", "_"), d)
 bufs = {n: cs.out((sz,), "f16" if n == "x16" else "f32") for n, sz in EN.buffers(c, T, M).items()}
 bufs["pix"] = cs.arr(img.reshape(-1)); bufs["pixf"] = cs.out((H * Wd * 3,))

@@ -82,9 +82,8 @@ CLOCK = datetime.datetime(2024, 7, 26)
 
 def load_template(source):
     if source.endswith(".gguf"):
-        import gguf
-        f = gguf.GGUFReader(source).fields.get("tokenizer.chat_template")
-        return f.contents() if f is not None else ""
+        import gguf_file
+        return gguf_file.read(source).get("tokenizer.chat_template", "")
     if source.endswith(".json"):
         t = json.load(open(source, encoding="utf-8")).get("chat_template", "")
         if isinstance(t, list):  # named templates: take "default"
@@ -1193,11 +1192,10 @@ def main():
     text = load_template(sys.argv[1])
     bos = ""
     if sys.argv[1].endswith(".gguf"):
-        import gguf
-        r = gguf.GGUFReader(sys.argv[1])
-        f, tokens = r.fields.get("tokenizer.ggml.bos_token_id"), r.fields.get("tokenizer.ggml.tokens")
-        if f is not None and tokens is not None:
-            bos = tokens.contents()[f.contents()]
+        import gguf_file
+        r = gguf_file.read(sys.argv[1])
+        if "tokenizer.ggml.bos_token_id" in r and "tokenizer.ggml.tokens" in r:
+            bos = r.get("tokenizer.ggml.tokens")[r.get("tokenizer.ggml.bos_token_id")]
     if len(sys.argv) > 3 and sys.argv[2] == "--verify":
         # A hand-filled block (a format derive() can't model): verify cfg.json's chat block only.
         chat = json.load(open(sys.argv[3]))

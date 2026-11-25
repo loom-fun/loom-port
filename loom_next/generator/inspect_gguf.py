@@ -4,19 +4,19 @@ chat template by chat_probe.py and verified against it (the printed OK/FAIL
 lines); a FAIL or a probe error means fill or fix it by hand. Architecture quirks (sliding layers, NoPE layers, output gate, post norms,
 embedding scale) must be checked against llama.cpp's src/models/<arch>.cpp.
 
-usage: python inspect_gguf.py MODEL.gguf OUT.json   (needs `pip install gguf`)
+usage: python inspect_gguf.py MODEL.gguf OUT.json
 """
 import json
 import os
 import sys
 
-import gguf
 import jinja2
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import catalog  # noqa: E402
 import chat_probe  # noqa: E402
 import formats  # noqa: E402
+import gguf_file  # noqa: E402
 
 # A workspace with a catalog package (overlays/qwen4exp) serves hand-written programs: the generator's kernel coverage
 # warnings (architecture, head_dim, formats) don't apply to it.
@@ -28,21 +28,14 @@ KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3
                "glm4", "gemma2", "smollm3", "granitemoe", "nemotron_h", "nemotron_h_moe", "deepseek2"}
 
 path, out = sys.argv[1], sys.argv[2]
-r = gguf.GGUFReader(path)
+r = gguf_file.read(path)
 # A split GGUF (NAME-00001-of-0000N.gguf): metadata in the first part, tensors in every part
 _parts = formats.split_parts(path)
 _missing = [p for p in _parts if not os.path.exists(p)]
 if _missing:
     sys.exit(f"split GGUF: missing parts next to {path}: {[os.path.basename(p) for p in _missing]}")
-ALL_TENSORS = list(r.tensors) + [t for p in _parts[1:] for t in gguf.GGUFReader(p).tensors]
-
-
-def field(key, default=None):
-    f = r.fields.get(key)
-    if f is None:
-        return default
-    v = f.contents()
-    return v
+ALL_TENSORS = list(r.tensors) + [t for p in _parts[1:] for t in gguf_file.read(p).tensors]
+field = r.get
 
 
 arch = field("general.architecture")

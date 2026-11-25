@@ -26,9 +26,9 @@ import os
 
 def config(path):
     """Drafter geometry from its GGUF header (cfg["dflash"])."""
-    import gguf
-    r = gguf.GGUFReader(path)
-    f = lambda k, d=None: (r.fields[k].contents() if k in r.fields else d)
+    import gguf_file
+    r = gguf_file.read(path)
+    f = r.get
     assert f("general.architecture") == "dflash", f"{path}: not a DFlash drafter GGUF"
     A = lambda k, d=None: f(f"dflash.{k}", d)
     tensors = {t.name: {"type": t.tensor_type.name.lower(), "shape": [int(x) for x in t.shape]} for t in r.tensors}

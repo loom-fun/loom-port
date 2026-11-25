@@ -14,24 +14,25 @@ from . import coverage, drafters, gguf_header, hf, loom_ir, support, workspace
 from .triage import inspect_dumps, stops
 
 
-def added_tokens(stub_path, kinds=(3, 4)):
+def _header(src):
+    """A gguf_file.GGUF: src itself, or the parsed header of the GGUF (or header-only stub) at path src."""
+    return gguf_header.gguf_file.read(src) if isinstance(src, str) else src
+
+
+def added_tokens(src, kinds=(3, 4)):
     """tokenizer.json's added_tokens as the programs use them: control + user-defined tokens of the GGUF vocabulary
-    (kinds: GGUF token types; 2 adds the unknown token, which SentencePiece tokenizer.json files list too)."""
-    import gguf
-    f = gguf.GGUFReader(stub_path).fields
-    toks, types = f["tokenizer.ggml.tokens"], f["tokenizer.ggml.token_type"]
-    return [{"content": bytes(toks.parts[ti]).decode("utf-8", "replace"), "id": i}
-            for i, (ti, yi) in enumerate(zip(toks.data, types.data)) if int(types.parts[yi][0]) in kinds]
+    (kinds: GGUF token types; 2 adds the unknown token, which SentencePiece tokenizer.json files list too).
+    src: a GGUF path or a parsed header (gguf_file.GGUF)."""
+    g = _header(src)
+    toks, types = g.strings("tokenizer.ggml.tokens", "replace"), g.get("tokenizer.ggml.token_type")
+    return [{"content": t, "id": i} for i, (t, y) in enumerate(zip(toks, types)) if y in kinds]
 
 
-def gguf_vocab(stub_path):
+def gguf_vocab(src):
     """(tokens, merges) of the GGUF vocabulary; merges is None for vocabularies without BPE merges."""
-    import gguf
-    fields = gguf.GGUFReader(stub_path).fields
-    def strings(f):
-        return [bytes(f.parts[i]).decode("utf-8", "replace") for i in f.data]
-    merges = fields.get("tokenizer.ggml.merges")
-    return strings(fields["tokenizer.ggml.tokens"]), strings(merges) if merges else None
+    g = _header(src)
+    merges = g.strings("tokenizer.ggml.merges", "replace") if "tokenizer.ggml.merges" in g else None
+    return g.strings("tokenizer.ggml.tokens", "replace"), merges
 
 
 def build_args(model_id, slug=None):
@@ -94,9 +95,10 @@ def port(a):
     if todo:
         print("    --unvalidated: building anyway; validate the package on hardware, then `record` it")
 
-    added = added_tokens(os.path.join(work, main_name))
-    accepted = [added, added_tokens(os.path.join(work, main_name), (2, 3, 4))]
-    tokens, merges = gguf_vocab(os.path.join(work, main_name))
+    header = gguf_header.parsed(dumps[main_name], gguf_header.CACHE)
+    added = added_tokens(header)
+    accepted = [added, added_tokens(header, (2, 3, 4))]
+    tokens, merges = gguf_vocab(header)
     if not a.tokenizer:
         src, a.tokenizer = hf.find_tokenizer(a.repo, dumps[main_name], accepted, tokens, merges)
         if src:
