@@ -2465,7 +2465,7 @@ if (HEAD_Q8 and HEAD_FMT in ("q8_0", "bf16", "f16") and H % 32 == 0 and (cfg.get
     lp = (q8_ref(hp) @ W4.T).astype(np.float32)   # S x V
     del W4
     CHP = CH * 128
-    lpad = np.full((S, CHP), -3.0e38, np.float32); lpad[:, :cfg["vocab"]] = lp
+    lpad = np.full((S, CHP), -3.0e38, np.float32); lpad[:, :cfg["vocab"]] = lp[:, :cfg["vocab"]]
     save("ph_meta", hm); save("ph_h", hp); save("ph_l", lpad.reshape(-1))
     mt, ht, w4t = f"tensor<{hm.size}xi32>", f"tensor<{S}x{H}xf32>", f"tensor<{nb * 18}xi8>"
     # a code at a rounding boundary (the GPU's reciprocal / fma vs numpy) moves a logit by ~d x |activation|; a
