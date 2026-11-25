@@ -1,5 +1,5 @@
 diff --git a/gen_llm.py b/gen_llm.py
-index 74e54aa..b57802d 100644
+index 9669272..ef021a1 100644
 --- a/gen_llm.py
 +++ b/gen_llm.py
 @@ -110,12 +110,14 @@ RELU2 = CFG.get("ffn_act") == "relu2"
@@ -25,10 +25,10 @@ index 74e54aa..b57802d 100644
 +MOE = CFG.get("moe")
 +MOE_LAYERS = set(range(MOE["leading_dense"], CFG["layers"])) if MOE else set()
 +OUT_NORM = CFG.get("output_norm_tensor", "output_norm.weight")
- FFN_NORM = CFG.get("ffn_norm_tensor", "ffn_norm")
- # The R9700 (gfx12) prefill stack of #656 is opt-in per model (llm_config rdna4_f16_ffn, or GEMM_F16O=swiglu): the f16-output
- # swiglu group, the gen_flash2s.py flash-twin trims and the split-dims sliding twin; other packages keep the default twins.
-@@ -4701,7 +4706,7 @@ def head_iq_body(TG, fmt, R, waves, rb, perm=False):
+ # Multi-head latent attention (DeepSeek-V2, gen_mla.py): attn_q, attn_kv_a_mqa -> latent norm -> attn_kv_b, packed into
+ # heads of D for the usual RoPE / KV store / attention, then each output head's first V values into attn_output.
+ from gen_mla import mla_geometry, mla_kernels  # noqa: E402
+@@ -4707,7 +4712,7 @@ def head_iq_body(TG, fmt, R, waves, rb, perm=False):
  
  USED_MV = set()      # (fmt, K, swiglu, TG) default-row (R=16) decode matrix-vector kernels the model launches
  USED_MV_R = set()    # (fmt, K, swiglu, R, TG) adaptive-row variants
@@ -37,7 +37,7 @@ index 74e54aa..b57802d 100644
  if GATE_UP:
      NVAL["%nFF2"] = 2 * FF
  NVAL.update({f"%nQ{h}": h * D for h in NARROW} | {f"%nQH{h}": h for h in NARROW})   # narrower layer_heads layers
-@@ -5762,6 +5767,55 @@ def last_out_select(text):
+@@ -5770,6 +5775,55 @@ def last_out_select(text):
  
  
  MODEL_PARTS = {}   # model() records its pieces here for the speculative-decoding programs (draft/gen_draft.py)
@@ -93,7 +93,7 @@ index 74e54aa..b57802d 100644
  
  
  def rope_bias(block, tag, ind="  "):
-@@ -5890,7 +5944,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
+@@ -5898,7 +5952,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
    %pml_size = index.scale %t, %pml_bytes : index, offset -> offset
    %pacc = buffer.alloca<global> align(256) %pacc_size : buffer
    %pml = buffer.alloca<global> align(256) %pml_size : buffer
@@ -103,8 +103,8 @@ index 74e54aa..b57802d 100644
    %single = index.cmp eq, %t, %c1 : index
    %big = index.cmp uge, %t, %c128 : index
    %scale_entry = index.constant 8 : offset
-@@ -5950,9 +6005,51 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
-         L_.append(f"  %nMZ = index.constant {M2G['NIN']} : index\n  %nMI = index.constant {M2G['DI']} : index\n")
+@@ -5968,9 +6023,51 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
+                   + "".join(f"  {k} = index.constant {NVAL[k]} : index\n" for k in ("%nMQ", "%nMKA", "%nMKC", "%nMKB", "%nMO")))
      if not QK_NORM:
          L_.append("  %no_norm = buffer.alloca<global> align(256) %row_bytes : buffer\n")
 -    if MOE:   # its own part: the MTP drafter programs reuse the prologue (all parts but the last), MoE layer included
@@ -158,7 +158,7 @@ index 74e54aa..b57802d 100644
    %list_entry = index.constant 4 : offset
    %list_size = index.scale %t, %list_entry : index, offset -> offset
    %count_size = index.constant 256 : offset
-@@ -5965,11 +6062,12 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
+@@ -5983,11 +6080,12 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
    %embedding = command.parameter %weights, "token_embd.weight" : view<{esize}xi8>
    %first_norm = command.parameter %weights, "blk.0.attn_norm.weight" : view<{H}xf32>
    kernel.launch @g_embed[%t](%t, %tokens{", %metadata, %info" if VISION else ""}, %embedding, %first_norm, %x, %h) : [index](index, buffer{", buffer, buffer" if VISION else ""}, view<{esize}xi8>, view<{H}xf32>, buffer, buffer)
@@ -173,7 +173,7 @@ index 74e54aa..b57802d 100644
      def layer_text(i, ordinal=None, last_norm=None, kind_note=None):
          """Text of trunk layer i (tensors blk.i.*). ordinal overrides its attention KV-plane ordinal and
          last_norm names the norm applied to its output (default: next layer's attn_norm / output_norm)."""
-@@ -5986,7 +6084,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
+@@ -6004,7 +6102,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
          kind = kind_note or ((" (gated delta-net)" if i in RECUR else " (Mamba2)" if i in M2 else " (FFN only)" if i in NO_MIX else
                               (" (sliding)" if i in sliding else "") + (" (no RoPE)" if i in nope else "")) + ("" if has_ffn else " (no FFN)"))
          T = [f"  // ---- layer {i}{kind}\n  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, %nH, %h, %s_h, %h16) : [index](index, index, buffer, buffer, buffer)\n  }}\n",
@@ -182,7 +182,7 @@ index 74e54aa..b57802d 100644
          if i not in MOE_LAYERS and has_ffn:
              T += ([] if GATE_UP or RELU2 else [par("w_gate", "ffn_gate")]) + [par("w_up", "ffn_up"), par("w_down", "ffn_down")]
          if two:
-@@ -5995,6 +6093,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
+@@ -6013,6 +6111,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
              T.append(par("sinks", "attn_sinks", f"view<{QH}xf32>"))
          if i in RECUR:
              T.append(gdn_layer(i, b, nm, sz, par))
@@ -191,7 +191,7 @@ index 74e54aa..b57802d 100644
          elif i in M2:
              T.append(mamba2_layer(i, b, nm, sz, par))
          elif not att:
-@@ -6069,7 +6169,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
+@@ -6099,7 +6199,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
          if not has_ffn:
            pass
          elif i in MOE_LAYERS:
@@ -200,7 +200,7 @@ index 74e54aa..b57802d 100644
          else:
            fg, fu = (None, None) if GATE_UP or RELU2 else (fmt_of(nm("ffn_gate")), fmt_of(nm("ffn_up")))
            if RELU2:   # up-only FFN, relu(up h)^2 (nemotron_h)
-@@ -6336,15 +6436,32 @@ if __name__ == "__main__":
+@@ -6368,15 +6468,32 @@ if __name__ == "__main__":
          parts.append(spec_kernels)
      if MIXED_FFN and not GATE_UP:   # GEGLU: gelu(gate) * up, on 4-value groups (bounds provable without the launch: kernel-testable)
          parts.append(gelu_vectors(geglu_mul()) if GELU else SILU_MUL)
@@ -235,7 +235,7 @@ index 74e54aa..b57802d 100644
      from gen_gemm_rdna4 import f16o_swiglu as _f16o_env
      if _f16o_env(CFG):
 diff --git a/inspect_gguf.py b/inspect_gguf.py
-index aa2afa2..78749fd 100644
+index 300015d..619a1e1 100644
 --- a/inspect_gguf.py
 +++ b/inspect_gguf.py
 @@ -117,6 +117,7 @@ cfg = {
@@ -246,10 +246,10 @@ index aa2afa2..78749fd 100644
  if arch not in KNOWN_ARCHS and not CATALOG:
      print(f"WARNING: arch {arch!r} is unknown to the generator: rope_type '{cfg['rope_type']}' is a guess (neox pairs d/d+D/2, "
            "norm pairs 2d/2d+1; llama4-style models are norm). Check llama.cpp's src/models/<arch>.cpp (LLAMA_ROPE_TYPE_*) "
-@@ -461,53 +462,29 @@ MOE_DEFAULTS = {"qwen3moe": {"gating": 1, "norm_weights": True}, "qwen35moe": {"
-                 "gpt-oss": {"gating": 3, "norm_weights": False, "act": "swiglu_oai", "swiglu_alpha": 1.702, "swiglu_limit": 7.0},
-                 # nemotron_h_moe: sigmoid (+ exp_probs_b selection bias), up-only experts with LLM_FFN_RELU_SQR
-                 "nemotron_h_moe": {"gating": 2, "norm_weights": True, "act": "relu2"}}
+@@ -491,53 +492,29 @@ MOE_DEFAULTS = {"qwen3moe": {"gating": 1, "norm_weights": True}, "qwen35moe": {"
+                 "nemotron_h_moe": {"gating": 2, "norm_weights": True, "act": "relu2"},
+                 # deepseek2 GGUFs without expert_gating_func: softmax (sigmoid for GLM-4.7 Lite), unnormalized weights
+                 "deepseek2": {"gating": 2 if BLOCKS in (47, 48) and vocab == 154880 else 1, "norm_weights": False}}
 +# LFM2 / LFM2-MoE: short-conv layers (head_count_kv == 0) carry a conv history instead of KV;
 +# MoE FFN (sigmoid router + expert bias, normalized top-k weights) after the leading dense layers;
 +# the final norm is token_embd_norm.
@@ -321,23 +321,24 @@ index aa2afa2..78749fd 100644
      """Text the template emits for add_generation_prompt (what decides thinking mode)."""
      i = tpl.rfind("add_generation_prompt")
 diff --git a/make_kernel_tests.py b/make_kernel_tests.py
-index 0474dea..a612d18 100644
+index aab07e1..ac8a3d6 100644
 --- a/make_kernel_tests.py
 +++ b/make_kernel_tests.py
-@@ -204,9 +204,9 @@ if VIS:   # a media epoch: 8-word records, token 1 carries a feature row (copied
- seen = set(); todo = []
- VD = cfg["gdn"]["inner"] if cfg.get("gdn") else cfg["mamba2"]["inner"] if cfg.get("mamba2") else 0   # ssm_out's input width
+@@ -206,10 +206,10 @@ VD = cfg["gdn"]["inner"] if cfg.get("gdn") else cfg["mamba2"]["inner"] if cfg.ge
+ MLA = cfg.get("mla")   # attn_kv_a_mqa (K = H), attn_kv_b (K = kv_lora), attn_output (K = heads x v)
  for li in range(cfg["layers"]):
--    for nm_, K in [("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]), ("attn_output", (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D), ("ffn_gate", H),
+     for nm_, K in [("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]),
+-                   ("attn_output", QH * MLA["v"] if MLA else (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D), ("ffn_gate", H),
++                   ("attn_output", QH * MLA["v"] if MLA else (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D),
+                    ("attn_kv_a_mqa", H), ("attn_kv_b", MLA["kv_lora"] if MLA else 0),
 -                   ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD), ("attn_qkv_gate", H), ("ssm_beta_alpha", H),
 -                   ("ffn_gate_shexp", H), ("ffn_down_shexp", (cfg.get("moe") or {}).get("shared_ffn", 0))] + ([("ffn_up", H)] if cfg.get("ffn_gate_up") else []) \
-+    for nm_, K in [("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]), ("attn_output", (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D),
 +                   ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD),
 +                   ("shortconv.in_proj", H), ("shortconv.out_proj", H), ("ffn_gate", H)] + ([("ffn_up", H)] if cfg.get("ffn_gate_up") else []) \
              + ([("ssm_in", H)] if cfg.get("mamba2") else []) + ([("ffn_up", H), ("ffn_up_shexp", H)] if cfg.get("ffn_act") == "relu2" else []):
          name = f"blk.{li}.{nm_}.weight"
          if name not in T:
-@@ -275,8 +275,7 @@ for name, K in todo:
+@@ -278,8 +278,7 @@ for name, K in todo:
  # 4-token kernel for a 48-row projection (gen_llm.lin_mv): one case per (K, output width) the model's projections have beyond section 2's first
  seen_split = {(T[nm].tensor_type.name.lower(), K, int(T[nm].shape[1])) for nm, K in todo}
  for li in range(cfg["layers"]):
@@ -347,7 +348,7 @@ index 0474dea..a612d18 100644
          name = f"blk.{li}.{nm_}.weight"
          if name not in T or T[name].tensor_type.name.lower() not in SPLIT:
              continue
-@@ -327,7 +326,7 @@ for li in range(cfg["layers"]):
+@@ -330,7 +329,7 @@ for li in range(cfg["layers"]):
    check.return
  }}
  """)
@@ -356,7 +357,7 @@ index 0474dea..a612d18 100644
              xs = rng.standard_normal((4, K)).astype(np.float32); y = xs @ W.T.astype(np.float64)
              tag = name.replace(".", "_") + "_t4r16"
              save(tag + "_w", raw(name)); save(tag + "_x", xs); save(tag + "_y", y.astype(np.float32))
-@@ -500,7 +499,7 @@ for pa, pb in (("attn_q", "attn_gate"), ("attn_k", "attn_v")):
+@@ -503,7 +502,7 @@ for pa, pb in (("attn_q", "attn_gate"), ("attn_k", "attn_v")):
  """)
  # 3. qk norm + rope on q (live = 0: no KV store)
  t = 4; pos = np.array([0, 1, 7, 300])
@@ -365,7 +366,7 @@ index 0474dea..a612d18 100644
  RD = cfg.get("rope_dims") or D
  qn = deq(f"blk.{A0}.attn_q_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
  kn = deq(f"blk.{A0}.attn_k_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
-@@ -1783,7 +1782,7 @@ from formats import DECODES as _GEMM_FMTS  # noqa: E402
+@@ -1833,7 +1832,7 @@ from formats import DECODES as _GEMM_FMTS  # noqa: E402
  def gemm_cases():
      seen_g = set()
      for li in range(cfg["layers"]):
@@ -374,7 +375,7 @@ index 0474dea..a612d18 100644
              name = f"blk.{li}.{nm_}.weight"
              if name not in T or (nm_ == "attn_gate" and cfg.get("attn_gate") == "per_head"):   # per head: matvec only
                  continue
-@@ -1904,7 +1903,7 @@ if os.environ.get("GEMM_TESTS", "1") == "1" and _f8_on():   # choice prefill.gem
+@@ -1954,7 +1953,7 @@ if os.environ.get("GEMM_TESTS", "1") == "1" and _f8_on():   # choice prefill.gem
      # dequantized weights times the e4m3 activations it is given, one case per (K, plain / SwiGLU pair)
      _f8s_pick = {}
      for li in range(cfg["layers"]):
@@ -383,7 +384,7 @@ index 0474dea..a612d18 100644
              name = f"blk.{li}.{nm_}.weight"
              if name in T and T[name].tensor_type.name.lower() in SPLIT:
                  sw_ = nm_ == "ffn_gate" and f"blk.{li}.ffn_up.weight" in T and T[f"blk.{li}.ffn_up.weight"].tensor_type.name.lower() in SPLIT
-@@ -3025,289 +3024,105 @@ kernel.def export("test_copy_rows") @test_copy_rows(%rows: index) {
+@@ -3075,289 +3074,105 @@ kernel.def export("test_copy_rows") @test_copy_rows(%rows: index) {
      cases += [invariance_case(s, st) for s in ((0, 1) if WIN else (0,)) for st in (5, 0, 'zero')]
      cases += [order_case(s) for s in ((0, 1) if WIN else (0,))]
  

@@ -123,6 +123,12 @@ NO_MIX = set(CFG.get("no_mixer_layers", []))
 assert not ((NO_FFN or NO_MIX) and CFG.get("post_norms")), "single-sublayer blocks with post norms"
 ATTN_LAYERS = [i for i in range(L) if i not in NONATT and i not in NO_MIX]
 WIDE = max(QH * D, GDN["VD"] if GDN else 0, M2G["DI"] if M2G else 0)   # %q / %o row width: attention or a mixer's inner width
+# Multi-head latent attention (DeepSeek-V2, gen_mla.py): attn_q, attn_kv_a_mqa -> latent norm -> attn_kv_b, packed into
+# heads of D for the usual RoPE / KV store / attention, then each output head's first V values into attn_output.
+from gen_mla import mla_geometry, mla_kernels  # noqa: E402
+MLA = mla_geometry(CFG) if CFG.get("mla") else None
+assert not (MLA and (CFG.get("qk_norm") or CFG.get("attn_gate") or CFG.get("attn_qkv") or CFG.get("attn_bias") or CFG.get("attn_sinks"))), \
+    "mla: no QK norm, gate, fused qkv, biases or sinks"
 FFN_NORM = CFG.get("ffn_norm_tensor", "ffn_norm")
 # The R9700 (gfx12) prefill stack of #656 is opt-in per model (llm_config rdna4_f16_ffn, or GEMM_F16O=swiglu): the f16-output
 # swiglu group, the gen_flash2s.py flash-twin trims and the split-dims sliding twin; other packages keep the default twins.
@@ -4709,6 +4715,8 @@ if GDN:
     NVAL.update({"%nC": GDN["C"], "%nVD": GDN["VD"], "%nHV": GDN["HV"]})
 if M2G:
     NVAL.update({"%nMZ": M2G["NIN"], "%nMI": M2G["DI"]})
+if MLA:
+    NVAL.update({"%nMQ": MLA["QW"], "%nMKA": MLA["KA"], "%nMKC": MLA["KVL"], "%nMKB": MLA["KB"], "%nMO": MLA["OW"]})
 # Fused gated delta-net input projections (cfg gdn qkv_gate_fused: attn_qkv_gate = [qkv | z]; beta_alpha_fused:
 # ssm_beta_alpha = [beta | alpha]): one projection into %gqz / %gba, then g_split_rows into the buffers the layer reads.
 QKVZ_FUSED = bool(GDN and CFG["gdn"].get("qkv_gate_fused"))
@@ -5948,6 +5956,16 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
             L_.append(f"  %{name}_bytes = index.constant {width * 4} : offset\n  %{name}_size = index.scale %t, %{name}_bytes : index, offset -> offset\n"
                       f"  %{name} = buffer.alloca<global> align(256) %{name}_size : buffer\n")
         L_.append(f"  %nMZ = index.constant {M2G['NIN']} : index\n  %nMI = index.constant {M2G['DI']} : index\n")
+    if MLA:   # MLA: the q / kv_a / latent / kv_b projections and the unpadded attention output (+ f16 copies of the GEMM inputs)
+        for name, width, half in (("mq", MLA["QW"], False), ("mka", MLA["KA"], False), ("mkc", MLA["KVL"], True),
+                                  ("mkb", MLA["KB"], False), ("mo", MLA["OW"], True)):
+            L_.append(f"  %{name}_bytes = index.constant {width * 4} : offset\n  %{name}_size = index.scale %t, %{name}_bytes : index, offset -> offset\n"
+                      f"  %{name} = buffer.alloca<global> align(256) %{name}_size : buffer\n")
+            if half:
+                L_.append(f"  %{name}_half = index.constant {width * 2} : offset\n  %{name}16_size = index.scale %t, %{name}_half : index, offset -> offset\n"
+                          f"  %{name}16 = buffer.alloca<global> align(256) %{name}16_size : buffer\n")
+        L_.append("  %s_m = buffer.alloca<global> align(256) %scale_size : buffer\n"
+                  + "".join(f"  {k} = index.constant {NVAL[k]} : index\n" for k in ("%nMQ", "%nMKA", "%nMKC", "%nMKB", "%nMO")))
     if not QK_NORM:
         L_.append("  %no_norm = buffer.alloca<global> align(256) %row_bytes : buffer\n")
     if MOE:   # its own part: the MTP drafter programs reuse the prologue (all parts but the last), MoE layer included
@@ -6001,6 +6019,9 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
             pass
         elif QKV_FUSED:
             T += [par("wqkv", "attn_qkv"), par("wo", "attn_output")]
+        elif MLA:
+            T += [par("wq", "attn_q"), par("wkva", "attn_kv_a_mqa"), par("kvan", "attn_kv_a_norm", f"view<{MLA['KVL']}xf32>"),
+                  par("wkvb", "attn_kv_b"), par("wo", "attn_output")]
         else:
             T += [par("wq", "attn_q"), par("wk", "attn_k"), par("wv", "attn_v"), par("wo", "attn_output")]
         if GATE and not FUSED_Q and att:
@@ -6024,10 +6045,18 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
             T.append("  kernel.launch @g_split_qkv[%t](%t, %qkv, %q, %k, %v) : [index](index, buffer, buffer, buffer, buffer)\n")
         elif qg:
             T.append("  " + lin2(fmt_of(nm("attn_q")), "%h", "%s_h", f"%wq_{i}", f"%wg_{i}", sz("attn_q"), "%q", "%gate", "%nH", "%nQ", H) + "\n")
+        elif MLA:
+            T.append("  " + lin(fmt_of(nm("attn_q")), "%h", "%s_h", f"%wq_{i}", sz("attn_q"), "%mq", "%nH", "%nMQ", H) + "\n")
         else:
             T.append("  " + lin(fmt_of(nm("attn_q")), "%h", "%s_h", f"%wq_{i}", sz("attn_q"), "%q", "%nH", nq, H) + "\n")
         if not att or QKV_FUSED:
           pass
+        elif MLA:   # latent: kv_a -> rmsnorm of its first KVL -> kv_b; then q / k / v packed into heads of D
+          T.append("  " + lin(fmt_of(nm("attn_kv_a_mqa")), "%h", "%s_h", f"%wkva_{i}", sz("attn_kv_a_mqa"), "%mka", "%nH", "%nMKA", H) + "\n")
+          T.append(f"  kernel.launch @g_mla_kv_norm[%t](%t, %mka, %kvan_{i}, %mkc) : [index](index, buffer, view<{MLA['KVL']}xf32>, buffer)\n"
+                   "  scf.if %gemm {\n    kernel.launch @g_row_scale_f16[%t](%t, %nMKC, %mkc, %s_m, %mkc16) : [index](index, index, buffer, buffer, buffer)\n  }\n")
+          T.append("  " + lin(fmt_of(nm("attn_kv_b")), "%mkc", "%s_m", f"%wkvb_{i}", sz("attn_kv_b"), "%mkb", "%nMKC", "%nMKB", MLA["KVL"]) + "\n")
+          T.append("  kernel.launch @g_mla_pack[%t](%t, %mq, %mka, %mkb, %q, %k, %v) : [index](index, buffer, buffer, buffer, buffer, buffer, buffer)\n")
         elif same("attn_k", "attn_v") and PAIR_PROJ in ("1", "kv"):
           T.append("  " + lin2(fmt_of(nm("attn_k")), "%h", "%s_h", f"%wk_{i}", f"%wv_{i}", sz("attn_k"), "%k", "%v", "%nH", "%nKV", H) + "\n")
         else:
@@ -6052,12 +6081,13 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
     kernel.launch @g_attention_split[%t](%t, %layer_{i}, %sliding_{i}, %context, %pool, %q, %info, %origins, %arena, %pacc, %pml) : [index](index, index, i32, index, index, buffer, buffer, buffer, buffer, buffer, buffer)
     kernel.launch @g_attention_combine[%t](%t, %sliding_{i}, %info, %pacc, %pml, {gate}, %o) : [index](index, i32, buffer, buffer, buffer, {gty}, buffer)
   }}
-  scf.if %gemm {{
-    kernel.launch @g_row_scale_f16[%t](%t, {nq}, %o, %s_o, %o16) : [index](index, index, buffer, buffer, buffer)
-  }}
-""")
+""" + ("  kernel.launch @g_mla_unpad[%t](%t, %o, %mo) : [index](index, buffer, buffer)\n  scf.if %gemm {\n"
+       "    kernel.launch @g_row_scale_f16[%t](%t, %nMO, %mo, %s_o, %mo16) : [index](index, index, buffer, buffer, buffer)\n  }\n" if MLA else
+       f"  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, {nq}, %o, %s_o, %o16) : [index](index, index, buffer, buffer, buffer)\n  }}\n"))
 
-        if att:
+        if att and MLA:
+          T.append("  " + lin(fmt_of(nm("attn_output")), "%mo", "%s_o", f"%wo_{i}", sz("attn_output"), "%y", "%nMO", "%nH", MLA["OW"]) + "\n")
+        elif att:
           T.append("  " + lin(fmt_of(nm("attn_output")), "%o", "%s_o", f"%wo_{i}", sz("attn_output"), "%y", nq, "%nH", qd) + "\n")
           if OUT_BIAS:   # attention output projection bias (gpt-oss attn_output.bias)
             T.append(f'  %bo_{i} = command.parameter %weights, "{b}attn_output.bias" : view<{H}xf32>\n'
@@ -6328,6 +6358,8 @@ if __name__ == "__main__":
         parts.append(gdn_kernels(CFG, EPS))
     if M2:
         parts.append(mamba2_kernels(CFG, EPS))
+    if MLA:
+        parts.append(mla_kernels(CFG, EPS))
     if RELU2 or (MOE and MOE.get("act") == "relu2"):
         parts.append(RELU_SQ)
     if LOGITS:   # opt-in logits readback (the tail of @llm_advance launches it under the card config llm.logits)
