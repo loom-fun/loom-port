@@ -5,8 +5,6 @@ name: report
 #   hub        the loom-draft cards on Hugging Face, and their Strix Halo speed against the loom-fun cards
 #   publish    docs/build_data.py: a job that failed keeps its section of the previous data, marked with its last run
 on:
-  push:
-    branches: [report-page]
   schedule:
     - cron: "0 */6 * * *"
   workflow_dispatch:
@@ -125,7 +123,7 @@ jobs:
 
   publish:
     needs: [reference, coverage, hub]
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || inputs.publish)
+    if: always() && (github.event_name == 'schedule' || inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
