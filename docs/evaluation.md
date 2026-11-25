@@ -1,6 +1,6 @@
 # The reference-set evaluation
 
-The reference set is the 65 models of `loom_next/support.json` (their test data is in `corpus/`): every one was run on
+The reference set is the 66 models of `loom_next/support.json` (their test data is in `corpus/`): every one was run on
 a GPU and passed the kernel tests and gates. It is different from the target set, the popular Hugging Face models
 loom-next aims to cover (see [Two sets of models](../README.md#two-sets-of-models)). This page is about the reference
 set: it checks that the generator still builds each reference model exactly as validated. It doesn't measure coverage
@@ -116,34 +116,37 @@ Two kinds of values were not derivable and are recorded as data:
 
 ## The ports loom-next validated
 
-Thirteen models were ported with `port --unvalidated`, run on a Strix Halo (gfx1151) and recorded once their kernel
+Fourteen models were ported with `port --unvalidated`, run on a Strix Halo (gfx1151) and recorded once their kernel
 tests and gates passed:
 
 * LFM2-1.2B, LFM2-350M, granite-4.1-3b, Ministral-3-3B-Instruct-2512 and Qwen3-VL-30B-A3B-Instruct.
 * GLM-4-9B-0414, SmolLM3-3B, granite-3.1-1b-a400m-instruct, gemma-2-2b-it, gemma-2-9b-it, gemma-2-27b-it,
   Phi-4-mini-instruct and Phi-3.5-mini-instruct.
+* Qwen3.5-2B-Wolof-Instruct-v1, a qwen35 finetune whose gated delta-net layers store fused input projections
+  (`attn_qkv_gate`, `ssm_beta_alpha`).
 
 `evaluate` compares each with the package that passed, rebuilt with `port` at the commit that recorded it: its
 `llm_config.json` is the one recorded then, key for key.
 
 | published inputs given back (`--use`) | kernels identical | `model.json` presets identical |
 |---|---|---|
-| none: exactly what `port` builds today | 8/13 | 8/13 |
-| `all` | **13/13** | **13/13** |
+| none: exactly what `port` builds today | 9/14 | 9/14 |
+| `all` | **14/14** | **14/14** |
 
 Each difference is an input `port` no longer has, all among the first five. Four were built with the context, pool and
 prefill chunk of a published model `port` took them from at the time, where it now uses build.py's defaults.
 Qwen3-VL-30B was validated text-only, and `port` now derives a vision block from its mmproj header.
 
-Judged as if new, `port` would stop on 7 of them:
+Judged as if new, `port` would stop on 8 of them:
 
 * 6 are the only validated model of their architecture: granite, mistral3 (Ministral), qwen3vlmoe (Qwen3-VL-30B),
   glm4, smollm3 and granitemoe.
 * gemma-2-9b-it is the only one with an f16 head of its shape (`mv:f16:3584:256000`, its GGUF keeps the embeddings in
   f16).
+* Qwen3.5-2B-Wolof is the only one with the fused gated delta-net projections.
 
 The two LFM2 models cover each other, and so do the two phi3 models and the other Gemma 2 models. With the 52
-published models, that makes 16/65.
+published models, that makes 17/66.
 
 ## What `port` reads
 
@@ -224,18 +227,18 @@ Measured on one desktop (32-thread CPU, Windows), with no GPU involved.
 From the repo root (see the [setup](../README.md#setup)):
 
 ```bash
-python -m loom_next evaluate                          # as port builds: 51/65 (published 43/52, loom-next 8/13)
-python -m loom_next evaluate --use tuning,build       # 64/65 (published 52/52, loom-next 12/13: Qwen3-VL-30B's vision)
-python -m loom_next evaluate --use all                # the regression check: 65/65
+python -m loom_next evaluate                          # as port builds: 52/66 (published 43/52, loom-next 9/14)
+python -m loom_next evaluate --use tuning,build       # 65/66 (published 52/52, loom-next 13/14: Qwen3-VL-30B's vision)
+python -m loom_next evaluate --use all                # the regression check: 66/66
 ```
 
 Each run ends with a summary like:
 
 ```
 validated inputs given back: none (exactly what port builds)
-generator alone, identical to the validated package: 51/65 (loom-fun 43/52, loom-next 8/13)
-model.json presets (default + per device) identical to the validated ones: 10/65; of the 55 that differ, 55 were built from other inputs than the validated package; unexplained: []
-port would stop for a review, judged as if new: 16/65 (4 of them not identical)
+generator alone, identical to the validated package: 52/66 (loom-fun 43/52, loom-next 9/14)
+model.json presets (default + per device) identical to the validated ones: 11/66; of the 55 that differ, 55 were built from other inputs than the validated package; unexplained: []
+port would stop for a review, judged as if new: 17/66 (4 of them not identical)
 not identical and not stopped: 10, 10 of them built from other inputs than the validated package (drafter, build settings, tuning, vision); unexplained: []
 ```
 
