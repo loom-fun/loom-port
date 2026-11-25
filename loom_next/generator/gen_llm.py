@@ -4691,6 +4691,14 @@ if GATE_UP:
 NVAL.update({f"%nQ{h}": h * D for h in NARROW} | {f"%nQH{h}": h for h in NARROW})   # narrower layer_heads layers
 if GDN:
     NVAL.update({"%nC": GDN["C"], "%nVD": GDN["VD"], "%nHV": GDN["HV"]})
+# Fused gated delta-net input projections (cfg gdn qkv_gate_fused: attn_qkv_gate = [qkv | z]; beta_alpha_fused:
+# ssm_beta_alpha = [beta | alpha]): one projection into %gqz / %gba, then g_split_rows into the buffers the layer reads.
+QKVZ_FUSED = bool(GDN and CFG["gdn"].get("qkv_gate_fused"))
+BA_FUSED = bool(GDN and CFG["gdn"].get("beta_alpha_fused"))
+if QKVZ_FUSED:
+    NVAL["%nCZ"] = GDN["C"] + GDN["VD"]
+if BA_FUSED:
+    NVAL["%nBA"] = 2 * GDN["HV"]
 from mv_rows import pick_r, iq_r  # noqa: E402  (shared with make_kernel_tests.py)
 
 
@@ -5054,7 +5062,8 @@ def gdn_layer(i, b, nm, sz, par):
     """Gated delta-net token mixer of layer i: h -> o (VD wide), then o16 for the output GEMM."""
     g = GDN
     C, VD, HV, HK, DV, K = g["C"], g["VD"], g["HV"], g["HK"], g["DV"], g["K"]
-    P = [par("wqkv", "attn_qkv"), par("wz", "attn_gate"), par("walpha", "ssm_alpha"), par("wbeta", "ssm_beta"), par("wout", "ssm_out"),
+    P = ([par("wqkvz", "attn_qkv_gate")] if QKVZ_FUSED else [par("wqkv", "attn_qkv"), par("wz", "attn_gate")]) + \
+        ([par("wba", "ssm_beta_alpha")] if BA_FUSED else [par("walpha", "ssm_alpha"), par("wbeta", "ssm_beta")]) + [par("wout", "ssm_out"),
          f'    %conv_{i} = command.parameter %weights, "{b}ssm_conv1d.weight" : view<{C * K}xf32>\n',
          f'    %ssm_a_{i} = command.parameter %weights, "{b}ssm_a" : view<{HV}xf32>\n',
          f'    %dt_bias_{i} = command.parameter %weights, "{b}ssm_dt.bias" : view<{HV}xf32>\n',
@@ -5092,11 +5101,19 @@ def gdn_layer(i, b, nm, sz, par):
                f"  }} else {{\n  // gdn-chain: %layer_{i}\n{rest}\n  }}\n  // gdn-fused-end: %layer_{i}")
     else:
         MIX = f"{FRONT}\n{REC}\n{GATE}"
-    T = P + [
-        "  " + lin(fmt_of(nm("attn_qkv")), "%h", "%s_h", f"%wqkv_{i}", sz("attn_qkv"), "%gq", "%nH", "%nC", H) + "\n",
-        "  " + lin(fmt_of(nm("attn_gate")), "%h", "%s_h", f"%wz_{i}", sz("attn_gate"), "%gz", "%nH", "%nVD", H) + "\n",
-        ab_q8("  " + lin_mv(fmt_of(nm("ssm_alpha")), "%h", f"%walpha_{i}", sz("ssm_alpha"), "%galpha", "%nHV", H), True) + "\n",
-        ab_q8("  " + lin_mv(fmt_of(nm("ssm_beta")), "%h", f"%wbeta_{i}", sz("ssm_beta"), "%gbeta", "%nHV", H), False) + "\n",
+    if QKVZ_FUSED:
+        QZ = ["  " + lin(fmt_of(nm("attn_qkv_gate")), "%h", "%s_h", f"%wqkvz_{i}", sz("attn_qkv_gate"), "%gqz", "%nH", "%nCZ", H) + "\n",
+              f"  kernel.launch @g_split_rows_{C}_{VD}[%t](%t, %gqz, %gq, %gz) : [index](index, buffer, buffer, buffer)\n"]
+    else:
+        QZ = ["  " + lin(fmt_of(nm("attn_qkv")), "%h", "%s_h", f"%wqkv_{i}", sz("attn_qkv"), "%gq", "%nH", "%nC", H) + "\n",
+              "  " + lin(fmt_of(nm("attn_gate")), "%h", "%s_h", f"%wz_{i}", sz("attn_gate"), "%gz", "%nH", "%nVD", H) + "\n"]
+    if BA_FUSED:
+        BA = ["  " + lin_mv(fmt_of(nm("ssm_beta_alpha")), "%h", f"%wba_{i}", sz("ssm_beta_alpha"), "%gba", "%nBA", H) + "\n",
+              f"  kernel.launch @g_split_rows_{HV}_{HV}[%t](%t, %gba, %gbeta, %galpha) : [index](index, buffer, buffer, buffer)\n"]
+    else:
+        BA = [ab_q8("  " + lin_mv(fmt_of(nm("ssm_alpha")), "%h", f"%walpha_{i}", sz("ssm_alpha"), "%galpha", "%nHV", H), True) + "\n",
+              ab_q8("  " + lin_mv(fmt_of(nm("ssm_beta")), "%h", f"%wbeta_{i}", sz("ssm_beta"), "%gbeta", "%nHV", H), False) + "\n"]
+    T = P + QZ + BA + [
         f"""{MIX}
   scf.if %gemm {{
     kernel.launch @g_row_scale_f16[%t](%t, %nVD, %o, %s_o, %o16) : [index](index, index, buffer, buffer, buffer)
@@ -5138,6 +5155,46 @@ def gelu_vectors(text):
                 f"{ind}%{o}_in = vector.fmaf %{o}_x3, %{o}_ca, %{x} : {ty}\n{ind}%{o}_ar = vector.mulf %{o}_in, %{o}_cb : {ty}\n"
                 f"{ind}%{o}_sg = vector.logisticf<afn> %{o}_ar : {ty}\n{ind}%{o} = vector.mulf %{x}, %{o}_sg : {ty}")
     return re.sub(r"( *)%(\w+) = vector\.siluf<afn> %(\w+) : (vector<\w+>)", sub, text)
+
+
+def split_rows(a, b):
+    """g_split_rows_<a>_<b>: each token's row of a fused projection, [a values | b values], copied into two buffers
+    (QKVZ_FUSED: [qkv | z]; BA_FUSED: [beta | alpha])."""
+    n = a + b
+    return f"""
+kernel.def export("g_split_rows_{a}_{b}") @g_split_rows_{a}_{b}(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
+}} launch(%tokens_arg: index, %fused: buffer, %first: buffer, %second: buffer) {{
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %token_id = kernel.workgroup.id<x> : index
+  %token = index.assume %token_id [lt(%token_id, %tokens)] : index
+  %thread_id = kernel.workitem.id<x> : index
+  %thread = index.assume %thread_id [range(%thread_id, 0, 255)] : index
+  %zero = index.constant 0 : offset
+  %cn = index.constant {n} : index
+  %ca = index.constant {a} : index
+  %c256 = index.constant 256 : index
+  %in_view = buffer.view %fused[%zero] : buffer -> view<[%tokens]x{n}xf32>
+  %a_view = buffer.view %first[%zero] : buffer -> view<[%tokens]x{a}xf32>
+  %b_view = buffer.view %second[%zero] : buffer -> view<[%tokens]x{b}xf32>
+  scf.for %i = [%thread to %cn step %c256] {{
+    %c = index.assume %i [range(%i, 0, {n - 1})] : index
+    %x = view.load %in_view[%token, %c] : view<[%tokens]x{n}xf32> -> f32
+    %is_a = index.cmp ult, %c, %ca : index
+    scf.if %is_a {{
+      %ai = index.assume %c [range(%c, 0, {a - 1})] : index
+      view.store %x, %a_view[%token, %ai] : f32, view<[%tokens]x{a}xf32>
+    }} else {{
+      %bv = index.sub %c, %ca : index
+      %bi = index.assume %bv [range(%bv, 0, {b - 1})] : index
+      view.store %x, %b_view[%token, %bi] : f32, view<[%tokens]x{b}xf32>
+    }}
+  }}
+  kernel.return
+}}
+"""
 
 
 def split_qkv():
@@ -5785,7 +5842,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
                   f"  %nQ2 = index.constant {2 * QD} : index\n")
     if GDN:
         g = GDN
-        for name, width in (("gq", g["C"]), ("gs", g["C"]), ("gz", g["VD"]), ("graw", g["VD"]), ("ginv", 2 * g["HK"]), ("galpha", g["HV"]), ("gbeta", g["HV"])):
+        fused = ((("gqz", g["C"] + g["VD"]),) if QKVZ_FUSED else ()) + ((("gba", 2 * g["HV"]),) if BA_FUSED else ())
+        for name, width in (("gq", g["C"]), ("gs", g["C"]), ("gz", g["VD"]), ("graw", g["VD"]), ("ginv", 2 * g["HK"]), ("galpha", g["HV"]), ("gbeta", g["HV"])) + fused:
             gw = name == "gs" and fused_mode(g)   # gfx12 fused GDN prefill: %gs (unused there) also holds the chunk workspace, ceil(t / 32) + spans + 1 slots
             L_.append(f"  %{name}_bytes = index.constant {width * 4} : offset\n  %{name}_size{'_own' if gw else ''} = index.scale %t, %{name}_bytes : index, offset -> offset\n")
             if gw:
@@ -5798,6 +5856,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
                           f"  %gs_unit = index.constant 256 : offset\n  %gs_size = index.scale %gs_umax, %gs_unit : index, offset -> offset\n")
             L_.append(f"  %{name} = buffer.alloca<global> align(256) %{name}_size : buffer\n")
         L_.append(f"  %nC = index.constant {g['C']} : index\n  %nVD = index.constant {g['VD']} : index\n  %nHV = index.constant {g['HV']} : index\n")
+        L_.append("".join(f"  {k} = index.constant {NVAL[k]} : index\n" for k in ("%nCZ", "%nBA") if k in NVAL))
     if not QK_NORM:
         L_.append("  %no_norm = buffer.alloca<global> align(256) %row_bytes : buffer\n")
     if MOE:   # its own part: the MTP drafter programs reuse the prologue (all parts but the last), MoE layer included
@@ -6150,6 +6209,10 @@ if __name__ == "__main__":
         parts.append(qk_rope_swa())
     if QKV_FUSED:
         parts.append(split_qkv())
+    if QKVZ_FUSED:
+        parts.append(split_rows(GDN["C"], GDN["VD"]))
+    if BA_FUSED:
+        parts.append(split_rows(GDN["HV"], GDN["HV"]))
     if HEAD_GATE:
         parts.append(gate_heads())
     for h in NARROW:

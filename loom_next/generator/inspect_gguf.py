@@ -194,6 +194,18 @@ if A("rope.scaling.type") == "yarn" and (A("rope.scaling.factor") or 1.0) > 1.0:
     if arch in ("mellum",) and cfg["sliding_layers"]:
         cfg["rope_scaling_swa"] = "none"
     print("rope scaling:", cfg["rope_scaling"], "(global layers only)" if cfg.get("rope_scaling_swa") else "")
+# Linear RoPE scaling (llama.cpp rope_freq_scale = 1 / rope.scaling.factor: positions times it) is every pair's
+# frequency divided by the factor: rope_freq_factors, which gen_llm applies on the global layers only. llama.cpp's
+# sliding layers rotate unscaled (rope_freq_scale_train_swa 1) unless the arch scales them too; only gemma3 is modeled.
+if (A("rope.scaling.type") or "none") == "linear" and float(A("rope.scaling.factor") or 1.0) != 1.0:
+    _f = float(A("rope.scaling.factor"))
+    if cfg.get("rope_freq_factors"):
+        print(f"WARNING: linear RoPE scaling x{_f} with rope_freqs factors: not modeled (agent port)")
+    elif cfg["sliding_layers"] and arch != "gemma3":
+        print(f"WARNING: linear RoPE scaling x{_f} with sliding layers: gen_llm scales only the global layers (agent port)")
+    else:
+        cfg["rope_freq_factors"] = [_f] * ((rope_dims or head_dim) // 2)
+        print(f"rope scaling: linear x{_f}" + (" (global layers only)" if cfg["sliding_layers"] else ""))
 # The FFN's pre-norm stored as post_attention_norm (gpt-oss: attn_post_norm normalizes ffn_inp; no ffn_norm and no
 # Gemma-style post_ffw_norm): it is the FFN norm, not a post-attention norm.
 if ("blk.0.ffn_norm.weight" not in tensors and "blk.0.post_attention_norm.weight" in tensors
@@ -277,12 +289,18 @@ if arch == "gemma3":
         cfg["logit_softcap"] = A("final_logit_softcapping")
     cfg["extra_eos_ids"] = sorted((set(cfg["extra_eos_ids"]) | {tokens.index("<end_of_turn>")} if "<end_of_turn>" in tokens
                                    else set(cfg["extra_eos_ids"])) - {eos})
-    # Not in the generator's attention: the 27B's query scale 1/sqrt(hidden/heads) instead of 1/sqrt(head_dim), and the
-    # 4B-27B global layers' linear RoPE scaling (rope.scaling.factor 8).
-    if BLOCKS == 62 or (A("rope.scaling.type") or "none") != "none":
-        print(f"WARNING: unsupported gemma3 variant: query scale 1/sqrt({H // heads}) (27B) or RoPE scaling "
-              f"{A('rope.scaling.type')} x{A('rope.scaling.factor')}: the generator scales queries by 1/sqrt(head_dim) and "
-              "does not scale RoPE (agent port)")
+    # The 27B's query scale 1/sqrt(hidden/heads) instead of 1/sqrt(head_dim) (llama.cpp LLM_TYPE_27B: 62 blocks); the
+    # 4B-27B global layers' linear RoPE scaling is the rule above.
+    if BLOCKS == 62:
+        cfg["q_scale"] = math.sqrt(head_dim / (H // heads))
+    if (A("rope.scaling.type") or "none") not in ("none", "linear"):
+        print(f"WARNING: unsupported gemma3 variant: RoPE scaling {A('rope.scaling.type')} (agent port)")
+    elif BLOCKS == 62 or (A("rope.scaling.type") or "none") != "none":
+        # Gemma 3 4B with both: kernel tests pass, but loom-benchmark's compare gate against llama.cpp still fails
+        # (4 of 14 prompts diverge, log-prob gaps up to 3.7; 8 without the RoPE scaling).
+        print(f"WARNING: unvalidated gemma3 variant: linear RoPE scaling x{A('rope.scaling.factor')}"
+              f"{' and the 27B query scale' if BLOCKS == 62 else ''} are modeled, but the 4B does not match llama.cpp on "
+              "hardware yet (agent port)")
 # Granite (llama.cpp src/models/granite.cpp): every input row times embedding_scale, attention scores times
 # attention.scale (gen_llm folds the ratio to 1/sqrt(head_dim) into the queries), each block's output times
 # residual_scale before the residual add, and the logits divided by logit_scale (sampling only: argmax unaffected).
@@ -323,6 +341,19 @@ if A("ssm.inner_size") and any(".ssm_" in k for k in tensors):
     cfg["gdn"] = {"conv_kernel": A("ssm.conv_kernel"), "k_heads": A("ssm.group_count"), "v_heads": A("ssm.time_step_rank"),
                   "head_k": A("ssm.state_size"), "inner": A("ssm.inner_size")}
     cfg["gdn"]["head_v"] = cfg["gdn"]["inner"] // cfg["gdn"]["v_heads"]
+    # Fused input projections (llama.cpp qwen35 wqkv_z, ssm_beta_alpha_cat): attn_qkv_gate's rows are [qkv | z], and
+    # ssm_beta_alpha's [beta | alpha] (gen_llm.py: one projection, then g_split_rows).
+    _g, _r0 = cfg["gdn"], cfg["recurrent_layers"][0]
+    _conv = 2 * _g["k_heads"] * _g["head_k"] + _g["inner"]
+    for _key, _name, _rows in (("qkv_gate_fused", "attn_qkv_gate", _conv + _g["inner"]),
+                               ("beta_alpha_fused", "ssm_beta_alpha", 2 * _g["v_heads"])):
+        _t = tensors.get(f"blk.{_r0}.{_name}.weight")
+        if _t is None:
+            continue
+        if _t["shape"][1] != _rows:
+            print(f"WARNING: unsupported layout: {_name} has {_t['shape'][1]} rows, not {_rows} (agent port)")
+        _g[_key] = True
+        print(f"fused gated delta-net projection: {_name} ({_rows} rows, split after the projection)")
     cfg["kv_layers"] = L - len(cfg["recurrent_layers"])
     # qwen35-style attention: attn_q packs [query | sigmoid gate] per head; the FFN norm is post_attention_norm.
     attn0 = next(i for i in range(L) if i not in cfg["recurrent_layers"])
