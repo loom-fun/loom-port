@@ -203,8 +203,11 @@ if VIS:   # a media epoch: 8-word records, token 1 carries a feature row (copied
 # 2. matvec per (tensor) for t=1 and t=4 variants
 seen = set(); todo = []
 VD = cfg["gdn"]["inner"] if cfg.get("gdn") else cfg["mamba2"]["inner"] if cfg.get("mamba2") else 0   # ssm_out's input width
+MLA = cfg.get("mla")   # attn_kv_a_mqa (K = H), attn_kv_b (K = kv_lora), attn_output (K = heads x v)
 for li in range(cfg["layers"]):
-    for nm_, K in [("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]), ("attn_output", (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D), ("ffn_gate", H),
+    for nm_, K in [("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]),
+                   ("attn_output", QH * MLA["v"] if MLA else (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D), ("ffn_gate", H),
+                   ("attn_kv_a_mqa", H), ("attn_kv_b", MLA["kv_lora"] if MLA else 0),
                    ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD), ("attn_qkv_gate", H), ("ssm_beta_alpha", H),
                    ("ffn_gate_shexp", H), ("ffn_down_shexp", (cfg.get("moe") or {}).get("shared_ffn", 0))] + ([("ffn_up", H)] if cfg.get("ffn_gate_up") else []) \
             + ([("ssm_in", H)] if cfg.get("mamba2") else []) + ([("ffn_up", H), ("ffn_up_shexp", H)] if cfg.get("ffn_act") == "relu2" else []):
@@ -1149,6 +1152,53 @@ if cfg.get("ffn_act") == "relu2":
   %e = check.file.read.npy path("rs_y.npy") : tensor<3x{FFW}xf32>
   kernel.launch @g_relu_sq[%t](%t, %n, %f) : [index](index, index, tensor<3x{FFW}xf32>)
   check.expect.close actual(%f) expected(%e) atol(1.0e-5) rtol(1.0e-5) nan(different) : tensor<3x{FFW}xf32>
+  check.return
+}}
+""")
+# 4l. MLA (cfg mla, gen_mla.py): the latent norm, the pack into heads of head_dim and the unpad of the attention output
+if MLA:
+    KVL, R_, NOPE, V_ = MLA["kv_lora"], MLA["rope"], MLA["nope"], MLA["v"]
+    KA, t = KVL + R_, 3
+    kva = rng.standard_normal((t, KA)).astype(np.float32)
+    kvw = deq("blk.0.attn_kv_a_norm.weight").astype(np.float32)
+    qr = rng.standard_normal((t, QH, NOPE + R_)).astype(np.float32)
+    kvb = rng.standard_normal((t, QH, NOPE + V_)).astype(np.float32)
+    o = rng.standard_normal((t, QH, D)).astype(np.float32)
+    c = kva[:, :KVL].astype(np.float64)
+    c = c / np.sqrt((c * c).mean(1, keepdims=True) + eps) * kvw
+    eq, ek, ev = (np.zeros((t, QH, D), np.float32) for _ in range(3))
+    eq[..., :R_], eq[..., R_:R_ + NOPE] = qr[..., NOPE:], qr[..., :NOPE]
+    ek[..., :R_], ek[..., R_:R_ + NOPE] = kva[:, None, KVL:], kvb[..., :NOPE]
+    ev[..., :V_] = kvb[..., NOPE:]
+    for nm_, arr in (("kva", kva), ("kvw", kvw), ("qr", qr), ("kvb", kvb), ("o", o), ("c", c.astype(np.float32)),
+                     ("q", eq), ("k", ek), ("v", ev), ("ou", o[..., :V_].copy())):
+        save("mla_" + nm_, arr)
+    QT, OT = f"tensor<{t}x{QH}x{D}xf32>", f"tensor<{t}x{QH}x{V_}xf32>"
+    cases.append(f"""check.case public @mla_chain {{
+  %t = check.literal value({t}) : index
+  %kva = check.file.read.npy path("mla_kva.npy") : tensor<{t}x{KA}xf32>
+  %kvw = check.file.read.npy path("mla_kvw.npy") : tensor<{KVL}xf32>
+  %qr = check.file.read.npy path("mla_qr.npy") : tensor<{t}x{QH}x{NOPE + R_}xf32>
+  %kvb = check.file.read.npy path("mla_kvb.npy") : tensor<{t}x{QH}x{NOPE + V_}xf32>
+  %o = check.file.read.npy path("mla_o.npy") : {QT}
+  %ec = check.file.read.npy path("mla_c.npy") : tensor<{t}x{KVL}xf32>
+  %eq = check.file.read.npy path("mla_q.npy") : {QT}
+  %ek = check.file.read.npy path("mla_k.npy") : {QT}
+  %ev = check.file.read.npy path("mla_v.npy") : {QT}
+  %eo = check.file.read.npy path("mla_ou.npy") : {OT}
+  %c = check.generate.fill value(0.0) : tensor<{t}x{KVL}xf32>
+  %q = check.generate.fill value(1.0) : {QT}
+  %k = check.generate.fill value(1.0) : {QT}
+  %v = check.generate.fill value(1.0) : {QT}
+  %ou = check.generate.fill value(0.0) : {OT}
+  kernel.launch @g_mla_kv_norm[%t](%t, %kva, %kvw, %c) : [index](index, tensor<{t}x{KA}xf32>, tensor<{KVL}xf32>, tensor<{t}x{KVL}xf32>)
+  kernel.launch @g_mla_pack[%t](%t, %qr, %kva, %kvb, %q, %k, %v) : [index](index, tensor<{t}x{QH}x{NOPE + R_}xf32>, tensor<{t}x{KA}xf32>, tensor<{t}x{QH}x{NOPE + V_}xf32>, {QT}, {QT}, {QT})
+  kernel.launch @g_mla_unpad[%t](%t, %o, %ou) : [index](index, {QT}, {OT})
+  check.expect.close actual(%c) expected(%ec) atol(1.0e-4) rtol(1.0e-4) nan(different) : tensor<{t}x{KVL}xf32>
+  check.expect.close actual(%q) expected(%eq) atol(0.0) rtol(0.0) nan(different) : {QT}
+  check.expect.close actual(%k) expected(%ek) atol(0.0) rtol(0.0) nan(different) : {QT}
+  check.expect.close actual(%v) expected(%ev) atol(0.0) rtol(0.0) nan(different) : {QT}
+  check.expect.close actual(%ou) expected(%eo) atol(0.0) rtol(0.0) nan(different) : {OT}
   check.return
 }}
 """)

@@ -24,7 +24,7 @@ Scope nodes. Every `scope.json` under the choices root (loom_next/choices/**) is
                       the build's device families or device slugs).
   An arch node may list `facets` its family implies (gemma3: sliding-window); a facet node (facet/<tag>) is on for a model its
   `match` holds for; built-in facets come from the config (derive_facets): drafted, draft-<kind>, mtp, vision, hybrid-gdn, moe,
-  sliding-window, kv-le2, sinks, gated-attn, shortconv, mamba2. `has: ["draft"]` sees the draft the build uses.
+  sliding-window, kv-le2, sinks, gated-attn, shortconv, mamba2, mla. `has: ["draft"]` sees the draft the build uses.
 
 Model nodes: `model/<slug>/scope.json` with match {"slug": ["<slug>"]} (or "model_id") is the scope of ONE package; its rules read
 like any other node's (`when` narrows by device, facets, shape). The slug comes from the caller (resolve(..., slug=), build.py
@@ -141,6 +141,8 @@ def derive_facets(cfg, kind):
         f.add("shortconv")
     if cfg.get("mamba2_layers"):
         f.add("mamba2")
+    if cfg.get("mla"):
+        f.add("mla")
     return sorted(f)
 
 

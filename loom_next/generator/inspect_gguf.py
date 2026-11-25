@@ -25,7 +25,7 @@ CATALOG = catalog.find() is not None
 # overlay adds its own.
 KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3", "qwen3moe",
                "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3",
-               "glm4", "gemma2", "smollm3", "granitemoe", "nemotron_h", "nemotron_h_moe"}
+               "glm4", "gemma2", "smollm3", "granitemoe", "nemotron_h", "nemotron_h_moe", "deepseek2"}
 
 path, out = sys.argv[1], sys.argv[2]
 r = gguf.GGUFReader(path)
@@ -94,7 +94,7 @@ cfg = {
     # neox: rotary pairs (d, d + head_dim/2) -- qwen2/qwen3/gemma/...; norm: (2d, 2d+1) -- llama
     # muse-glimmer: llama4-style interleaved rope
     # glm4: norm, or (M)RoPE's neox pairs when the GGUF has rope sections (GLM-4.xV)
-    "rope_type": "norm" if arch in ("llama", "mistral", "mistral3", "granite", "granitemoe", "smollm3", "muse-glimmer")
+    "rope_type": "norm" if arch in ("llama", "mistral", "mistral3", "granite", "granitemoe", "smollm3", "muse-glimmer", "deepseek2")
                  or (arch == "glm4" and not A("rope.dimension_sections")) else "neox",
     "qk_norm": any(k.endswith(".attn_q_norm.weight") for k in tensors),
     "attn_gate": "blk.0.attn_gate.weight" in tensors,
@@ -185,7 +185,10 @@ if A("rope.scaling.type") == "yarn" and (A("rope.scaling.factor") or 1.0) > 1.0:
     import math
     _f, _lm = float(A("rope.scaling.factor")), float(A("rope.scaling.yarn_log_multiplier", 0.0) or 0.0)
     _ms = lambda m: 1.0 if _f <= 1.0 else 0.1 * m * math.log(_f) + 1.0
-    _af = (_ms(1.0) / _ms(_lm) if _lm else _ms(1.0)) / (1.0 + 0.1 * math.log(_f)) * float(A("rope.scaling.attn_factor", 1.0) or 1.0)
+    # deepseek2 (llama.cpp TAG_DEEPSEEK2_YARN_LOG_MUL_FIX): the GGUF's multiplier is 0.1 mscale_all_dim, and mscale is
+    # mscale_all_dim too unless that is 1 (DeepSeek-V2-Lite: the ratio is 1, so the rotation is unscaled)
+    _num, _den = (_lm / 0.1 if _lm / 0.1 != 1.0 else 1.0, _lm / 0.1) if arch == "deepseek2" and _lm else (1.0, _lm)
+    _af = (_ms(_num) / _ms(_den) if _lm else _ms(1.0)) / (1.0 + 0.1 * math.log(_f)) * float(A("rope.scaling.attn_factor", 1.0) or 1.0)
     cfg["rope_scaling"] = {"type": "yarn", "factor": _f, "orig_ctx": A("rope.scaling.original_context_length"),
                            "beta_fast": float(A("rope.scaling.yarn_beta_fast", 32.0) or 32.0),
                            "beta_slow": float(A("rope.scaling.yarn_beta_slow", 1.0) or 1.0), "attn_factor": _af}
@@ -194,6 +197,31 @@ if A("rope.scaling.type") == "yarn" and (A("rope.scaling.factor") or 1.0) > 1.0:
     if arch in ("mellum",) and cfg["sliding_layers"]:
         cfg["rope_scaling_swa"] = "none"
     print("rope scaling:", cfg["rope_scaling"], "(global layers only)" if cfg.get("rope_scaling_swa") else "")
+# Multi-head latent attention (llama.cpp src/models/deepseek2.cpp, the path without the absorption optimization: an
+# unsplit attn_kv_b) served as multi-head attention with heads padded to gen_mla.mla_head_dim (gen_mla.py). The scores
+# are scaled by mscale^2 / sqrt(NOPE + R) (mscale: YaRN's attention factor times 1 + 0.1 mscale_all_dim ln(factor)); the
+# attention kernels' 1/sqrt(head_dim) is corrected by q_scale.
+if "blk.0.attn_kv_a_mqa.weight" in tensors:
+    import math
+    from gen_mla import mla_head_dim
+    _r, _v = rope_dims or 0, A("attention.value_length") or head_dim
+    _nope = head_dim - _r
+    _D = mla_head_dim(_nope, _r, _v)
+    if "blk.0.attn_kv_b.weight" not in tensors or "blk.0.attn_q_a.weight" in tensors:
+        print("WARNING: unsupported MLA layout: " + ("split attn_k_b / attn_v_b (the absorbed form attends over the "
+              f"{A('attention.kv_lora_rank')} + {_r} latent)" if "blk.0.attn_kv_b.weight" not in tensors else
+              "a low-rank query (attn_q_a / attn_q_b)") + ": gen_mla.py takes attn_q and an unsplit attn_kv_b (agent port)")
+    elif _D is None:
+        print(f"WARNING: unsupported MLA geometry: no padded head width for k {_nope} + {_r}, v {_v} (agent port)")
+    else:
+        cfg["mla"] = {"kv_lora": A("attention.kv_lora_rank"), "rope": _r, "nope": _nope, "v": _v}
+        cfg["head_dim"], cfg["kv_heads"] = _D, heads
+        _y = cfg.get("rope_scaling")
+        _m = (_y["attn_factor"] * (1.0 + 0.1 * math.log(_y["factor"]))
+              * (1.0 + float(A("rope.scaling.yarn_log_multiplier", 0.0) or 0.0) * math.log(_y["factor"]))) if _y else 1.0
+        cfg["q_scale"] = _m * _m * math.sqrt(_D / (_nope + _r))
+        print(f"MLA: kv_lora {cfg['mla']['kv_lora']}, k {_nope} + {_r} (RoPE), v {_v}: {heads} heads of {_D} "
+              f"(q_scale {cfg['q_scale']:.6g})")
 # Linear RoPE scaling (llama.cpp rope_freq_scale = 1 / rope.scaling.factor: positions times it) is every pair's
 # frequency divided by the factor: rope_freq_factors, which gen_llm applies on the global layers only. llama.cpp's
 # sliding layers rotate unscaled (rope_freq_scale_train_swa 1) unless the arch scales them too; only gemma3 is modeled.
@@ -460,7 +488,9 @@ MOE_DEFAULTS = {"qwen3moe": {"gating": 1, "norm_weights": True}, "qwen35moe": {"
                 # gpt-oss: SOFTMAX_WEIGHT (top-k of the biased logits, softmax over the k), LLM_FFN_SWIGLU_OAI_MOE
                 "gpt-oss": {"gating": 3, "norm_weights": False, "act": "swiglu_oai", "swiglu_alpha": 1.702, "swiglu_limit": 7.0},
                 # nemotron_h_moe: sigmoid (+ exp_probs_b selection bias), up-only experts with LLM_FFN_RELU_SQR
-                "nemotron_h_moe": {"gating": 2, "norm_weights": True, "act": "relu2"}}
+                "nemotron_h_moe": {"gating": 2, "norm_weights": True, "act": "relu2"},
+                # deepseek2 GGUFs without expert_gating_func: softmax (sigmoid for GLM-4.7 Lite), unnormalized weights
+                "deepseek2": {"gating": 2 if BLOCKS in (47, 48) and vocab == 154880 else 1, "norm_weights": False}}
 if A("expert_count"):
     d = MOE_DEFAULTS.get(arch, {})
     # granitemoe has no expert_feed_forward_length: feed_forward_length is the expert width
