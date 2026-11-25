@@ -105,7 +105,7 @@ if DRAFT and DRAFT["kind"] == "dflash":
     import gen_dflash  # noqa: E402
     _d = gen_dflash.config(a.drafter)
     DRAFT.update(gguf=os.path.abspath(a.drafter), layers=_d["layers"], kv_heads=_d["kv_heads"], head_dim=_d["head_dim"],
-                 taps=len(_d["target_layers"]), block_size=_d["block_size"], dspark=bool(_d.get("dspark")))
+                 taps=len(_d["target_layers"]), block_size=_d["block_size"], **({"dspark": True} if _d.get("dspark") else {}))
     # Untuned: depth 3 (at most block - 1). Verifying up to 4 tokens per span keeps the 4-token matvec, the same
     # summation as 1-token decode, so drafting changes no output; deeper verification takes the f16 WMMA
     # GEMM, whose rounding can flip near-ties (MoE routing amplifies them).
