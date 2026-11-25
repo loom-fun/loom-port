@@ -6,7 +6,6 @@
   const REASONS = [
     ['arch', 'New architecture', 'Port kernels: an agent extends the generator once per architecture'],
     ['tokenizer', 'No tokenizer.json found', 'Build the tokenizer from the GGUF, as llama.cpp does'],
-    ['duplicate', 'Duplicate entries in the target set', 'None'],
     ['chat', 'Chat template not derived', 'Generator chat-probe fixes'],
     ['feature', 'New feature in a known architecture', 'Generator features (non-causal attention, fused weights, ...)'],
     ['other', 'Other (generator limits, crashes)', 'Generator fixes (e.g. Gemma 3 RoPE scaling)'],
@@ -24,15 +23,15 @@
 
   const ref = section('reference'), cov = section('coverage'), hub = section('hub');
   const R = ref && ref.data, C = cov && cov.data, H = hub && hub.data;
-  const T = D.targets || { models: 500, distinct: 478 };
+  const T = D.targets || { models: 500 };
   const fun = R ? R.all.by_source['loom-fun'] : null;
-  const coverage = C ? C.ported / C.distinct : null;
+  const coverage = C ? C.ported / C.targets : null;
   const ratio = H ? H.reference.ratio_median : null;
 
   // ---- header figures
   const fig = (n, label, body, lo) => `<li><div class="hs-n">${label}<b class="${lo ? 'lo' : ''}">${n}</b></div><div class="hs-body"><p>${body}</p></div></li>`;
   $('heroFigs').innerHTML = [
-    C ? fig(pct(coverage), 'works OOB', `of the top ${T.models} text-generation models on Hugging Face convert to Loom automatically, with no LLM (${C.ported} of ${C.distinct} distinct models).`)
+    C ? fig(pct(coverage), 'works OOB', `of the top ${T.models} text-generation models on Hugging Face convert to Loom automatically, with no LLM (${C.ported} of ${C.targets} models).`)
       : fig(H ? `${H.cards.target}` : '–', 'uploaded', `of the top ${T.models} text-generation models on Hugging Face are on loom-draft. The coverage run hasn't reported yet.`, true),
     H && H.target && H.target.measured
       ? fig(times(H.target.speedup_median), 'vs llama.cpp', `median speedup over llama.cpp ROCm on a Strix Halo, across ${H.target.measured} measured models (faster on ${H.target.faster}).`)
@@ -47,7 +46,7 @@
 
   // ---- criteria
   const crit = (state, name, value) => `<div class="gate-row"><span class="badge ${state}">${state}</span><b>${name}</b><span>${value}</span></div>`;
-  const stoppedCount = C ? C.distinct - C.ported - (C.reasons.tokenizer || 0) : null;
+  const stoppedCount = C ? C.targets - C.ported - (C.reasons.tokenizer || 0) : null;
   $('criteriaList').innerHTML = [
     crit(!C ? 'pending' : C.seconds.median <= GOAL.seconds ? 'pass' : 'fail', 'Model conversion time is negligible',
       C ? `median ${sec(C.seconds.median)}, slowest ${sec(C.seconds.max)} per model; the whole set in ${Math.round(C.wall_seconds / 60)} min (goal: median under ${GOAL.seconds} s)` : 'awaiting the coverage run'),
@@ -55,9 +54,9 @@
       'Performance equal to or better than agentic generation',
       H ? `${H.reference.kinds.same_programs} of ${H.reference.published} loom-fun models get the exact same programs; ${H.reference.kinds.measured} with different programs were re-measured: median ${times(ratio)} of loom-fun's speedup (goal: at least ${times(GOAL.ratio)})` : 'awaiting the Hugging Face check'),
     crit('pass', 'No LLM step in programmatic generation',
-      `port makes no LLM call; it stops and lists what's needed instead${C ? ` (${stoppedCount} of ${C.distinct} target models stopped this run)` : ''}`),
+      `port makes no LLM call; it stops and lists what's needed instead${C ? ` (${stoppedCount} of ${C.targets} target models stopped this run)` : ''}`),
     crit(!C ? 'pending' : coverage >= GOAL.coverage ? 'pass' : 'pending', 'At least 80% of llama.cpp model coverage',
-      C ? `${C.ported}/${C.distinct} = ${pct(coverage)} of the distinct target models, all of them GGUFs llama.cpp runs (goal: ${pct(GOAL.coverage)}, then 95-100%)` : 'awaiting the coverage run'),
+      C ? `${C.ported}/${C.targets} = ${pct(coverage)} of the target models, all of them GGUFs llama.cpp runs (goal: ${pct(GOAL.coverage)}, then 95-100%)` : 'awaiting the coverage run'),
   ].join('');
 
   // ---- 03 reference set
@@ -121,8 +120,8 @@
     const list = C.not_ported_models.map(m => `<tr><td class="num">${m.rank}</td><td class="name"><b>${esc(m.repo)}</b></td><td>${esc(m.reason)}</td><td class="dim">${esc(m.detail || '')}</td></tr>`).join('');
     const t = H && H.target;
     $('covBody').innerHTML = kv([
-      [`${C.ported}/${C.distinct}`, `distinct models ported (${pct(coverage)})`],
-      [`${C.targets}`, `target entries, ${C.targets - C.distinct} of them duplicates`, true],
+      [`${C.ported}/${C.targets}`, `target models ported (${pct(coverage)})`],
+      [`${C.not_ported}`, 'not ported yet: the reasons and their fixes are below', true],
       [H ? `${H.cards.target}` : '–', 'target models uploaded to loom-draft'],
       [t ? `${t.measured}` : '–', t && t.measured ? `of them measured on DevLab: median ${times(t.speedup_median)} over llama.cpp, faster on ${t.faster}` : 'measured on DevLab so far', true],
     ]) + staleNote('coverage') + (C.partial ? '<p class="fine stale">This run covered only part of the target set.</p>' : '')

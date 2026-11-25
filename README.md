@@ -39,7 +39,7 @@ loom-next talks about two groups of models. They do different jobs, so it helps 
   all listed in `loom_next/support.json`. This is the set loom-next trusts, and the set to maintain. `port` builds a new model on
   its own only when everything that model needs is already in a reference model, and `evaluate` checks that every
   reference model still builds exactly as validated.
-* **The target set: the popular Hugging Face models loom-next aims to cover** (a list of 500, 478 of them distinct).
+* **The target set: the 500 popular Hugging Face models loom-next aims to cover.**
   It measures coverage: how many models `port` builds with no LLM. A target model that `port` builds is **ported**,
   which means it uses only what the reference set covers. It is not proven to work on a GPU until it is run there.
 
@@ -188,7 +188,7 @@ card is measured once more, in case the upload was fixed since, and skipped only
 ### The report page
 
 `docs/index.html` presents [report.md](report.md) with numbers that `report.yml` re-checks every 6 hours (or with
-`gh workflow run report.yml`). It runs `evaluate` on a GitHub runner, `port` on every distinct model of the target set
+`gh workflow run report.yml`). It runs `evaluate` on a GitHub runner, `port` on every model of the target set
 (`loom_next/targets.json`) on a DevLab Strix Halo runner, 10 at a time, and reads the loom-draft and loom-fun cards on
 Hugging Face. `docs/build_data.py` then writes `docs/assets/report-data.js` and commits it. If a job fails, its
 section keeps the previous values, and the page marks them as stale. The site is served by GitHub Pages from `main`,

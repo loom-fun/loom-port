@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""The target set's coverage: `port` on every distinct model of loom_next/targets.json, JOBS at a time, timed (no LLM).
+"""The target set's coverage: `port` on every model of loom_next/targets.json, JOBS at a time, timed (no LLM).
 
   report_coverage.py [--targets loom_next/targets.json] [--jobs 10] [--limit N] [--timeout 600] -o coverage.json
 
-Run from the repo root with corpus/ removed (port must not read it). A model is ported when port builds it with a full
-tokenizer.json. Every other model gets the reason of report.md's table, from the port log:
+Run from the repo root with corpus/ removed (port must not read it). Every entry counts as its own model. Entries whose
+Q4_K_M repo an earlier rank already has are ported once, and share that result ("same_repo_as": the earlier rank).
+A model is ported when port builds it with a full tokenizer.json. Every other model gets the reason of report.md's
+table, from the port log:
   arch       a new architecture (a `stop: port op arch:X` line)
   tokenizer  built, but no tokenizer.json matching the GGUF vocabulary was found (tokenizer_min.json only)
-  duplicate  an earlier rank has the same Q4_K_M repo
   chat       the only stops are about the chat block
   feature    a new feature of a known architecture (other `stop: port op` units)
   other      other generator warnings, a failed build, a timeout
@@ -25,7 +26,7 @@ import sys
 import tempfile
 import time
 
-REASONS = ("arch", "tokenizer", "duplicate", "chat", "feature", "other")
+REASONS = ("arch", "tokenizer", "chat", "feature", "other")
 
 
 def classify(status, log):
@@ -89,15 +90,14 @@ def main():
     models = json.load(open(a.targets, encoding="utf-8"))["models"]
     if a.limit:
         models = models[:a.limit]
-    first, todo, rows = {}, [], []
+    first, todo, shared = {}, [], []
     for m in models:
         if m["q4_repo"] in first:
-            rows.append({"rank": m["rank"], "model": m["model"], "repo": m["q4_repo"], "arch": m.get("arch"),
-                         "status": "duplicate", "ported": False, "reason": "duplicate",
-                         "detail": f"same repo as rank {first[m['q4_repo']]}", "seconds": None})
+            shared.append(m)
         else:
             first[m["q4_repo"]] = m["rank"]
             todo.append(m)
+    rows = []
 
     root = tempfile.mkdtemp(prefix="report-coverage-")
     started, t0 = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), time.time()
@@ -115,28 +115,32 @@ def main():
                   f"{r['seconds'] or '-':>6}s #{r['rank']} {r['repo']}  {r['detail'] or ''}", flush=True)
     wall = round(time.time() - t0, 1)
     shutil.rmtree(root, ignore_errors=True)
+    by_rank = {r["rank"]: r for r in rows}
+    for m in shared:
+        rows.append(by_rank[first[m["q4_repo"]]] | {"rank": m["rank"], "model": m["model"], "arch": m.get("arch"),
+                                                   "same_repo_as": first[m["q4_repo"]], "seconds": None})
     rows.sort(key=lambda r: r["rank"])
 
     ported = [r for r in rows if r["ported"]]
-    secs = [r["seconds"] for r in ported]
+    secs = [r["seconds"] for r in ported if r["seconds"] is not None]
     by_reason = collections.Counter(r["reason"] for r in rows if not r["ported"])
     archs = collections.Counter(r["detail"] for r in rows if r["reason"] == "arch")
     summary = {
-        "started": started, "wall_seconds": wall, "jobs": a.jobs, "targets": len(models), "distinct": len(todo),
+        "started": started, "wall_seconds": wall, "jobs": a.jobs, "targets": len(models), "repos": len(todo),
         "ported": len(ported), "not_ported": len(rows) - len(ported),
         "reasons": {k: by_reason.get(k, 0) for k in REASONS},
         "new_archs": {"count": len(archs), "models": sum(archs.values()),
                       "top": [{"arch": k, "models": v} for k, v in archs.most_common(11)]},
         "seconds": {"median": statistics.median(secs) if secs else None, "p90": pct(secs, 0.9),
                     "max": max(secs) if secs else None, "min": min(secs) if secs else None,
-                    "per_model_wall": round(wall / len(ported), 1) if ported else None,
+                    "per_model_wall": round(wall / len(secs), 1) if secs else None,
                     "all": sorted(secs)},
     }
     json.dump({"summary": summary, "models": rows}, open(a.o, "w", encoding="utf-8"), indent=1)
     print(json.dumps({k: v for k, v in summary.items() if k != "seconds"} | {"seconds": {k: v for k, v in summary["seconds"].items() if k != "all"}}, indent=1))
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-            f.write(f"## Target set coverage\n\nported {len(ported)}/{len(models)} ({len(todo)} distinct) in {wall:.0f} s, "
+            f.write(f"## Target set coverage\n\nported {len(ported)}/{len(models)} ({len(todo)} Q4_K_M repos) in {wall:.0f} s, "
                     f"{a.jobs} at a time; median {summary['seconds']['median']} s, slowest {summary['seconds']['max']} s\n\n"
                     + "".join(f"- {k}: {v}\n" for k, v in summary["reasons"].items()))
 

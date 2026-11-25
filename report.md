@@ -41,20 +41,20 @@ All of the work below was done on a single STX Halo machine:
 Two sets of models are used below:
 * **The reference set:** the 57 models validated on a GPU (the 52 on loom-fun and 5 validated by loom-next), kept in
   `corpus/`. loom-next trusts these, and `port` only builds new models out of what they cover.
-* **The target set:** 500 popular Hugging Face models (478 distinct) used to measure coverage. A target model that
+* **The target set:** 500 popular Hugging Face models used to measure coverage. A target model that
   `port` builds with no LLM is **ported**. It isn't proven to work on a GPU until it is run there.
 
 Results:
 
 * 52/52 models available on loom-fun can be generated programatically with loom-next with identical performance.
 
-* 300 of the 500 target models were ported and uploaded to hf (https://huggingface.co/loom-draft).
+* 337 of the 500 target models (67%) were ported. 319 of them are uploaded to hf (https://huggingface.co/loom-draft).
 
-* All 300 ported models can be tested by running Lemonade on branch `dholanda/loom_next`
+* All 319 uploaded models can be tested by running Lemonade on branch `dholanda/loom_next`
 
 ### Conversion time
 
-All 300 ported models were generated in <20min on a single STX Halo. That is one model every 4s. During this experiment, 10 conversions ran in parallel. median conversion time was 33s, slowest 73s. I believe we can cut this in half or more by simply converting the entire stack to `c`.
+The whole target set was converted in under 4 min on a single STX Halo, 10 conversions in parallel. That is one ported model every 0.7s. Median conversion time was 4.8s, slowest 19s. I believe we can cut this in half or more by simply converting the entire stack to `c`.
 
 ### FAQ
 
@@ -72,14 +72,13 @@ All 300 ported models were generated in <20min on a single STX Halo. That is one
 
 | Why not converted | Models | Fix |
 | --- | --- | --- |
-| New architecture | 88 | Port kernels (45 archs; top 11 cover 52 models) |
-| No tokenizer.json found | 43 | Build the tokenizer from the GGUF, as llama.cpp does |
-| Duplicate entries in the target set | 22 | None (478 distinct models) |
-| Chat template not derived | 18 | Generator chat-probe fixes |
-| New feature in a known architecture | 16 | Generator features (non-causal attention, fused weights, ...) |
-| Other (generator limits, crashes) | 13 | Generator fixes (e.g. Gemma 3 RoPE scaling) |
-| **Total** | **200** | |
+| New architecture | 58 | Port kernels (39 archs; top 11 cover 30 models) |
+| No tokenizer.json found | 49 | Build the tokenizer from the GGUF, as llama.cpp does |
+| Chat template not derived | 22 | Generator chat-probe fixes |
+| New feature in a known architecture | 22 | Generator features (non-causal attention, fused weights, ...) |
+| Other (generator limits, crashes) | 12 | Generator fixes (e.g. Gemma 3 RoPE scaling) |
+| **Total** | **163** | |
 
 ### Opens
-* Not all 300 ported models uploaded to HF had a tokenizer.json attatched to the original model. We had to manually search for one in some models. This step can also be done programatically in the future the same way llama.cpp does it.
+* Not all 319 models uploaded to HF had a tokenizer.json attatched to the original model. We had to manually search for one in some models. This step can also be done programatically in the future the same way llama.cpp does it.
 
