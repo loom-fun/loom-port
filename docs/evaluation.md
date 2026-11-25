@@ -1,6 +1,6 @@
 # The reference-set evaluation
 
-The reference set is the 57 models of `loom_next/support.json` (their test data is in `corpus/`): every one was run on
+The reference set is the 65 models of `loom_next/support.json` (their test data is in `corpus/`): every one was run on
 a GPU and passed the kernel tests and gates. It is different from the target set, the popular Hugging Face models
 loom-next aims to cover (see [Two sets of models](../README.md#two-sets-of-models)). This page is about the reference
 set: it checks that the generator still builds each reference model exactly as validated. It doesn't measure coverage
@@ -14,8 +14,8 @@ loom-fun publishes 53 packages. The 53rd, amd-Qwen3.8-27B-Quark-AWQ-MXFP4, is bu
 rather than a GGUF, so it isn't part of the corpus.
 
 `evaluate` rebuilds every model of the reference set, `loom_next/support.json`, the one list that `port` also reads:
-the 52 published ones, and the 5 ports loom-next validated on hardware itself (`record`). The results below are for the
-52 published models; the 5 others are [further down](#the-ports-loom-next-validated).
+the 52 published ones, and the 13 ports loom-next validated on hardware itself (`record`). The results below are for the
+52 published models; the 13 others are [further down](#the-ports-loom-next-validated).
 
 ## Results
 
@@ -116,23 +116,34 @@ Two kinds of values were not derivable and are recorded as data:
 
 ## The ports loom-next validated
 
-Five models were ported with `port --unvalidated`, run on a Strix Halo (gfx1151) and recorded once their kernel tests
-and gates passed: LFM2-1.2B, LFM2-350M, granite-4.1-3b, Ministral-3-3B-Instruct-2512 and Qwen3-VL-30B-A3B-Instruct.
+Thirteen models were ported with `port --unvalidated`, run on a Strix Halo (gfx1151) and recorded once their kernel
+tests and gates passed:
+
+* LFM2-1.2B, LFM2-350M, granite-4.1-3b, Ministral-3-3B-Instruct-2512 and Qwen3-VL-30B-A3B-Instruct.
+* GLM-4-9B-0414, SmolLM3-3B, granite-3.1-1b-a400m-instruct, gemma-2-2b-it, gemma-2-9b-it, gemma-2-27b-it,
+  Phi-4-mini-instruct and Phi-3.5-mini-instruct.
+
 `evaluate` compares each with the package that passed, rebuilt with `port` at the commit that recorded it: its
 `llm_config.json` is the one recorded then, key for key.
 
 | published inputs given back (`--use`) | kernels identical | `model.json` presets identical |
 |---|---|---|
-| none: exactly what `port` builds today | 0/5 | 0/5 |
-| `all` | **5/5** | **5/5** |
+| none: exactly what `port` builds today | 8/13 | 8/13 |
+| `all` | **13/13** | **13/13** |
 
-Each difference is an input `port` no longer has. Four were built with the context, pool and prefill chunk of a
-published model `port` took them from at the time, where it now uses build.py's defaults. Qwen3-VL-30B was validated
-text-only, and `port` now derives a vision block from its mmproj header.
+Each difference is an input `port` no longer has, all among the first five. Four were built with the context, pool and
+prefill chunk of a published model `port` took them from at the time, where it now uses build.py's defaults.
+Qwen3-VL-30B was validated text-only, and `port` now derives a vision block from its mmproj header.
 
-Judged as if new, `port` would stop on 3 of them, the only validated model of their architecture: granite, mistral3
-(Ministral) and qwen3vlmoe (Qwen3-VL-30B). The two LFM2 models cover each other. With the 52 published models, that
-makes 12/57.
+Judged as if new, `port` would stop on 7 of them:
+
+* 6 are the only validated model of their architecture: granite, mistral3 (Ministral), qwen3vlmoe (Qwen3-VL-30B),
+  glm4, smollm3 and granitemoe.
+* gemma-2-9b-it is the only one with an f16 head of its shape (`mv:f16:3584:256000`, its GGUF keeps the embeddings in
+  f16).
+
+The two LFM2 models cover each other, and so do the two phi3 models and the other Gemma 2 models. With the 52
+published models, that makes 16/65.
 
 ## What `port` reads
 
@@ -213,18 +224,18 @@ Measured on one desktop (32-thread CPU, Windows), with no GPU involved.
 From the repo root (see the [setup](../README.md#setup)):
 
 ```bash
-python -m loom_next evaluate                          # as port builds: 43/57 (published 43/52, loom-next 0/5)
-python -m loom_next evaluate --use tuning,build       # 56/57 (published 52/52, loom-next 4/5: Qwen3-VL-30B's vision)
-python -m loom_next evaluate --use all                # the regression check: 57/57
+python -m loom_next evaluate                          # as port builds: 51/65 (published 43/52, loom-next 8/13)
+python -m loom_next evaluate --use tuning,build       # 64/65 (published 52/52, loom-next 12/13: Qwen3-VL-30B's vision)
+python -m loom_next evaluate --use all                # the regression check: 65/65
 ```
 
 Each run ends with a summary like:
 
 ```
 validated inputs given back: none (exactly what port builds)
-generator alone, identical to the validated package: 43/57 (loom-fun 43/52, loom-next 0/5)
-model.json presets (default + per device) identical to the validated ones: 2/57; of the 55 that differ, 55 were built from other inputs than the validated package; unexplained: []
-port would stop for a review, judged as if new: 12/57 (4 of them not identical)
+generator alone, identical to the validated package: 51/65 (loom-fun 43/52, loom-next 8/13)
+model.json presets (default + per device) identical to the validated ones: 10/65; of the 55 that differ, 55 were built from other inputs than the validated package; unexplained: []
+port would stop for a review, judged as if new: 16/65 (4 of them not identical)
 not identical and not stopped: 10, 10 of them built from other inputs than the validated package (drafter, build settings, tuning, vision); unexplained: []
 ```
 

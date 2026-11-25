@@ -3,7 +3,7 @@
 #
 # Generalized from the Muse Glimmer 30B port; end-to-end validated (llama.cpp
 # golden, 1k-32k prompts) on Qwen3-0.6B. Supported:
-#   * head_dim 64, 128 or 256, any query/KV head counts with heads % kv_heads == 0
+#   * head_dim a multiple of 32 up to 256, any query/KV head counts with heads % kv_heads == 0
 #   * q/k/v projection biases (qwen2: cfg attn_bias, added by g_qk_rope_store)
 #   * GGUF weight formats in formats.py (q4_k, q5_k, q6_k, q8_0, q5_0, ...; mixed per tensor is fine)
 #   * RMSNorm, SwiGLU FFN, NeoX or interleaved ("norm") RoPE, optional per-head
@@ -81,10 +81,11 @@ G = QH // KVH                             # query heads per KV head (waves per a
 # Prefill flash attention (gen_flash2.py) tiles head_dim over 32*G lanes: it needs a power-of-two group.
 # Otherwise (Qwen3.8: 6) every prefill token takes the listed split-K path (correct, slower prefill).
 NO_FLASH = os.environ.get("NO_FLASH2") == "1"
-assert D in (64, 128, 256), "attention kernels support head_dim 64, 128 or 256 (lane l owns dims l, l+32, ...)"
+assert D % 32 == 0 and D <= 256, "attention kernels support head_dim a multiple of 32 up to 256 (lane l owns dims l, l+32, ...)"
 DL = D // 32                              # head dims per lane in the attention kernels
 RD = CFG.get("rope_dims") or D            # rotary dims (partial RoPE rotates the first RD dims)
-assert RD % 64 == 0 and RD <= D, "rope_dims must be a multiple of 64"
+assert RD % 2 == 0 and RD <= D, "rope_dims must be even and at most head_dim"
+ROPE_ATTN = float(CFG.get("rope_attn_factor") or 1.0)   # cos / sin scale of the rotated dims (rope_attn_scale)
 assert QH % KVH == 0 and G <= 16, "need heads % kv_heads == 0 and at most 16 query heads per KV head"
 assert HG <= 256 and H % 32 == 0, "hidden must be a multiple of 32 and at most 8192"
 import attn_rules  # noqa: E402  decode attention variants (ATTN_* env), shared with make_kernel_tests.py
@@ -98,6 +99,11 @@ FUSED_Q = GATE == "fused_q"
 HEAD_GATE = GATE == "per_head"
 # Attention layers project q | k | v with one fused attn_qkv tensor (spark2_5); g_split_qkv splits the rows.
 QKV_FUSED = bool(CFG.get("attn_qkv", False))
+# Dense FFN with one ffn_up tensor of 2 * ffn rows, [gate | up] (phi3, glm4: llama.cpp build_ffn with no ffn_gate and
+# LLM_FFN_SWIGLU splits the projection in halves): one projection into %fu, then g_swiglu_split writes silu(gate) * up.
+GATE_UP = bool(CFG.get("ffn_gate_up", False))
+ATTN_SOFTCAP = float(CFG.get("attn_softcap") or 0.0)   # gemma2: attention scores soft-capped (attn_softcap())
+assert not GATE_UP or (FF_UNIFORM and FF % 4 == 0 and CFG.get("ffn_act") != "gelu"), "ffn_gate_up: one SwiGLU FFN width, a multiple of 4"
 GELU = CFG.get("ffn_act") == "gelu"      # GEGLU FFN (gelu-tanh, llama.cpp LLM_FFN_GELU) instead of SwiGLU
 RECUR = set(CFG.get("recurrent_layers", []))  # gated delta-net layers (hybrid models)
 GDN = gdn_geometry(CFG) if RECUR else None
@@ -2302,6 +2308,18 @@ def yarn_scale(j, y, rd, theta):
   %sr{j}m = scalar.mulf %sr{j}, %ymsc{j} : f32"""
 
 
+def rope_attn_scale(j, yarn):
+    """ROPE_ATTN (cfg rope_attn_factor; llama.cpp rope.scaling.attn_factor without YaRN, Phi-4-mini's LongRoPE): cos / sin
+    of the rotated dims times it (%cr{j}a / %sr{j}a); the pass-through dims are not scaled."""
+    if ROPE_ATTN == 1.0:
+        return ""
+    assert not yarn, "rope_attn_factor with YaRN: the factor is folded into the YaRN attn_factor"
+    return f"""
+  %rat{j} = scalar.constant {ROPE_ATTN!r} : f32
+  %cr{j}a = scalar.mulf %cr{j}, %rat{j} : f32
+  %sr{j}a = scalar.mulf %sr{j}, %rat{j} : f32"""
+
+
 def attn_temp():
     """%at_v: this token's attention temperature (ATTN_TEMP). k = floor(pos / floor) takes at most 262144 / floor + 1
     values (the context bound), each llama.cpp's float of log(k + 1) * scale + 1 computed here in double."""
@@ -2331,7 +2349,65 @@ def qk_rope(rd=None, theta=None, name="g_qk_rope_store", factors=FREQ_FACTORS, y
     layers with their own RoPE (sliding layers, qk_rope_swa)."""
     rd, theta = rd or RD, theta or THETA
     n = DL
-    if ROPE == "neox":
+    rope_on = {}   # pair -> its rotate condition when some lanes pass that slot through (default %apply_rope)
+    if ROPE == "neox" and rd % 64 and 2 * -(-(rd // 2) // 32) > n:
+        # More rotary pairs than fit the D/32 slots (Phi-3: head_dim 96, all rotated, 48 pairs): slot k holds pair
+        # 32k + lane % c (c = the pairs left), so the lanes past c recompute another lane's pair and store the same values;
+        # the pass-through dims likewise. Duplicate dims would count twice in a head's norm.
+        assert not QK_NORM, f"rope_dims {rd} of head_dim {D}: duplicated slots with QK norm"
+        P, dims, dim_defs, freq_idx, pairs, owned = rd // 2, [], "", [], [], set()
+
+        def dim(s, start, c):   # %d{s} = start + lane % c
+            nonlocal dim_defs
+            owned.update(start + l % c for l in range(32))
+            dim_defs += (f"  %d{s}m = index.constant {c} : index\n  %d{s}r = index.rem %lane, %d{s}m : index\n"
+                         f"  %d{s}o = index.constant {start} : index\n  %d{s}s = index.add %d{s}r, %d{s}o : index\n"
+                         f"  %d{s} = index.assume %d{s}s [range(%d{s}s, 0, {D - 1})] : index\n")
+            dims.append(f"%d{s}")
+        for k in range(-(-P // 32)):
+            c = min(32, P - 32 * k)
+            s = len(dims)
+            dim(s, 32 * k, c); dim(s + 1, 32 * k + P, c)
+            freq_idx.append(f"%d{s}"); pairs.append((s, s + 1, k))
+        for m in range(-(-(D - rd) // 32)):
+            dim(len(dims), rd + 32 * m, min(32, D - rd - 32 * m))
+        n = len(dims)
+        assert owned == set(range(D)), f"rope_dims {rd}: lanes do not cover each dim"
+        ln_scale = 2.0 * math.log(theta) / rd
+    elif ROPE == "neox" and rd % 64:
+        # rd/2 not a multiple of 32 (Phi-4-mini: 96 of 128): pair p = (p, p + rd/2) stays in lane p % 32 (slots 2k, 2k+1
+        # for k = p // 32); lanes past the last pair hold pass-through dims there, the other slots the rest
+        P, npk = rd // 2, -(-(rd // 2) // 32)
+        assert 2 * npk <= n, f"rope_dims {rd}: {npk} rotary pairs per lane do not fit {n} dims"
+        dims, dim_defs, freq_idx, pairs, base, owned = [None] * n, "", [], [], rd, []
+
+        def dim(s, a, c=32, b=None):   # %ds = lane + a for lane < c, else lane + b
+            nonlocal dim_defs
+            owned.extend(l + a if l < c else l + b for l in range(32))
+            dim_defs += f"  %d{s}ca = index.constant {a} : index\n  %d{s}a = index.add %lane, %d{s}ca : index\n"
+            if c == 32:
+                dims[s] = f"%d{s}a"
+                return
+            dim_defs += (f"  %d{s}cb = index.constant {b} : index\n  %d{s}b = index.add %lane, %d{s}cb : index\n"
+                         f"  %d{s}s = scf.select %rope_lane{c}, %d{s}a, %d{s}b : index\n"
+                         f"  %d{s} = index.assume %d{s}s [range(%d{s}s, 0, {D - 1})] : index\n")
+            dims[s] = f"%d{s}"
+        for k in range(npk):
+            c = min(32, P - 32 * k)
+            if c < 32:
+                dim_defs += (f"  %rope_lanes{c} = index.constant {c} : index\n  %rope_lane{c} = index.cmp ult, %lane, %rope_lanes{c} : index\n"
+                             f"  %rope_on{c}a = scalar.cmpi ne, %rope, %c0_i32 : i32\n  %rope_on{c} = scalar.andi %rope_on{c}a, %rope_lane{c} : i1\n")
+                rope_on[k] = f"%rope_on{c}"
+            dim(2 * k, 32 * k, c, base - c)
+            dim(2 * k + 1, 32 * k + P, c, base + 32 - 2 * c)
+            base += 2 * (32 - c)
+            freq_idx.append(dims[2 * k] if c == 32 else f"%d{2 * k}a")
+            pairs.append((2 * k, 2 * k + 1, k))
+        for s in range(2 * npk, n):
+            dim(s, base); base += 32
+        assert sorted(owned) == list(range(D)), f"rope_dims {rd}: lanes do not own each dim once"
+        ln_scale = 2.0 * math.log(theta) / rd
+    elif ROPE == "neox":
         dims = ["%lane"] + [f"%d{j}" for j in range(1, n)]
         dim_defs = "".join(f"  %d{j}c = index.constant {32 * j} : index\n  %d{j} = index.add %lane, %d{j}c : index\n" for j in range(1, n))
         half = rd // 64  # pair offset in lanes-of-32 units
@@ -2339,14 +2415,20 @@ def qk_rope(rd=None, theta=None, name="g_qk_rope_store", factors=FREQ_FACTORS, y
         pairs = [(j, j + half, j) for j in range(half)]
         ln_scale = 2.0 * math.log(theta) / rd   # angle = position * exp(-d * 2 ln(theta) / RD)
     else:
-        assert rd == D, "interleaved RoPE rotates the whole head"
+        # partial (glm4: 64 of 128): lanes owning dims >= rd pass through (cos 1, sin 0 by %rope_on)
+        assert rd % n == 0, "interleaved RoPE rotates whole lanes"
         npair = n // 2
         dims = [f"%e{i}" for i in range(n)]
         dim_defs = "  %c1 = index.constant 1 : index\n" + "".join(f"  %c{i} = index.constant {i} : index\n" for i in range(5, n))
         dim_defs += f"  %e0 = index.mul %lane, %c{n} : index\n" + "".join(f"  %e{i} = index.add %e0, %c{i} : index\n" for i in range(1, n))
         dim_defs += f"  %f0 = index.mul %lane, %c{npair} : index\n" + "".join(f"  %f{i} = index.add %f0, %c{i} : index\n" for i in range(1, npair))
         freq_idx = [f"%f{i}" for i in range(npair)]; pairs = [(2 * i, 2 * i + 1, i) for i in range(npair)]
-        ln_scale = math.log(theta) / (D // 2)
+        ln_scale = math.log(theta) / (rd // 2)
+    part = ROPE != "neox" and rd < D
+    rope_on_all = "%rope_on" if part else "%apply_rope"
+    if part:
+        dim_defs += (f"  %rope_lanes = index.constant {rd // n} : index\n  %rope_lane = index.cmp ult, %lane, %rope_lanes : index\n"
+                     f"  %rope_on0 = scalar.cmpi ne, %rope, %c0_i32 : i32\n  %rope_on = scalar.andi %rope_on0, %rope_lane : i1\n")
     yt = ", ".join(["f32"] * n)
     xs = ", ".join(f"%x{i}" for i in range(n))
     t = [f"""
@@ -2409,9 +2491,9 @@ kernel.def export("{name}") @{name}(%tokens: index) {{
   %wr{j} = scalar.mulf %tf{j}, %two_pi : f32
   %an{j} = scalar.subf %ra{j}, %wr{j} : f32
   %cr{j} = scalar.cosf<afn> %an{j} : f32
-  %sr{j} = scalar.sinf<afn> %an{j} : f32{yarn_scale(j, yarn, rd, theta)}
-  %cos{j} = scf.select %apply_rope, %cr{j}{"m" if yarn else ""}, %one_f : f32
-  %sin{j} = scf.select %apply_rope, %sr{j}{"m" if yarn else ""}, %zero_f : f32""")
+  %sr{j} = scalar.sinf<afn> %an{j} : f32{yarn_scale(j, yarn, rd, theta)}{rope_attn_scale(j, yarn)}
+  %cos{j} = scf.select {rope_on.get(j, rope_on_all)}, %cr{j}{"m" if yarn else ""}{"a" if ROPE_ATTN != 1.0 else ""}, %one_f : f32
+  %sin{j} = scf.select {rope_on.get(j, rope_on_all)}, %sr{j}{"m" if yarn else ""}{"a" if ROPE_ATTN != 1.0 else ""}, %zero_f : f32""")
     if ATTN_TEMP:
         t.append(attn_temp())
     t.append(f"""  %q_view = buffer.view %q[%zero] : buffer -> view<[%tokens]x{QH}x{D}xf32>
@@ -4604,6 +4686,8 @@ def head_iq_body(TG, fmt, R, waves, rb, perm=False):
 USED_MV = set()      # (fmt, K, swiglu, TG) default-row (R=16) decode matrix-vector kernels the model launches
 USED_MV_R = set()    # (fmt, K, swiglu, R, TG) adaptive-row variants
 NVAL = {"%nQH": QH, "%nQKV": (QH + 2 * KVH) * D, "%nH": H, "%nFF": FF, **({} if FF_UNIFORM else {f"%nFF{w}": w for w in set(FFL)}), "%nKV": KVH * D, "%nQ": QH * D, "%nQ2": 2 * QH * D, "%nFS": FS}
+if GATE_UP:
+    NVAL["%nFF2"] = 2 * FF
 NVAL.update({f"%nQ{h}": h * D for h in NARROW} | {f"%nQH{h}": h for h in NARROW})   # narrower layer_heads layers
 if GDN:
     NVAL.update({"%nC": GDN["C"], "%nVD": GDN["VD"], "%nHV": GDN["HV"]})
@@ -5225,6 +5309,82 @@ kernel.def export("g_silu_mul") @g_silu_mul(%tokens: index) {
   kernel.return
 }
 """
+
+
+def attn_softcap(text):
+    """Gemma 2's attention logit softcap (cfg attn_softcap; llama.cpp attn_soft_cap): every score s, after the query scale
+    and before the causal / window mask, becomes cap * tanh(s / cap) = 2 cap * logistic(2 s / cap) - cap. Rewrites the
+    split kernels' scalar scores (%s{i} = select(%ok{i}, %sr{i}, -big)) and the flash kernels' scaled tiles
+    (%sc{i} = %s.. * %scale_v); every kernel that computes attention scores must have been rewritten."""
+    import re
+    ki, ko, kn = repr(2.0 / ATTN_SOFTCAP), repr(2.0 * ATTN_SOFTCAP), repr(-ATTN_SOFTCAP)
+
+    def split(m):
+        ind, i = m.group(1), m.group(2)
+        return (f"{ind}%sr{i}_ki = scalar.constant {ki} : f32\n{ind}%sr{i}_ko = scalar.constant {ko} : f32\n"
+                f"{ind}%sr{i}_kn = scalar.constant {kn} : f32\n{ind}%sr{i}_d = scalar.mulf %sr{i}, %sr{i}_ki : f32\n"
+                f"{ind}%sr{i}_g = scalar.logisticf<afn> %sr{i}_d : f32\n{ind}%sr{i}_c = scalar.fmaf %sr{i}_g, %sr{i}_ko, %sr{i}_kn : f32\n"
+                f"{ind}%s{i} = scf.select %ok{i}, %sr{i}_c, %neg_big : f32")
+
+    def flash(m):
+        ind, i, x, ty = m.groups()
+        c = lambda nm, v: f"{ind}%{i}_{nm}s = scalar.constant {v} : f32\n{ind}%{i}_{nm} = vector.splat %{i}_{nm}s : {ty}\n"
+        return (f"{ind}%{i}_r = vector.mulf {x}, %scale_v : {ty}\n" + c("ki", ki) + c("ko", ko) + c("kn", kn)
+                + f"{ind}%{i}_d = vector.mulf %{i}_r, %{i}_ki : {ty}\n{ind}%{i}_g = vector.logisticf<afn> %{i}_d : {ty}\n"
+                f"{ind}%{i} = vector.fmaf %{i}_g, %{i}_ko, %{i}_kn : {ty}")
+    parts = re.split(r"(?m)^(?=kernel\.def )", text)
+    for j, p in enumerate(parts):
+        name = re.match(r'kernel\.def (?:target\(@\w+\) )?export\("(\w+)"\)', p)
+        if not name or not re.search(r"attention_(split|flash2)|_attention\b|_attention_", name.group(1)) or "combine" in name.group(1):
+            continue
+        q, n1 = re.subn(r"(?m)^( *)%s(\d+) = scf\.select %ok\2, %sr\2, %neg_big : f32$", split, p)
+        # flash2's second token subtile (TS = 2) scales its tiles as %sc{kb}_pt
+        q, n2 = re.subn(r"(?m)^( *)%(sc\d+(?:_[a-z]+)?) = vector\.mulf (%\w+), %scale_v : (vector<\d+xf32>)$", flash, q)
+        scores = "%neg_big" in p and ("%scale_v" in p or "%sr0" in p)
+        assert n1 + n2 or not scores, f"attn_softcap: no score site found in {name.group(1)} (a new attention variant: extend attn_softcap)"
+        left = [ln for ln in re.findall(r"(?m)^ *(%sc\w*) = vector\.mulf %\w+, %scale_v\b", q) if not ln.endswith("_r")]
+        assert not left, f"attn_softcap: scores {left} in {name.group(1)} not soft-capped (extend attn_softcap)"
+        parts[j] = q
+    return "".join(parts)
+
+
+def swiglu_split():
+    """g_swiglu_split (GATE_UP): f[t, c] = silu(gu[t, c]) * gu[t, FF + c], the halves of a fused [gate | up] projection,
+    with g_silu_mul's ops; FF is static, so the bounds hold without the launch (kernel-testable)."""
+    f4 = FF // 4
+    return f"""
+// f[t, c] = silu(gu[t, 0, c]) * gu[t, 1, c]: one ffn_up projection of 2 x {FF} channels, [gate | up] (cfg ffn_gate_up).
+kernel.def export("g_swiglu_split") @g_swiglu_split(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
+}} launch(%tokens_arg: index, %gu: buffer, %f: buffer) {{
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %token_id = kernel.workgroup.id<x> : index
+  %token = index.assume %token_id [lt(%token_id, %tokens)] : index
+  %lane_id = kernel.workitem.id<x> : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 255)] : index
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1i = index.constant 1 : index
+  %c256s = index.constant 256 : index
+  %n4 = index.constant {f4} : index
+  %gu_view = buffer.view %gu[%zero] : buffer -> view<[%tokens]x2x{f4}x4xf32>
+  %f_view = buffer.view %f[%zero] : buffer -> view<[%tokens]x{f4}x4xf32>
+  scf.for %cv = [%lane to %n4 step %c256s] {{
+    %c = index.assume %cv [range(%cv, 0, {f4 - 1})] : index
+    %g = vector.load %gu_view[%token, %c0, %c, %c0] : view<[%tokens]x2x{f4}x4xf32> -> vector<4xf32>
+    %v = vector.load %gu_view[%token, %c1i, %c, %c0] : view<[%tokens]x2x{f4}x4xf32> -> vector<4xf32>
+    %sg = vector.logisticf<afn> %g : vector<4xf32>
+    %s = vector.mulf %g, %sg : vector<4xf32>
+    %o = vector.mulf %s, %v : vector<4xf32>
+    vector.store %o, %f_view[%token, %c, %c0] : vector<4xf32>, view<[%tokens]x{f4}x4xf32>
+  }}
+  kernel.return
+}}
+"""
+
+
 BIAS_ADD = """
 // y[t, c] += b[c] over the hidden row of each token (the attention output projection's bias, cfg attn_out_bias).
 kernel.def export("g_bias_add") @g_bias_add(%tokens: index) {
@@ -5372,7 +5532,7 @@ func.def inline @g_span_output_row(%metadata: buffer, %spans: index, %span: inde
 # 2k/8k/32k; Qwen3.8-27B and Bolt tie; Flint -4 % at 8k. An explicit GEMM_N_FASTEST still wins.
 if "gemm_n_fastest" in CFG:
     os.environ.setdefault("GEMM_N_FASTEST", "1" if CFG["gemm_n_fastest"] else "0")
-LAST_OUT_SAFE = r"g_row_scale_f16|g_gemm_\w+|g_mv_\w+|g_post_add_norm|g_silu_mul|g_bias_add"   # row-local post-attention kernels
+LAST_OUT_SAFE = r"g_row_scale_f16|g_gemm_\w+|g_mv_\w+|g_post_add_norm|g_silu_mul|g_swiglu_split|g_bias_add"   # row-local post-attention kernels
 ANCHOR_POST_ATTN = "  scf.if %gemm {\n    kernel.launch @g_row_scale_f16[%t](%t, %nQ, %o, %s_o, %o16)"
 
 
@@ -5441,7 +5601,8 @@ def last_out_select(text):
   %hs = buffer.alloca<global> align(256) %xs_size : buffer
   %os = buffer.alloca<global> align(256) %os_size : buffer
   %fs = buffer.alloca<global> align(256) %fs_size : buffer
-""" + ("  %fus = buffer.alloca<global> align(256) %fs_size : buffer\n" if MIXED_FFN else "") + """  %s_hs = buffer.alloca<global> align(256) %ss_size : buffer
+""" + ("  %fus = buffer.alloca<global> align(256) %fs_size : buffer\n" if MIXED_FFN and not GATE_UP else "") + (
+        "  %fs2_size = index.add %fs_size, %fs_size : offset\n  %fus = buffer.alloca<global> align(256) %fs2_size : buffer\n" if GATE_UP else "") + """  %s_hs = buffer.alloca<global> align(256) %ss_size : buffer
   %s_os = buffer.alloca<global> align(256) %ss_size : buffer
   %s_fs = buffer.alloca<global> align(256) %ss_size : buffer
   %hs16 = buffer.alloca<global> align(256) %hs16_size : buffer
@@ -5567,7 +5728,9 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %v = buffer.alloca<global> align(256) %kv_size : buffer
   %info = buffer.alloca<global> align(256) %info_size : buffer
   %f = buffer.alloca<global> align(256) %ffn_size : buffer
-{"  %fu = buffer.alloca<global> align(256) %ffn_size : buffer" + chr(10) if MIXED_FFN else ""}  %partials = buffer.alloca<global> align(256) %partial_size : buffer
+{"  %fu = buffer.alloca<global> align(256) %ffn_size : buffer" + chr(10) if MIXED_FFN and not GATE_UP else ""}{
+"  %nFF2 = index.constant " + str(2 * FF) + " : index" + chr(10) + "  %ffn2_size = index.add %ffn_size, %ffn_size : offset" + chr(10)
++ "  %fu = buffer.alloca<global> align(256) %ffn2_size : buffer" + chr(10) if GATE_UP else ""}  %partials = buffer.alloca<global> align(256) %partial_size : buffer
   // 64 splits per head for decode, 16 for the prefill fallback.
   %c64 = index.constant 64 : index
   // NO_GEMM=1 (diagnostic build): %c_never keeps every epoch on the decode kernels.
@@ -5669,7 +5832,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
         T = [f"  // ---- layer {i}{kind}\n  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, %nH, %h, %s_h, %h16) : [index](index, index, buffer, buffer, buffer)\n  }}\n",
              f"  %layer_{i} = index.constant {attn_ordinal.get(i, gdn_ordinal.get(i)) if ordinal is None else ordinal} : index\n  %sliding_{i} = scalar.constant {1 if i in sliding else 0} : i32\n  %rope_{i} = scalar.constant {0 if i in nope else 1} : i32\n"]
         if i not in MOE_LAYERS:
-            T += [par("w_gate", "ffn_gate"), par("w_up", "ffn_up"), par("w_down", "ffn_down")]
+            T += ([] if GATE_UP else [par("w_gate", "ffn_gate")]) + [par("w_up", "ffn_up"), par("w_down", "ffn_down")]
         T += [par("ffn_norm", FFN_NORM, f"view<{H}xf32>")]
         if SINKS:
             T.append(par("sinks", "attn_sinks", f"view<{QH}xf32>"))
@@ -5746,8 +5909,11 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
         if i in MOE_LAYERS:
           T.append(moe_layer(i, b, nm, sz, par))
         else:
-          fg, fu = fmt_of(nm("ffn_gate")), fmt_of(nm("ffn_up"))
-          if fg == fu:
+          fg, fu = (None, None) if GATE_UP else (fmt_of(nm("ffn_gate")), fmt_of(nm("ffn_up")))
+          if GATE_UP:
+              T.append("  " + lin(fmt_of(nm("ffn_up")), "%h", "%s_h", f"%w_up_{i}", sz("ffn_up"), "%fu", "%nH", "%nFF2", H) + "\n")
+              T.append("  kernel.launch @g_swiglu_split[%t](%t, %fu, %f) : [index](index, buffer, buffer)\n")
+          elif fg == fu:
               T.append("  " + lin(fg, "%h", "%s_h", (f"%w_gate_{i}", f"%w_up_{i}"), sz("ffn_gate"), "%f", "%nH", nff(i), H, mode="swiglu") + "\n")
           else:   # gate and up in different formats (unsloth UD mixes): two projections, then silu(gate) * up
               T.append("  " + lin(fg, "%h", "%s_h", f"%w_gate_{i}", sz("ffn_gate"), "%f", "%nH", nff(i), H) + "\n")
@@ -5963,7 +6129,7 @@ if __name__ == "__main__":
         COMMON += "".join(_pk[n] for n in sorted(_pk))
     if any(f == "f32" for f, *_ in USED_MV | USED_MV_R) or "f32" in USED_GEMM:
         COMMON += F32_VALUES
-    if any(f == "f16" for f, *_ in USED_MV | USED_MV_R) or "f16" in USED_GEMM:
+    if any(f == "f16" for f, *_ in USED_MV | USED_MV_R) or "f16" in USED_GEMM or head_fmt == "f16":   # an f16 head alone (Gemma-2-9B's -fp16 GGUF)
         COMMON += F16_VALUES
     if (any(f == "bf16" for f, *_ in USED_MV | USED_MV_R) or "bf16" in USED_GEMM) and "@g_bf16_values(" not in COMMON:
         COMMON += BF16_VALUES
@@ -5995,8 +6161,10 @@ if __name__ == "__main__":
         parts.append(logits_export())
     if spec_kernels:
         parts.append(spec_kernels)
-    if MIXED_FFN:   # GEGLU: gelu(gate) * up, on 4-value groups (bounds provable without the launch: kernel-testable)
+    if MIXED_FFN and not GATE_UP:   # GEGLU: gelu(gate) * up, on 4-value groups (bounds provable without the launch: kernel-testable)
         parts.append(gelu_vectors(geglu_mul()) if GELU else SILU_MUL)
+    if GATE_UP:
+        parts.append(swiglu_split())
     if OUT_BIAS:
         parts.append(BIAS_ADD)
     if MOE:
@@ -6092,6 +6260,8 @@ if __name__ == "__main__":
             V, CHUNKS = _V, _CH
             _pk.append(f"// head pieces: {_prefix} rows={_rows} piece={_sizes[0]} n={len(_sizes)} fmt={_pfmt} suffix={_suf} on {_root}\n")
         text += "\n" + "".join(_pk)
+    if ATTN_SOFTCAP:
+        text = attn_softcap(text)
     out = os.path.join(out_dir, "model.loom")
     open(out, "w", newline="\n").write(text)
     print("wrote", out)

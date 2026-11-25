@@ -44,7 +44,7 @@ else:
         "flint": dict(prefix="flint", kvh=4, group=8, sinks=True, window=513, kv_f32=False, gate=False, layers=48),
     }[T]
 P, KVH, G = CFG["prefix"], CFG["kvh"], CFG["group"]
-D = CFG.get("dim", 128)          # head_dim: 64, 128 or 256
+D = CFG.get("dim", 128)          # head_dim: a multiple of 32 up to 256
 NF = D // 16                     # 16-dim MMA fragments per head
 DP8 = D + 8                      # padded K-tile row (f16 elements)
 QH = KVH * G
@@ -75,8 +75,8 @@ DPT = D * 32 // (32 * GP)        # staged dims per thread per key tile
 TPK = D // DPT                   # threads per key
 SLOTS = 32 * TPK
 PASSES = -(-SLOTS // LANES)      # 1: lanes beyond SLOTS skip staging
-assert D in (64, 128, 256) and DPT >= 1 and TPK * DPT == D, (
-    f"flash2 needs head_dim 64/128/256 and a power-of-two query heads per KV head (got D={D}, G={G}): "
+assert D % 32 == 0 and D <= 256 and DPT >= 1 and TPK * DPT == D, (
+    f"flash2 needs head_dim a multiple of 32 up to 256 and a power-of-two query heads per KV head (got D={D}, G={G}): "
     "generalize the staging (32*G lanes tile head_dim) before porting this model")
 KT = int(os.environ.get("FLASH2_KT", "32"))   # keys per tile
 # The K staging loop runs KT // 32 passes of 32 keys: KT=16 generated a kernel that stores nothing

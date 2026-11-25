@@ -299,7 +299,7 @@ def asst_suffix(chat):
     return chat.get("assistant_suffix", chat["suffix"])
 
 
-def system_in_user(T, chat, r, gap, bos, kw0):
+def system_in_user(T, chat, r, gap, bos, kw0, notes):
     """Templates with no system turn that print the first system message inside the first user turn, before its
     text (Gemma 3: '<start_of_turn>user\\n' + system + '\\n\\n' + user text): chat["system_in_user"] is the separator
     after the system text, chat["system_in_user_trim"] whether that text is trimmed like other content. Returns the
@@ -314,8 +314,10 @@ def system_in_user(T, chat, r, gap, bos, kw0):
     chat["user_prefix"], chat["system_in_user"] = user_prefix, gap
     chat["system_in_user_trim"] = " SYSPROBE \n" + gap not in spaced
     if T.merge_system and chat["system_in_user_trim"]:
-        # llama.cpp's polyfill made one message of both, trimmed as one text (Gemma 2): not modeled
-        raise ProbeError("the template trims llama.cpp's merged system + user message: not modeled")
+        # llama.cpp's polyfill made one message of both, trimmed as one text (Gemma 2): Loom trims each part, which
+        # differs only in whitespace closing the system text or opening the user text
+        notes.append("the template trims llama.cpp's merged system + user message as one text: Loom trims the system and "
+                     "user parts separately (whitespace between them is dropped)")
     # a later system message (no system turn to model it on): rendered as a turn of that role
     chat["system_prefix"] = user_prefix.replace("user", "system", 1)
     return plain
@@ -374,8 +376,59 @@ def role_suffixes(T, chat, r, gap, up, single, kw0, notes):
     return forced
 
 
+def literal_lead(text):
+    """The literal text a template opens with before its first tag (GLM-4-0414: '[gMASK]<sop>'), whitespace a
+    stripping tag ('{%-') removes left out."""
+    i = min([j for j in (text.find("{{"), text.find("{%"), text.find("{#")) if j >= 0] or [len(text)])
+    return text[:i].rstrip() if text[i:i + 3] in ("{%-", "{{-", "{#-") else text[:i]
+
+
 def derive(template_text, bos="", eos=""):
-    T = Template(template_text, bos, eos)
+    chat, notes = derive_lead(template_text, bos, eos)
+    if not chat.get("terminal") and eos:
+        # No text closes an assistant turn (GLM-4-0414): the model ends it with its EOS token, the terminal marker.
+        chat["terminal"] = eos
+        notes.append(f"assistant turns have no closing text: the EOS {eos!r} is the terminal marker")
+    return chat, notes
+
+
+def derive_lead(template_text, bos="", eos=""):
+    """derive_with(), or, when that fails or does not verify, the same with the template's literal lead as the bos: a
+    template that prints fixed text once at the start of every prompt (GLM-4-0414's '[gMASK]<sop>', Phi-4-reasoning's
+    fixed system block, neither the GGUF's BOS token) reads as a malformed default system block."""
+    try:
+        chat, notes, err = *derive_with(template_text, bos, eos), None
+    except (ProbeError, ValueError) as e:
+        chat, notes, err = None, None, e
+    lead = literal_lead(template_text)
+    if not lead or lead == bos:
+        if err:
+            raise err
+        return chat, notes
+    if chat is not None and verifies(template_text, chat, bos, eos):
+        return chat, notes
+    try:
+        lead_chat, lead_notes = derive_with(template_text, lead, eos, bos_token=bos)
+    except (ProbeError, ValueError):
+        lead_chat = None
+    if lead_chat is None or lead_chat["bos"] != lead or chat is not None and not verifies(template_text, lead_chat, bos, eos):
+        if err:
+            raise err
+        return chat, notes
+    lead_notes.insert(0, f"every prompt opens with the template's literal {lead!r}: emitted as bos")
+    return lead_chat, lead_notes
+
+
+def verifies(template_text, chat, bos, eos):
+    try:
+        return all(ok is not False for _, ok, _ in verify(template_text, chat, bos, eos))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def derive_with(template_text, bos="", eos="", bos_token=None):
+    """derive() with BOS text BOS (the template's bos_token: BOS_TOKEN when given)."""
+    T = Template(template_text, bos if bos_token is None else bos_token, eos)
     notes = []
     chat = {}
     # BOS: emitted by the control program at the very start when the template prints it.
@@ -386,7 +439,7 @@ def derive(template_text, bos="", eos=""):
     # ... but a template that prints the BOS text itself, once, at the start (Laguna: '〈|EOS|〉') does print it.
     turns = sentinel.render([{"role": "user", "content": "USERPROBE1"}, {"role": "assistant", "content": "ASSTPROBE1"},
                              {"role": "user", "content": "USERPROBE2"}])
-    printed = first.startswith("BOSPROBE") or bool(bos) and first.startswith(bos) and turns.count(bos) == 1
+    printed = (first.startswith("BOSPROBE") and bos_token is None) or bool(bos) and first.startswith(bos) and turns.count(bos) == 1
     chat["bos"] = bos = bos if bos and printed else ""
     # Reasoning instructions (Qwen3.8: "Reasoning effort is set to xhigh. ..." per reasoning_effort, only
     # with thinking on): the system-block probes below render with thinking off (kw0), where they vanish.
@@ -431,7 +484,7 @@ def derive(template_text, bos="", eos=""):
         elif (up := split_user_prefix(T, chat, r, gap, single, bos, kw0)) is not None:
             forced = role_suffixes(T, chat, r, gap, up, single, kw0, notes) or forced
         else:
-            r = system_in_user(T, chat, r, gap, bos, kw0)   # raises when it is not that shape either
+            r = system_in_user(T, chat, r, gap, bos, kw0, notes)   # raises when it is not that shape either
     else:
         chat["user_prefix"] = gap[len(chat["suffix"]):]
     gap = between(r, "USERPROBE1", "ASSTPROBE1")
@@ -593,7 +646,8 @@ def derive(template_text, bos="", eos=""):
         notes.append("generation_prompt appends think_open (the model would emit it): +tokens vs the template")
     toggle = g_on != g_off
     chat["generation_prompt"] = think if thinks else g_default
-    chat["generation_prompt_plain"] = plain if toggle else chat["generation_prompt"]
+    # Thinking never: the default prompt, also when enable_thinking=false prints an empty think block (SmolLM3)
+    chat["generation_prompt_plain"] = plain if toggle and thinks else chat["generation_prompt"]
     chat["thinking"] = "toggle" if (thinks and toggle) else ("always" if thinks else "never")
     chat["thinking_default"] = bool(thinks and (not toggle or g_default == g_on))
     chat["starts_in_reasoning"] = bool(thinks)

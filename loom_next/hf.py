@@ -43,13 +43,40 @@ def card_base_models(repo):
     return [b for b in ([base] if isinstance(base, str) else base or []) if isinstance(b, str) and "/" in b]
 
 
+def _byte_unicode():
+    """GPT-2 byte-level BPE's byte -> character table, inverted (character -> byte)."""
+    bs = list(range(33, 127)) + list(range(161, 173)) + list(range(174, 256))
+    cs = bs + [256 + n for n in range(256) if n not in bs]
+    return {chr(c): b for b, c in zip(bs + [b for b in range(256) if b not in bs], cs)}
+
+
+BYTE_OF = _byte_unicode()
+
+
+def byte_level_text(t):
+    """The text a byte-level BPE token spells ('ï¿½' -> '�'), or None when it is not byte-level or not UTF-8."""
+    try:
+        return bytes(BYTE_OF[c] for c in t).decode("utf-8")
+    except (KeyError, UnicodeDecodeError):
+        return None
+
+
+def vocab_ids(tok):
+    """tokenizer.json's model vocabulary, id -> token."""
+    v = tok.get("model", {}).get("vocab")
+    return {i: t for t, i in v.items()} if isinstance(v, dict) else {i: e[0] for i, e in enumerate(v or [])}
+
+
 def vocab_diff(tok, tokens):
     """Ids where tokenizer.json (model vocabulary + added tokens) and the GGUF token list disagree, and the GGUF's ids past
     the tokenizer's last one."""
-    v = tok.get("model", {}).get("vocab")
-    ids = {i: t for t, i in v.items()} if isinstance(v, dict) else {i: e[0] for i, e in enumerate(v or [])}
+    ids = vocab_ids(tok)
     ids.update({t["id"]: t["content"] for t in tok.get("added_tokens", [])})
-    bad = [i for i, t in ids.items() if i >= len(tokens) or tokens[i] != t]
+    # Gemma 2's GGUF spells its whitespace added tokens with spaces, tokenizer.json with the SentencePiece '▁', and
+    # its added '\t' as the byte token '<0x09>'; Phi-4-mini's GGUF has id 3251 decoded ('�', byte-level 'ï¿½')
+    same = lambda g, t: g in (t, t.replace("\u2581", " ")) or len(t) == 1 and ord(t) < 256 and g == f"<0x{ord(t):02X}>" \
+        or g == "\ufffd" and byte_level_text(t) == g
+    bad = [i for i, t in ids.items() if i >= len(tokens) or not same(tokens[i], t)]
     return bad, len(tokens) - (max(ids) + 1 if ids else 0)
 
 
@@ -57,7 +84,12 @@ def added_missing(tok, accepted, tokens):
     """The tokens of the closest of the GGUF's accepted added-token lists that tokenizer.json does not have as added tokens,
     among the ids it covers (chat markers must stay atomic; GGUF ids past the tokenizer's last one cannot be produced)."""
     _, pad = vocab_diff(tok, tokens)
-    have = {(t["id"], t["content"]) for t in tok.get("added_tokens", [])}
+    spell = lambda c: (c, c.replace("\u2581", " ")) + ((f"<0x{ord(c):02X}>",) if len(c) == 1 and ord(c) < 256 else ())
+    have = {(t["id"], c) for t in tok.get("added_tokens", []) for c in spell(t["content"])}
+    # Phi-4-mini's GGUF types its '�' (id 3251) as a control token; tokenizer.json has it as the byte-level 'ï¿½'
+    vocab = vocab_ids(tok)
+    have |= {(t["id"], t["content"]) for lst in accepted for t in lst
+             if t["content"] == "\ufffd" and byte_level_text(vocab.get(t["id"], "")) == t["content"]}
     return min(([t for t in lst if t["id"] < len(tokens) - pad and (t["id"], t["content"]) not in have] for lst in accepted),
                key=len)
 

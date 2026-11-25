@@ -24,7 +24,8 @@ CATALOG = catalog.find() is not None
 # Architectures whose RoPE type and layout the generator was checked against (llama.cpp src/models/<arch>.cpp); an
 # overlay adds its own.
 KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3", "qwen3moe",
-               "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3"}
+               "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3",
+               "glm4", "gemma2", "smollm3", "granitemoe"}
 
 path, out = sys.argv[1], sys.argv[2]
 r = gguf.GGUFReader(path)
@@ -92,13 +93,16 @@ cfg = {
     "rope_theta": A("rope.freq_base", 10000.0),
     # neox: rotary pairs (d, d + head_dim/2) -- qwen2/qwen3/gemma/...; norm: (2d, 2d+1) -- llama
     # muse-glimmer: llama4-style interleaved rope
-    "rope_type": "norm" if arch in ("llama", "mistral", "mistral3", "granite", "muse-glimmer") else "neox",
+    # glm4: norm, or (M)RoPE's neox pairs when the GGUF has rope sections (GLM-4.xV)
+    "rope_type": "norm" if arch in ("llama", "mistral", "mistral3", "granite", "granitemoe", "smollm3", "muse-glimmer")
+                 or (arch == "glm4" and not A("rope.dimension_sections")) else "neox",
     "qk_norm": any(k.endswith(".attn_q_norm.weight") for k in tensors),
     "attn_gate": "blk.0.attn_gate.weight" in tensors,
     "post_norms": "blk.0.post_attention_norm.weight" in tensors,
     "embed_norm": False,
     "embed_scale": None,
-    "sliding_window": A("attention.sliding_window") or 0,
+    # phi3: llama.cpp disables the sliding window the GGUF declares (n_swa = 0, every layer full attention)
+    "sliding_window": 0 if arch == "phi3" else A("attention.sliding_window") or 0,
     "sliding_layers": [],
     "nope_layers": [],
     "tied_embeddings": "output.weight" not in tensors,
@@ -123,7 +127,7 @@ for _g in sorted(g for g in {h // max(cfg["kv_heads"], 1) for h in (layer_heads 
 # Sliding-window layers from the GGUF's per-layer pattern (gemma/flint/muse-glimmer style).
 # {arch: (n, dense_first)}: the period llama.cpp's llama_hparams::set_swa_pattern(n, dense_first) hard-codes for the
 # architecture when the GGUF has none; full attention on layers i % n == n - 1 (dense_first: i % n == 0).
-SWA_PERIOD = {"gemma3": (6, False), "gpt-oss": (2, False), "mellum": (4, False), "laguna": (4, True)}
+SWA_PERIOD = {"gemma3": (6, False), "gemma2": (2, False), "gpt-oss": (2, False), "mellum": (4, False), "laguna": (4, True)}
 pat = A("attention.sliding_window_pattern")
 if cfg["sliding_window"] and isinstance(pat, list) and len(pat) in (L, BLOCKS):
     pat = pat[:L]
@@ -139,6 +143,9 @@ elif cfg["sliding_window"]:
           "sliding_layers (and nope_layers) by hand from llama.cpp's src/models/<arch>.cpp or llama_trace.py")
 # muse-glimmer (overlays/glimmer): a weightless RMS norm on the token embeddings, and the full-attention
 # layers (every 4th, from the sliding pattern) use no rope.
+# SmolLM3 (src/models/smollm3.cpp): every 4th layer (il + 1) % 4 == 0 rotates nothing.
+if arch == "smollm3":
+    cfg["nope_layers"] = [i for i in range(L) if (i + 1) % 4 == 0]
 if arch == "muse-glimmer" and cfg["sliding_layers"]:
     cfg["embed_norm"] = True
     cfg["logit_scale"], cfg["logit_softcap"] = A("logit_scale"), A("final_logit_softcapping")
@@ -154,13 +161,24 @@ if _sections and _order is not None:
     print(f"NOTE: multimodal RoPE section order {_order!r} is not implemented: plain RoPE, which is exact for text (every "
           "section carries the same position) but not for image tokens")
 elif _sections:
-    cfg["mrope"] = {"sections": [int(s) for s in _sections[:4]], "interleaved": arch != "qwen2vl"}
+    cfg["mrope"] = {"sections": [int(s) for s in _sections[:4]], "interleaved": arch not in ("qwen2vl", "glm4")}
 # Llama-3-style RoPE frequency factors (rope_freqs.weight, one per rotary pair: llama.cpp divides that pair's
 # frequency by it; Llama 3.1/3.2: 1 for high frequencies, up to 32 for low ones). Gemma 4's 1e30 cut is its kit's.
 if arch != "gemma4":
     freqs = next((t.data for t in r.tensors if t.name == "rope_freqs.weight"), None)
     if freqs is not None and any(float(f) != 1.0 for f in freqs):
         cfg["rope_freq_factors"] = [float(f) for f in freqs]
+# Phi-3 LongRoPE (llama.cpp get_rope_factors): rope_factors_long when the sequence context exceeds the original one,
+# else rope_factors_short (the package's context is the model's: long for the 128k models); without YaRN, cos / sin of
+# the rotated dims times rope.scaling.attn_factor (gen_llm ROPE_ATTN).
+_orig = A("rope.scaling.original_context_length")
+_lr = {k: next((t.data for t in ALL_TENSORS if t.name == f"rope_factors_{k}.weight"), None) for k in ("long", "short")}
+if _lr["long"] is not None and _lr["short"] is not None:
+    _use = "long" if _orig and (cfg["context_length"] or 0) > _orig else "short"
+    cfg["rope_freq_factors"] = [float(f) for f in _lr[_use]]
+    print(f"LongRoPE: rope_factors_{_use} (context {cfg['context_length']}, original {_orig})")
+if A("rope.scaling.attn_factor") and A("rope.scaling.type") != "yarn" and float(A("rope.scaling.attn_factor")) != 1.0:
+    cfg["rope_attn_factor"] = float(A("rope.scaling.attn_factor"))
 # YaRN RoPE scaling (gen_llm.py yarn_constants; llama.cpp applies it whenever the GGUF says yarn: ext_factor 1, and
 # the attention factor that leaves mscale = 1 + 0.1 ln(factor) unless rope.scaling.yarn_log_multiplier is set).
 if A("rope.scaling.type") == "yarn" and (A("rope.scaling.factor") or 1.0) > 1.0:
@@ -230,12 +248,26 @@ if arch != "gemma4" and cfg["sliding_layers"] and (A("rope.freq_base_swa") or A(
     cfg["rope_theta_swa"] = A("rope.freq_base_swa") or cfg["rope_theta"]
     cfg["rope_dims_swa"] = A("rope.dimension_count_swa") or rope_dims or head_dim
 # FFN activations llama.cpp hard-codes per architecture (build_ffn's LLM_FFN_GELU: GEGLU, gelu-tanh); default SwiGLU.
-FFN_ACT = {"spark2_5": "gelu", "gemma3": "gelu"}
+FFN_ACT = {"spark2_5": "gelu", "gemma3": "gelu", "gemma2": "gelu"}
 if arch in FFN_ACT:
     cfg["ffn_act"] = FFN_ACT[arch]
 # Gemma 3 (llama.cpp src/models/gemma3.cpp; RMS norms, QK norm and the sandwich post-norms are the generator's): token
 # embeddings times sqrt(hidden); sliding layers rotate with rope_freq_base_train_swa (10000 unless the GGUF has
 # freq_base_swa), global ones with freq_base; an optional final logit softcap; generation also ends at <end_of_turn>.
+# Gemma 2 (src/models/gemma2.cpp) is the same block with the post norms at the RMS epsilon, attention scores soft-capped
+# (cap * tanh(s / cap), gen_llm ATTN_SOFTCAP), and the 27B's query scale 1/sqrt(hidden/heads).
+if arch == "gemma2":
+    import math
+    cfg["embed_scale"] = math.sqrt(H)
+    cfg["post_norm_eps"] = cfg["rms_eps"]
+    if A("attn_logit_softcapping"):
+        cfg["attn_softcap"] = float(A("attn_logit_softcapping"))
+    if A("final_logit_softcapping"):
+        cfg["logit_softcap"] = A("final_logit_softcapping")
+    if BLOCKS == 46:
+        cfg["q_scale"] = math.sqrt(head_dim / (H // heads))
+    cfg["extra_eos_ids"] = sorted((set(cfg["extra_eos_ids"]) | {tokens.index("<end_of_turn>")} if "<end_of_turn>" in tokens
+                                   else set(cfg["extra_eos_ids"])) - {eos})
 if arch == "gemma3":
     import math
     cfg["embed_scale"] = math.sqrt(H)
@@ -254,7 +286,7 @@ if arch == "gemma3":
 # Granite (llama.cpp src/models/granite.cpp): every input row times embedding_scale, attention scores times
 # attention.scale (gen_llm folds the ratio to 1/sqrt(head_dim) into the queries), each block's output times
 # residual_scale before the residual add, and the logits divided by logit_scale (sampling only: argmax unaffected).
-if arch == "granite":
+if arch in ("granite", "granitemoe"):
     import math
     if A("embedding_scale"):
         cfg["embed_scale"], cfg["embed_scale_features"] = float(A("embedding_scale")), True
@@ -269,6 +301,15 @@ if arch == "granite":
 if arch == "mistral3" and A("attention.temperature_scale"):
     cfg["attn_temp"] = {"scale": float(A("attention.temperature_scale")),
                         "floor": int(A("rope.scaling.original_context_length") or cfg["context_length"])}
+# GLM-4 (llama.cpp src/models/glm4.cpp): sandwich norms (post_attention_norm, post_ffw_norm) at the RMS epsilon.
+if arch == "glm4":
+    cfg["post_norm_eps"] = cfg["rms_eps"]
+# A dense FFN whose ffn_up holds [gate | up] (2 * ffn rows) and no ffn_gate (llama.cpp phi3, glm4: build_ffn with
+# LLM_FFN_SWIGLU and no gate tensor splits the projection in halves): gen_llm.py GATE_UP.
+_up0 = tensors.get("blk.0.ffn_up.weight")
+if _up0 and "blk.0.ffn_gate.weight" not in tensors and not A("expert_count") and _up0["shape"][1] == 2 * (cfg["ffn"] or 0):
+    cfg["ffn_gate_up"] = True
+    print("fused [gate | up] FFN projection (g_swiglu_split)")
 # Attention output gate activations llama.cpp hard-codes per architecture (default sigmoid): laguna's is softplus.
 GATE_ACT = {"laguna": "softplus"}
 if arch in GATE_ACT and cfg["attn_gate"]:
@@ -332,13 +373,15 @@ cfg["attn_sinks"] = "blk.0.attn_sinks.weight" in tensors
 # instead of writing them to the GGUF; MOE_DEFAULTS mirrors src/models/<arch>.cpp (build_moe_ffn's norm_w and gating).
 MOE_DEFAULTS = {"qwen3moe": {"gating": 1, "norm_weights": True}, "qwen35moe": {"gating": 1, "norm_weights": True},
                 "qwen3next": {"gating": 1, "norm_weights": True}, "qwen2moe": {"gating": 1, "norm_weights": False},
-                "qwen3vlmoe": {"gating": 1, "norm_weights": True},
+                "qwen3vlmoe": {"gating": 1, "norm_weights": True}, "granitemoe": {"gating": 1, "norm_weights": True},
                 "gemma4": {"gating": 1, "norm_weights": True}, "mellum": {"gating": 1, "norm_weights": True},
                 # gpt-oss: SOFTMAX_WEIGHT (top-k of the biased logits, softmax over the k), LLM_FFN_SWIGLU_OAI_MOE
                 "gpt-oss": {"gating": 3, "norm_weights": False, "act": "swiglu_oai", "swiglu_alpha": 1.702, "swiglu_limit": 7.0}}
 if A("expert_count"):
     d = MOE_DEFAULTS.get(arch, {})
-    cfg["moe"] = {"experts": A("expert_count"), "used": A("expert_used_count"), "ffn": A("expert_feed_forward_length"),
+    # granitemoe has no expert_feed_forward_length: feed_forward_length is the expert width
+    cfg["moe"] = {"experts": A("expert_count"), "used": A("expert_used_count"),
+                  "ffn": A("expert_feed_forward_length") or A("feed_forward_length"),
                   "leading_dense": A("leading_dense_block_count", 0), "gating": A("expert_gating_func", d.get("gating", 1)),
                   "norm_weights": bool(A("expert_weights_norm", d.get("norm_weights", False))),
                   "scale": A("expert_weights_scale", 1.0) or 1.0,
@@ -422,8 +465,10 @@ unsupported = [f for f in fmts if f not in formats.DECODES]   # what gen_llm.py 
 if unsupported and not CATALOG:
     print("WARNING: no kernels for", unsupported, "- add dequant helpers")
 # Gemma 4's global layers (head_dim 512) take overlays/gemma4's attention.
-if head_dim not in (64, 128, 256) and not (arch == "gemma4" and head_dim == 512) and not CATALOG:
-    print("WARNING: head_dim", head_dim, "is not 64, 128 or 256: the attention kernels support only those")
+if (head_dim % 32 or head_dim > 256) and not (arch == "gemma4" and head_dim == 512) and not CATALOG:
+    print("WARNING: head_dim", head_dim, "is not a multiple of 32 at most 256: the attention kernels support only those")
+if cfg["heads"] > 16 * cfg["kv_heads"] and not CATALOG:
+    print("WARNING:", cfg["heads"], "query heads over", cfg["kv_heads"], "KV heads: the attention kernels support at most 16 per KV head")
 if (H % 32 or H > 8192) and not CATALOG:
     print("WARNING: hidden", H, "is not a multiple of 32 at most 8192: the generator's row kernels support only those")
 if cfg["chat"] is None:

@@ -880,6 +880,65 @@
     "role:token_embd.weight"
    ]
   },
+  "bartowski-Phi-3.5-mini-instruct-GGUF-loom": {
+   "source": "loom-next",
+   "arch": "phi3",
+   "model_id": "phi-3.5-mini-instruct",
+   "overlay": null,
+   "build": {
+    "context": 131072,
+    "pool": 188416,
+    "prefill": 1024
+   },
+   "files": {
+    "Phi-3.5-mini-instruct-Q4_K_M.gguf": {
+     "origin": "checkpoint",
+     "repo": "bartowski/Phi-3.5-mini-instruct-GGUF",
+     "path": "Phi-3.5-mini-instruct-Q4_K_M.gguf",
+     "size": 2393232672,
+     "header": "bartowski-Phi-3.5-mini-instruct-GGUF-loom/gguf/Phi-3.5-mini-instruct-Q4_K_M.gguf.json.gz"
+    }
+   },
+   "evidence": {
+    "kernel_tests": "52/52 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "",
+    "device": "gfx1151",
+    "date": "2026-11-24",
+    "repo": "bartowski/Phi-3.5-mini-instruct-GGUF"
+   },
+   "units": [
+    "arch:phi3",
+    "fmt:q4_k",
+    "fmt:q5_k",
+    "fmt:q6_k",
+    "meta:attention.sliding_window",
+    "meta:rope.scaling.attn_factor",
+    "mv:q4_k:3072:16384",
+    "mv:q4_k:3072:3072",
+    "mv:q4_k:3072:32064",
+    "mv:q4_k:8192:3072",
+    "mv:q5_k:3072:9216",
+    "mv:q6_k:3072:32064",
+    "mv:q6_k:8192:3072",
+    "mvK:q4_k:3072",
+    "mvK:q4_k:8192",
+    "mvK:q5_k:3072",
+    "mvK:q6_k:3072",
+    "mvK:q6_k:8192",
+    "role:blk.attn_norm.weight",
+    "role:blk.attn_output.weight",
+    "role:blk.attn_qkv.weight",
+    "role:blk.ffn_down.weight",
+    "role:blk.ffn_norm.weight",
+    "role:blk.ffn_up.weight",
+    "role:output.weight",
+    "role:output_norm.weight",
+    "role:rope_factors_long.weight",
+    "role:rope_factors_short.weight",
+    "role:token_embd.weight"
+   ]
+  },
   "bartowski-Qwen2.5-0.5B-Instruct-loom": {
    "source": "loom-fun",
    "arch": "qwen2",
@@ -1304,6 +1363,262 @@
     "role:blk.ffn_gate.weight",
     "role:blk.ffn_norm.weight",
     "role:blk.ffn_up.weight",
+    "role:output_norm.weight",
+    "role:token_embd.weight"
+   ]
+  },
+  "bartowski-gemma-2-27b-it-GGUF-loom": {
+   "source": "loom-next",
+   "arch": "gemma2",
+   "model_id": "gemma-2-27b-it",
+   "overlay": null,
+   "build": {
+    "context": 8192,
+    "pool": 73728,
+    "prefill": 1024
+   },
+   "files": {
+    "gemma-2-27b-it-Q4_K_M.gguf": {
+     "origin": "checkpoint",
+     "repo": "bartowski/gemma-2-27b-it-GGUF",
+     "path": "gemma-2-27b-it-Q4_K_M.gguf",
+     "size": 16645381632,
+     "header": "bartowski-gemma-2-27b-it-GGUF-loom/gguf/gemma-2-27b-it-Q4_K_M.gguf.json.gz"
+    }
+   },
+   "evidence": {
+    "kernel_tests": "61/61 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "",
+    "device": "gfx1151",
+    "date": "2026-11-24",
+    "repo": "bartowski/gemma-2-27b-it-GGUF"
+   },
+   "units": [
+    "arch:gemma2",
+    "fmt:q4_k",
+    "fmt:q6_k",
+    "meta:attention.sliding_window",
+    "meta:attn_logit_softcapping",
+    "meta:final_logit_softcapping",
+    "mv:q4_k:36864:4608",
+    "mv:q4_k:4096:4608",
+    "mv:q4_k:4608:2048",
+    "mv:q4_k:4608:36864",
+    "mv:q4_k:4608:4096",
+    "mv:q6_k:36864:4608",
+    "mv:q6_k:4608:2048",
+    "mv:q6_k:4608:256000",
+    "mvK:q4_k:36864",
+    "mvK:q4_k:4096",
+    "mvK:q4_k:4608",
+    "mvK:q6_k:36864",
+    "mvK:q6_k:4608",
+    "role:blk.attn_k.weight",
+    "role:blk.attn_norm.weight",
+    "role:blk.attn_output.weight",
+    "role:blk.attn_q.weight",
+    "role:blk.attn_v.weight",
+    "role:blk.ffn_down.weight",
+    "role:blk.ffn_gate.weight",
+    "role:blk.ffn_norm.weight",
+    "role:blk.ffn_up.weight",
+    "role:blk.post_attention_norm.weight",
+    "role:blk.post_ffw_norm.weight",
+    "role:output_norm.weight",
+    "role:token_embd.weight"
+   ]
+  },
+  "bartowski-gemma-2-2b-it-GGUF-loom": {
+   "source": "loom-next",
+   "arch": "gemma2",
+   "model_id": "gemma-2-2b-it",
+   "overlay": null,
+   "build": {
+    "context": 8192,
+    "pool": 73728,
+    "prefill": 1024
+   },
+   "files": {
+    "gemma-2-2b-it-Q4_K_M.gguf": {
+     "origin": "checkpoint",
+     "repo": "bartowski/gemma-2-2b-it-GGUF",
+     "path": "gemma-2-2b-it-Q4_K_M.gguf",
+     "size": 1708582752,
+     "header": "bartowski-gemma-2-2b-it-GGUF-loom/gguf/gemma-2-2b-it-Q4_K_M.gguf.json.gz"
+    }
+   },
+   "evidence": {
+    "kernel_tests": "65/65 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "",
+    "device": "gfx1151",
+    "date": "2026-11-24",
+    "repo": "bartowski/gemma-2-2b-it-GGUF"
+   },
+   "units": [
+    "arch:gemma2",
+    "fmt:q4_k",
+    "fmt:q6_k",
+    "meta:attention.sliding_window",
+    "meta:attn_logit_softcapping",
+    "meta:final_logit_softcapping",
+    "mv:q4_k:2048:2304",
+    "mv:q4_k:2304:1024",
+    "mv:q4_k:2304:2048",
+    "mv:q4_k:2304:9216",
+    "mv:q4_k:9216:2304",
+    "mv:q6_k:2304:1024",
+    "mv:q6_k:2304:256000",
+    "mv:q6_k:9216:2304",
+    "mvK:q4_k:2048",
+    "mvK:q4_k:2304",
+    "mvK:q4_k:9216",
+    "mvK:q6_k:2304",
+    "mvK:q6_k:9216",
+    "role:blk.attn_k.weight",
+    "role:blk.attn_norm.weight",
+    "role:blk.attn_output.weight",
+    "role:blk.attn_q.weight",
+    "role:blk.attn_v.weight",
+    "role:blk.ffn_down.weight",
+    "role:blk.ffn_gate.weight",
+    "role:blk.ffn_norm.weight",
+    "role:blk.ffn_up.weight",
+    "role:blk.post_attention_norm.weight",
+    "role:blk.post_ffw_norm.weight",
+    "role:output_norm.weight",
+    "role:token_embd.weight"
+   ]
+  },
+  "bartowski-gemma-2-9b-it-GGUF-loom": {
+   "source": "loom-next",
+   "arch": "gemma2",
+   "model_id": "gemma-2-9b-it",
+   "overlay": null,
+   "build": {
+    "context": 8192,
+    "pool": 73728,
+    "prefill": 1024
+   },
+   "files": {
+    "gemma-2-9b-it-Q4_K_M-fp16.gguf": {
+     "origin": "checkpoint",
+     "repo": "bartowski/gemma-2-9b-it-GGUF",
+     "path": "gemma-2-9b-it-Q4_K_M-fp16.gguf",
+     "size": 6843425696,
+     "header": "bartowski-gemma-2-9b-it-GGUF-loom/gguf/gemma-2-9b-it-Q4_K_M-fp16.gguf.json.gz"
+    }
+   },
+   "evidence": {
+    "kernel_tests": "65/65 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "",
+    "device": "gfx1151",
+    "date": "2026-11-24",
+    "repo": "bartowski/gemma-2-9b-it-GGUF"
+   },
+   "units": [
+    "arch:gemma2",
+    "fmt:f16",
+    "fmt:q4_k",
+    "fmt:q6_k",
+    "meta:attention.sliding_window",
+    "meta:attn_logit_softcapping",
+    "meta:final_logit_softcapping",
+    "mv:f16:3584:256000",
+    "mv:q4_k:14336:3584",
+    "mv:q4_k:3584:14336",
+    "mv:q4_k:3584:2048",
+    "mv:q4_k:3584:4096",
+    "mv:q4_k:4096:3584",
+    "mv:q6_k:14336:3584",
+    "mv:q6_k:3584:2048",
+    "mvK:f16:3584",
+    "mvK:q4_k:14336",
+    "mvK:q4_k:3584",
+    "mvK:q4_k:4096",
+    "mvK:q6_k:14336",
+    "mvK:q6_k:3584",
+    "role:blk.attn_k.weight",
+    "role:blk.attn_norm.weight",
+    "role:blk.attn_output.weight",
+    "role:blk.attn_q.weight",
+    "role:blk.attn_v.weight",
+    "role:blk.ffn_down.weight",
+    "role:blk.ffn_gate.weight",
+    "role:blk.ffn_norm.weight",
+    "role:blk.ffn_up.weight",
+    "role:blk.post_attention_norm.weight",
+    "role:blk.post_ffw_norm.weight",
+    "role:output_norm.weight",
+    "role:token_embd.weight"
+   ]
+  },
+  "bartowski-granite-3.1-1b-a400m-instruct-GGUF-loom": {
+   "source": "loom-next",
+   "arch": "granitemoe",
+   "model_id": "granite-3.1-1b-a400m-instruct",
+   "overlay": null,
+   "build": {
+    "context": 131072,
+    "pool": 196608,
+    "prefill": 4096
+   },
+   "files": {
+    "granite-3.1-1b-a400m-instruct-Q4_K_M.gguf": {
+     "origin": "checkpoint",
+     "repo": "bartowski/granite-3.1-1b-a400m-instruct-GGUF",
+     "path": "granite-3.1-1b-a400m-instruct-Q4_K_M.gguf",
+     "size": 821847360,
+     "header": "bartowski-granite-3.1-1b-a400m-instruct-GGUF-loom/gguf/granite-3.1-1b-a400m-instruct-Q4_K_M.gguf.json.gz"
+    }
+   },
+   "evidence": {
+    "kernel_tests": "46/46 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "",
+    "device": "gfx1151",
+    "date": "2026-11-24",
+    "repo": "bartowski/granite-3.1-1b-a400m-instruct-GGUF"
+   },
+   "units": [
+    "arch:granitemoe",
+    "fmt:f32",
+    "fmt:q4_k",
+    "fmt:q6_k",
+    "meta:attention.scale",
+    "meta:embedding_scale",
+    "meta:expert_count",
+    "meta:expert_used_count",
+    "meta:logit_scale",
+    "meta:residual_scale",
+    "moe:q4_k:1024:512:32",
+    "moe:q4_k:512:1024:32",
+    "moe:q6_k:512:1024:32",
+    "moeK:q4_k:1024",
+    "moeK:q4_k:512",
+    "moeK:q6_k:512",
+    "moefmt:q4_k",
+    "moefmt:q6_k",
+    "mv:f32:1024:32",
+    "mv:q4_k:1024:1024",
+    "mv:q4_k:1024:512",
+    "mv:q6_k:1024:49155",
+    "mv:q6_k:1024:512",
+    "mvK:f32:1024",
+    "mvK:q4_k:1024",
+    "mvK:q6_k:1024",
+    "role:blk.attn_k.weight",
+    "role:blk.attn_norm.weight",
+    "role:blk.attn_output.weight",
+    "role:blk.attn_q.weight",
+    "role:blk.attn_v.weight",
+    "role:blk.ffn_down_exps.weight",
+    "role:blk.ffn_gate_exps.weight",
+    "role:blk.ffn_gate_inp.weight",
+    "role:blk.ffn_norm.weight",
+    "role:blk.ffn_up_exps.weight",
     "role:output_norm.weight",
     "role:token_embd.weight"
    ]
@@ -2281,6 +2596,61 @@
     "role:token_embd.weight"
    ]
   },
+  "ggml-org-SmolLM3-3B-GGUF-loom": {
+   "source": "loom-next",
+   "arch": "smollm3",
+   "model_id": "smollm3-3b",
+   "overlay": null,
+   "build": {
+    "context": 65536,
+    "pool": 131072,
+    "prefill": 1024
+   },
+   "files": {
+    "SmolLM3-Q4_K_M.gguf": {
+     "origin": "checkpoint",
+     "repo": "ggml-org/SmolLM3-3B-GGUF",
+     "path": "SmolLM3-Q4_K_M.gguf",
+     "size": 1915305312,
+     "header": "ggml-org-SmolLM3-3B-GGUF-loom/gguf/SmolLM3-Q4_K_M.gguf.json.gz"
+    }
+   },
+   "evidence": {
+    "kernel_tests": "59/59 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "",
+    "device": "gfx1151",
+    "date": "2026-11-24",
+    "repo": "ggml-org/SmolLM3-3B-GGUF"
+   },
+   "units": [
+    "arch:smollm3",
+    "fmt:q4_k",
+    "fmt:q6_k",
+    "mv:q4_k:11008:2048",
+    "mv:q4_k:2048:11008",
+    "mv:q4_k:2048:2048",
+    "mv:q4_k:2048:512",
+    "mv:q6_k:11008:2048",
+    "mv:q6_k:2048:128256",
+    "mv:q6_k:2048:512",
+    "mvK:q4_k:11008",
+    "mvK:q4_k:2048",
+    "mvK:q6_k:11008",
+    "mvK:q6_k:2048",
+    "role:blk.attn_k.weight",
+    "role:blk.attn_norm.weight",
+    "role:blk.attn_output.weight",
+    "role:blk.attn_q.weight",
+    "role:blk.attn_v.weight",
+    "role:blk.ffn_down.weight",
+    "role:blk.ffn_gate.weight",
+    "role:blk.ffn_norm.weight",
+    "role:blk.ffn_up.weight",
+    "role:output_norm.weight",
+    "role:token_embd.weight"
+   ]
+  },
   "ggml-org-gemma-3-1b-it-loom": {
    "source": "loom-fun",
    "arch": "gemma3",
@@ -2726,6 +3096,69 @@
     "role:token_embd.weight"
    ]
   },
+  "unsloth-GLM-4-9B-0414-GGUF-loom": {
+   "source": "loom-next",
+   "arch": "glm4",
+   "model_id": "glm-4-9b-0414",
+   "overlay": null,
+   "build": {
+    "context": 32768,
+    "pool": 98304,
+    "prefill": 1024
+   },
+   "files": {
+    "GLM-4-9B-0414-Q4_K_M.gguf": {
+     "origin": "checkpoint",
+     "repo": "unsloth/GLM-4-9B-0414-GGUF",
+     "path": "GLM-4-9B-0414-Q4_K_M.gguf",
+     "size": 6166574944,
+     "header": "unsloth-GLM-4-9B-0414-GGUF-loom/gguf/GLM-4-9B-0414-Q4_K_M.gguf.json.gz"
+    }
+   },
+   "evidence": {
+    "kernel_tests": "53/53 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "",
+    "device": "gfx1151",
+    "date": "2026-11-24",
+    "repo": "unsloth/GLM-4-9B-0414-GGUF"
+   },
+   "units": [
+    "arch:glm4",
+    "fmt:q4_k",
+    "fmt:q5_0",
+    "fmt:q6_k",
+    "fmt:q8_0",
+    "mv:q4_k:4096:151552",
+    "mv:q4_k:4096:256",
+    "mv:q4_k:4096:27392",
+    "mv:q4_k:4096:4096",
+    "mv:q5_0:13696:4096",
+    "mv:q6_k:4096:151552",
+    "mv:q6_k:4096:256",
+    "mv:q8_0:13696:4096",
+    "mvK:q4_k:4096",
+    "mvK:q5_0:13696",
+    "mvK:q6_k:4096",
+    "mvK:q8_0:13696",
+    "role:blk.attn_k.bias",
+    "role:blk.attn_k.weight",
+    "role:blk.attn_norm.weight",
+    "role:blk.attn_output.weight",
+    "role:blk.attn_q.bias",
+    "role:blk.attn_q.weight",
+    "role:blk.attn_v.bias",
+    "role:blk.attn_v.weight",
+    "role:blk.ffn_down.weight",
+    "role:blk.ffn_norm.weight",
+    "role:blk.ffn_up.weight",
+    "role:blk.post_attention_norm.weight",
+    "role:blk.post_ffw_norm.weight",
+    "role:output.weight",
+    "role:output_norm.weight",
+    "role:token_embd.weight"
+   ]
+  },
   "unsloth-LFM2-1.2B-GGUF-loom": {
    "source": "loom-next",
    "arch": "lfm2",
@@ -3082,6 +3515,63 @@
     "role:blk.ssm_out.weight",
     "role:output.weight",
     "role:output_norm.weight",
+    "role:token_embd.weight"
+   ]
+  },
+  "unsloth-Phi-4-mini-instruct-GGUF-loom": {
+   "source": "loom-next",
+   "arch": "phi3",
+   "model_id": "phi-4-mini-instruct",
+   "overlay": null,
+   "build": {
+    "context": 131072,
+    "pool": 196608,
+    "prefill": 1024
+   },
+   "files": {
+    "Phi-4-mini-instruct-Q4_K_M.gguf": {
+     "origin": "checkpoint",
+     "repo": "unsloth/Phi-4-mini-instruct-GGUF",
+     "path": "Phi-4-mini-instruct-Q4_K_M.gguf",
+     "size": 2491874272,
+     "header": "unsloth-Phi-4-mini-instruct-GGUF-loom/gguf/Phi-4-mini-instruct-Q4_K_M.gguf.json.gz"
+    }
+   },
+   "evidence": {
+    "kernel_tests": "57/57 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS'}",
+    "loom_next": "",
+    "device": "gfx1151",
+    "date": "2026-11-24",
+    "repo": "unsloth/Phi-4-mini-instruct-GGUF"
+   },
+   "units": [
+    "arch:phi3",
+    "fmt:q4_k",
+    "fmt:q5_k",
+    "fmt:q6_k",
+    "meta:attention.sliding_window",
+    "meta:rope.scaling.attn_factor",
+    "mv:q4_k:3072:16384",
+    "mv:q4_k:3072:3072",
+    "mv:q4_k:8192:3072",
+    "mv:q5_k:3072:5120",
+    "mv:q6_k:3072:200064",
+    "mv:q6_k:8192:3072",
+    "mvK:q4_k:3072",
+    "mvK:q4_k:8192",
+    "mvK:q5_k:3072",
+    "mvK:q6_k:3072",
+    "mvK:q6_k:8192",
+    "role:blk.attn_norm.weight",
+    "role:blk.attn_output.weight",
+    "role:blk.attn_qkv.weight",
+    "role:blk.ffn_down.weight",
+    "role:blk.ffn_norm.weight",
+    "role:blk.ffn_up.weight",
+    "role:output_norm.weight",
+    "role:rope_factors_long.weight",
+    "role:rope_factors_short.weight",
     "role:token_embd.weight"
    ]
   },
