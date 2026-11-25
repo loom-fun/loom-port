@@ -48,13 +48,13 @@ Results:
 
 * 52/52 models available on loom-fun can be generated programatically with loom-next with identical performance.
 
-* 318 of the 500 target models were ported. 300 of them are uploaded to hf (https://huggingface.co/loom-draft).
+* 320 of the 500 target models were ported and uploaded to hf (https://huggingface.co/loom-draft).
 
-* All 300 uploaded models can be tested by running Lemonade on branch `dholanda/loom_next`
+* The 300 models uploaded first can be tested by running Lemonade on branch `dholanda/loom_next`. The 20 added since have not been tested there yet.
 
 ### Conversion time
 
-All 318 ported models were generated in 22 min on a single STX Halo. That is one model every 4s. During this experiment, 10 conversions ran in parallel. median conversion time was 30s, slowest 94s. I believe we can cut this in half or more by simply converting the entire stack to `c`.
+All 320 ported models were generated in 25 min on a single STX Halo. That is one model every 5s. During this experiment, 10 conversions ran in parallel. median conversion time was 31s, slowest 91s. I believe we can cut this in half or more by simply converting the entire stack to `c`.
 
 ### FAQ
 
@@ -72,13 +72,13 @@ All 318 ported models were generated in 22 min on a single STX Halo. That is one
 
 | Why not converted | Models | Fix |
 | --- | --- | --- |
-| New architecture | 72 | Port kernels (41 archs; top 11 cover 41 models) |
-| No tokenizer.json found | 41 | Build the tokenizer from the GGUF, as llama.cpp does |
+| New architecture | 58 | Port kernels (39 archs; top 11 cover 30 models) |
+| No tokenizer.json found | 45 | Build the tokenizer from the GGUF, as llama.cpp does |
 | Duplicate entries in the target set | 22 | None (478 distinct models) |
-| Chat template not derived | 22 | Generator chat-probe fixes |
-| New feature in a known architecture | 14 | Generator features (non-causal attention, fused weights, ...) |
-| Other (generator limits, crashes) | 11 | Generator fixes (e.g. Gemma 3 RoPE scaling) |
-| **Total** | **182** | |
+| Chat template not derived | 21 | Generator chat-probe fixes |
+| New feature in a known architecture | 21 | Generator features (non-causal attention, fused weights, ...) |
+| Other (generator limits, crashes) | 13 | Generator fixes (e.g. Gemma 3 RoPE scaling) |
+| **Total** | **180** | |
 
 ### Opens
 * Not all 300 models uploaded to HF had a tokenizer.json attatched to the original model. We had to manually search for one in some models. This step can also be done programatically in the future the same way llama.cpp does it.
