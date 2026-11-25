@@ -32,10 +32,11 @@
   // ---- header figures
   const fig = (n, label, body, lo) => `<li><div class="hs-n">${label}<b class="${lo ? 'lo' : ''}">${n}</b></div><div class="hs-body"><p>${body}</p></div></li>`;
   $('heroFigs').innerHTML = [
-    C ? fig(pct(coverage), 'works OOB', `of distinct target models build with no LLM (${C.ported}/${C.distinct}). ${H ? `${H.cards.target} are uploaded to loom-draft.` : ''}`)
-      : fig(H ? `${H.cards.target}` : '–', 'uploaded', `target models on loom-draft. The coverage run hasn't reported yet.`, true),
-    fun ? fig(`${fun.identical}/${fun.of}`, 'identical', `loom-fun models rebuilt by the generator with exactly the published kernels and presets.`)
-      : fig('–', 'identical', 'awaiting the reference-set evaluation.', true),
+    C ? fig(pct(coverage), 'works OOB', `of the top ${T.models} text-generation models on Hugging Face convert to Loom automatically, with no LLM (${C.ported} of ${C.distinct} distinct models).`)
+      : fig(H ? `${H.cards.target}` : '–', 'uploaded', `of the top ${T.models} text-generation models on Hugging Face are on loom-draft. The coverage run hasn't reported yet.`, true),
+    H && H.target && H.target.measured
+      ? fig(times(H.target.speedup_median), 'vs llama.cpp', `median speedup over llama.cpp ROCm on a Strix Halo, across ${H.target.measured} measured models (faster on ${H.target.faster}).`)
+      : fig('–', 'vs llama.cpp', 'awaiting DevLab measurements of the target models.', true),
     C ? fig(sec(C.seconds.median), 'per model', `median port time on a Strix Halo, ${C.jobs} at a time. Slowest: ${sec(C.seconds.max)}.`)
       : fig('–', 'per model', 'awaiting the coverage run.', true),
   ].join('');
