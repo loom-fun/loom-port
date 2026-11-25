@@ -180,6 +180,15 @@ A card is not started again while its run is queued or running, or after a run f
 is uploaded with new programs, it is measured again. A cancelled run doesn't count as a failure, so it is retried.
 `gh workflow run devlab-bench.yml -f dry_run=true` lists what would start.
 
+### The report page
+
+`docs/index.html` presents [report.md](report.md) with numbers that `report.yml` re-checks every 6 hours (or with
+`gh workflow run report.yml`). It runs `evaluate` on a GitHub runner, `port` on every distinct model of the target set
+(`loom_next/targets.json`) on a DevLab Strix Halo runner, 10 at a time, and reads the loom-draft and loom-fun cards on
+Hugging Face. `docs/build_data.py` then writes `docs/assets/report-data.js` and commits it. If a job fails, its
+section keeps the previous values, and the page marks them as stale. The site is served by GitHub Pages from `main`,
+folder `/docs`, which has to be enabled once in the repo settings.
+
 ### Reproduce the evaluation
 
 ```bash
