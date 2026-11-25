@@ -119,9 +119,10 @@ def port(a):
         print(f"[4] vision: {'yes, ' if 'vision' in cfg else 'no, '}{note}")
     cfg["model_id"] = model_id = a.repo.split("/")[-1].lower().removesuffix("-gguf")
     drafter_files = drafters.files(drafter) if drafter else []
+    drev = lambda repo: rev if repo == a.repo else "main"   # a drafter shipped in the GGUF repo: at its pinned revision
     if drafter:
         for repo, f in drafter_files:
-            gguf_header.write_stub(gguf_header.dump(hf.url(repo, f), gguf_header.CACHE), os.path.join(work, f), gguf_header.CACHE)
+            gguf_header.write_stub(gguf_header.dump(hf.url(repo, f, drev(repo)), gguf_header.CACHE), os.path.join(work, f), gguf_header.CACHE)
         cfg = drafters.apply(cfg, drafter)
         print(f"[4] drafter: {drafters.describe(drafter)} (measured for {drafter['slug']})")
     else:
@@ -135,7 +136,8 @@ def port(a):
     b = sizing(o)
     json.dump({"repo": a.repo, "revision": rev, "files": {os.path.basename(p): p for p in split + ([mmproj_f] if mmproj_f else [])},
                "main": main_name, "arch": arch, "kit": kit, "model_id": model_id,
-               "drafter_files": [{"repo": repo, "file": f} for repo, f in drafter_files],
+               "drafter_files": [{"repo": repo, "file": f, **({"revision": drev(repo)} if drev(repo) != "main" else {})}
+                                 for repo, f in drafter_files],
                "build": dict(b, memory_gib=workspace.build_memory_gib()), "stops": todo},
               open(os.path.join(work, "port.json"), "w", encoding="utf-8"), indent=1)
     got = loom_ir.l0set(os.path.join(work, "pkg", "program"))
@@ -156,5 +158,5 @@ def port(a):
             shutil.copy(a.weights, dst)
         print(f"    weights: {dst}")
     for repo, f in drafter_files:
-        print(f"    drafter: pkg/parameter/{f} is a header stub; the real file is {hf.url(repo, f)}")
+        print(f"    drafter: pkg/parameter/{f} is a header stub; the real file is {hf.url(repo, f, drev(repo))}")
     print(f"    package: {os.path.join(work, 'pkg')}")

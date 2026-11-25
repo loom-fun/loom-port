@@ -371,11 +371,13 @@ if _m2:
               "group width % 32 (agent port)")
     print(f"Mamba2: {len(_m2)} layers;", _g)
 # Blocks with one sublayer (nemotron_h: each block is a Mamba2, attention or FFN layer): a block without a token mixer
-# or without an FFN, from the tensors it has.
-_blk = {i: {k.split(".", 2)[2] for k in tensors if k.startswith(f"blk.{i}.")} for i in range(L)}
-_no_mix = [i for i in range(L) if not any(n.startswith(("attn_q", "attn_qkv", "ssm_", "shortconv")) for n in _blk[i])]
-_no_ffn = [i for i in range(L) if not any(n.startswith("ffn_") and n != f"{cfg.get('ffn_norm_tensor', 'ffn_norm')}.weight"
-                                          for n in _blk[i])]
+# or without an FFN, from the tensors it has. inkling2's block_count counts layer visits: the later visits reuse the
+# physical layers' tensors.
+_nb = 1 + max(int(n.split(".")[1]) for n in tensors if n.startswith("blk.")) if KIT == "inkling2" else L
+_blk = {i: {k.split(".", 2)[2] for k in tensors if k.startswith(f"blk.{i}.")} for i in range(_nb)}
+_no_mix = [i for i in range(_nb) if not any(n.startswith(("attn_q", "attn_qkv", "ssm_", "shortconv")) for n in _blk[i])]
+_no_ffn = [i for i in range(_nb) if not any(n.startswith("ffn_") and n != f"{cfg.get('ffn_norm_tensor', 'ffn_norm')}.weight"
+                                           for n in _blk[i])]
 if _no_mix:
     cfg["no_mixer_layers"] = _no_mix
 if _no_ffn:
