@@ -24,7 +24,7 @@ Scope nodes. Every `scope.json` under the choices root (loom_next/choices/**) is
                       the build's device families or device slugs).
   An arch node may list `facets` its family implies (gemma3: sliding-window); a facet node (facet/<tag>) is on for a model its
   `match` holds for; built-in facets come from the config (derive_facets): drafted, draft-<kind>, mtp, vision, hybrid-gdn, moe,
-  sliding-window, kv-le2, sinks, gated-attn, shortconv. `has: ["draft"]` sees the draft the build uses.
+  sliding-window, kv-le2, sinks, gated-attn, shortconv, mamba2. `has: ["draft"]` sees the draft the build uses.
 
 Model nodes: `model/<slug>/scope.json` with match {"slug": ["<slug>"]} (or "model_id") is the scope of ONE package; its rules read
 like any other node's (`when` narrows by device, facets, shape). The slug comes from the caller (resolve(..., slug=), build.py
@@ -139,6 +139,8 @@ def derive_facets(cfg, kind):
         f.add("gated-attn")
     if cfg.get("shortconv_layers"):
         f.add("shortconv")
+    if cfg.get("mamba2_layers"):
+        f.add("mamba2")
     return sorted(f)
 
 
@@ -207,7 +209,7 @@ def match(m, env, where="match"):
     if not all(truthy(cfg.get(k)) for k in m.get("has", [])) or any(truthy(cfg.get(k)) for k in m.get("lacks", [])):
         return False
     if m.get("recurrent_kv") and not (cfg.get("kv_layers") and cfg.get("layers") and cfg["kv_layers"] < cfg["layers"]
-                                      and not cfg.get("shortconv_layers")):
+                                      and not cfg.get("shortconv_layers") and not cfg.get("mamba2_layers")):
         return False
     if "quant" in m and not (env.formats & {q.lower() for q in (m["quant"] if isinstance(m["quant"], list) else [m["quant"]])}):
         return False

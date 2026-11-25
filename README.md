@@ -32,8 +32,8 @@ minute. If not, it stops and lists exactly what an LLM or a human needs to do.
 
 loom-next talks about two groups of models. They do different jobs, so it helps to keep the names apart.
 
-* **The reference set: the 66 models in `corpus/`.** Every one of them was run on a GPU and passed the kernel tests
-  and the gates against llama.cpp: the 52 published on loom-fun and 14 that loom-next validated itself. They are listed
+* **The reference set: the 67 models in `corpus/`.** Every one of them was run on a GPU and passed the kernel tests
+  and the gates against llama.cpp: the 52 published on loom-fun and 15 that loom-next validated itself. They are listed
   in `loom_next/support.json`. This is the set loom-next trusts, and the set to maintain. `port` builds a new model on
   its own only when everything that model needs is already in a reference model, and `evaluate` checks that every
   reference model still builds exactly as validated.
@@ -195,10 +195,10 @@ folder `/docs`, which has to be enabled once in the repo settings.
 
 ```bash
 python -m loom_next evaluate              # each model built exactly as port would build it
-python -m loom_next evaluate --use all    # with every validated input: the regression check, 66/66
+python -m loom_next evaluate --use all    # with every validated input: the regression check, 67/67
 ```
 
-Both rebuild the reference set, every model of `loom_next/support.json`: the 52 published ones and the 13 ports
+Both rebuild the reference set, every model of `loom_next/support.json`: the 52 published ones and the 15 ports
 loom-next validated on hardware. They read only `corpus/` and download nothing.
 
 Each takes about 3 minutes on a 32-thread CPU. `--use tuning,build,...` gives back only some of the published

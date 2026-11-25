@@ -202,11 +202,12 @@ if VIS:   # a media epoch: 8-word records, token 1 carries a feature row (copied
 """)
 # 2. matvec per (tensor) for t=1 and t=4 variants
 seen = set(); todo = []
-VD = cfg["gdn"]["inner"] if cfg.get("gdn") else 0
+VD = cfg["gdn"]["inner"] if cfg.get("gdn") else cfg["mamba2"]["inner"] if cfg.get("mamba2") else 0   # ssm_out's input width
 for li in range(cfg["layers"]):
     for nm_, K in [("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]), ("attn_output", (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D), ("ffn_gate", H),
                    ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD), ("attn_qkv_gate", H), ("ssm_beta_alpha", H),
-                   ("ffn_gate_shexp", H), ("ffn_down_shexp", (cfg.get("moe") or {}).get("shared_ffn", 0))] + ([("ffn_up", H)] if cfg.get("ffn_gate_up") else []):
+                   ("ffn_gate_shexp", H), ("ffn_down_shexp", (cfg.get("moe") or {}).get("shared_ffn", 0))] + ([("ffn_up", H)] if cfg.get("ffn_gate_up") else []) \
+            + ([("ssm_in", H)] if cfg.get("mamba2") else []) + ([("ffn_up", H), ("ffn_up_shexp", H)] if cfg.get("ffn_act") == "relu2" else []):
         name = f"blk.{li}.{nm_}.weight"
         if name not in T:
             continue
@@ -499,7 +500,7 @@ for pa, pb in (("attn_q", "attn_gate"), ("attn_k", "attn_v")):
 """)
 # 3. qk norm + rope on q (live = 0: no KV store)
 t = 4; pos = np.array([0, 1, 7, 300])
-A0 = next(i for i in range(cfg["layers"]) if i not in set(cfg.get("recurrent_layers", [])))
+A0 = next(i for i in range(cfg["layers"]) if i not in set(cfg.get("recurrent_layers", []) + cfg.get("mamba2_layers", []) + cfg.get("no_mixer_layers", [])))
 RD = cfg.get("rope_dims") or D
 qn = deq(f"blk.{A0}.attn_q_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
 kn = deq(f"blk.{A0}.attn_k_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
@@ -1061,6 +1062,93 @@ if cfg.get("recurrent_layers"):
   check.expect.close actual(%raw) expected(%eraw) atol(1.0e-4) rtol(2.0e-3) nan(different) : tensor<{t}x{VD}xf32>
   check.expect.close actual(%o) expected(%eo) atol(1.0e-3) rtol(2.0e-3) nan(different) : tensor<{t}x{VD}xf32>
   check.expect.close actual(%arena) expected(%expect) atol(1.0e-4) rtol(1.0e-3) nan(different) : {AT}
+  check.return
+}}
+""")
+# 4m. Mamba2 layer (gen_mamba2.py) on the first Mamba2 layer's weights: conv1d + bias + SiLU over a span continuing
+# a stored history, the selective scan from a stored state, gate and group RMSNorm; the committed state and history.
+if cfg.get("mamba2_layers"):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from gen_mamba2 import mamba2_geometry
+    G = mamba2_geometry(cfg); HV, P, N, NG, K, DI, C, NIN, GS = (G[k] for k in ("HV", "P", "N", "NG", "K", "DI", "C", "NIN", "GS"))
+    li = cfg["mamba2_layers"][0]; b = f"blk.{li}."
+    conv_w = deq(b + "ssm_conv1d.weight").reshape(C, K).astype(np.float32); conv_b = deq(b + "ssm_conv1d.bias").astype(np.float32)
+    A_ = deq(b + "ssm_a").reshape(-1).astype(np.float32); Dp = deq(b + "ssm_d").reshape(-1).astype(np.float32)
+    dtb = deq(b + "ssm_dt.bias").reshape(-1).astype(np.float32); nw = deq(b + "ssm_norm.weight").reshape(-1).astype(np.float32)
+    t, p0 = 40, 3
+    zx = rng.standard_normal((t, NIN)).astype(np.float32); hist0 = rng.standard_normal((K - 1, C)).astype(np.float32)
+    S0 = (0.1 * rng.standard_normal((HV, P, N))).astype(np.float32)
+    full = np.concatenate([hist0, zx[:, DI:DI + C]], 0).astype(np.float64)
+    conv = np.stack([(full[i:i + K] * conv_w.T).sum(0) for i in range(t)]) + conv_b
+    silu = conv / (1 + np.exp(-conv)); hist1 = full[-(K - 1):]
+    xs, Bm, Cm = silu[:, :DI].reshape(t, HV, P), silu[:, DI:DI + NG * N].reshape(t, NG, N), silu[:, DI + NG * N:].reshape(t, NG, N)
+    d_ = zx[:, DI + C:].astype(np.float64) + dtb; dts = np.where(d_ > 20, d_, np.log1p(np.exp(np.minimum(d_, 20))))
+    S = S0.astype(np.float64).copy(); y = np.zeros((t, HV, P))
+    for i in range(t):
+        for h in range(HV):
+            g = h // (HV // NG)
+            S[h] = S[h] * np.exp(dts[i, h] * A_[h]) + np.outer(xs[i, h] * dts[i, h], Bm[i, g])
+            y[i, h] = S[h] @ Cm[i, g] + Dp[h] * xs[i, h]
+    z = zx[:, :DI].astype(np.float64); gy = (y.reshape(t, DI) * z / (1 + np.exp(-z))).reshape(t, NG, GS)
+    o = (gy / np.sqrt((gy ** 2).mean(-1, keepdims=True) + eps)).reshape(t, DI) * nw
+    LB, SB = G["layer_bytes"], G["state_bytes"]
+    arena = np.zeros(2 * LB // 4, np.float32)
+    arena[:SB // 4] = S0.reshape(-1); arena[SB // 4:SB // 4 + (K - 1) * C] = hist0.reshape(-1)
+    expect = arena.copy(); expect[LB // 4:LB // 4 + SB // 4] = S.astype(np.float32).reshape(-1)
+    expect[LB // 4 + SB // 4:LB // 4 + SB // 4 + (K - 1) * C] = hist1.reshape(-1)
+    meta = np.zeros(4 + 9, np.int32); meta[0] = 1; meta[4 + 0] = t; meta[4 + 1] = p0
+    origins = np.zeros(5, np.int64); origins[1] = LB; origins[3] = p0
+    info = np.zeros((t, 4), np.int32); info[:, 1] = p0 + np.arange(t); info[:, 2] = 1
+    for n, a in [("m2_meta", meta), ("m2_orig", origins.view(np.int32)), ("m2_info", info), ("m2_arena", arena), ("m2_expect", expect),
+                 ("m2_zx", zx), ("m2_conv_w", conv_w.reshape(-1)), ("m2_conv_b", conv_b), ("m2_a", A_), ("m2_d", Dp), ("m2_dtb", dtb),
+                 ("m2_nw", nw), ("m2_x", silu.astype(np.float32)), ("m2_y", y.reshape(t, DI).astype(np.float32)), ("m2_o", o.astype(np.float32))]:
+        save(n, a)
+    AT = f"tensor<{2 * LB // 4}xf32>"; HT = f"tensor<{HV}xf32>"
+    cases.append(f"""check.case public @mamba2_chain {{
+  %t = check.literal value({t}) : index
+  %spans = check.literal value(1) : index
+  %layer = check.literal value(0) : index
+  %meta = check.file.read.npy path("m2_meta.npy") : tensor<13xi32>
+  %orig = check.file.read.npy path("m2_orig.npy") : tensor<10xi32>
+  %info = check.file.read.npy path("m2_info.npy") : tensor<{t}x4xi32>
+  %arena = check.file.read.npy path("m2_arena.npy") : {AT}
+  %expect = check.file.read.npy path("m2_expect.npy") : {AT}
+  %zx = check.file.read.npy path("m2_zx.npy") : tensor<{t}x{NIN}xf32>
+  %w = check.file.read.npy path("m2_conv_w.npy") : tensor<{C * K}xf32>
+  %wb = check.file.read.npy path("m2_conv_b.npy") : tensor<{C}xf32>
+  %a = check.file.read.npy path("m2_a.npy") : {HT}
+  %d = check.file.read.npy path("m2_d.npy") : {HT}
+  %dtb = check.file.read.npy path("m2_dtb.npy") : {HT}
+  %nw = check.file.read.npy path("m2_nw.npy") : tensor<{DI}xf32>
+  %ex = check.file.read.npy path("m2_x.npy") : tensor<{t}x{C}xf32>
+  %ey = check.file.read.npy path("m2_y.npy") : tensor<{t}x{DI}xf32>
+  %eo = check.file.read.npy path("m2_o.npy") : tensor<{t}x{DI}xf32>
+  %x = check.generate.fill value(0.0) : tensor<{t}x{C}xf32>
+  %y = check.generate.fill value(0.0) : tensor<{t}x{DI}xf32>
+  %o = check.generate.fill value(0.0) : tensor<{t}x{DI}xf32>
+  kernel.launch @g_m2_conv[%t](%t, %spans, %layer, %meta, %info, %orig, %arena, %zx, %w, %wb, %x) : [index](index, index, index, tensor<13xi32>, tensor<{t}x4xi32>, tensor<10xi32>, {AT}, tensor<{t}x{NIN}xf32>, tensor<{C * K}xf32>, tensor<{C}xf32>, tensor<{t}x{C}xf32>)
+  kernel.launch @g_m2_conv_commit[%spans](%t, %spans, %layer, %meta, %orig, %arena, %zx) : [index](index, index, index, tensor<13xi32>, tensor<10xi32>, {AT}, tensor<{t}x{NIN}xf32>)
+  kernel.launch @g_m2_scan[%spans](%t, %spans, %layer, %meta, %orig, %arena, %x, %zx, %a, %dtb, %d, %y) : [index](index, index, index, tensor<13xi32>, tensor<10xi32>, {AT}, tensor<{t}x{C}xf32>, tensor<{t}x{NIN}xf32>, {HT}, {HT}, {HT}, tensor<{t}x{DI}xf32>)
+  kernel.launch @g_m2_norm_gate[%t](%t, %info, %y, %zx, %nw, %o) : [index](index, tensor<{t}x4xi32>, tensor<{t}x{DI}xf32>, tensor<{t}x{NIN}xf32>, tensor<{DI}xf32>, tensor<{t}x{DI}xf32>)
+  check.expect.close actual(%x) expected(%ex) atol(1.0e-4) rtol(1.0e-3) nan(different) : tensor<{t}x{C}xf32>
+  check.expect.close actual(%y) expected(%ey) atol(1.0e-3) rtol(2.0e-3) nan(different) : tensor<{t}x{DI}xf32>
+  check.expect.close actual(%o) expected(%eo) atol(1.0e-3) rtol(2.0e-3) nan(different) : tensor<{t}x{DI}xf32>
+  check.expect.close actual(%arena) expected(%expect) atol(1.0e-4) rtol(1.0e-3) nan(different) : {AT}
+  check.return
+}}
+""")
+# 4r. g_relu_sq (cfg ffn_act relu2: up-only FFN and shared experts, relu(x)^2 in place)
+if cfg.get("ffn_act") == "relu2":
+    FFW = max(cfg["ffn"]) if isinstance(cfg["ffn"], list) else cfg["ffn"]
+    rf = rng.standard_normal((3, FFW)).astype(np.float32)
+    save("rs_f", rf); save("rs_y", (np.maximum(rf.astype(np.float64), 0) ** 2).astype(np.float32))
+    cases.append(f"""check.case public @relu_sq {{
+  %t = check.literal value(3) : index
+  %n = check.literal value({FFW}) : index
+  %f = check.file.read.npy path("rs_f.npy") : tensor<3x{FFW}xf32>
+  %e = check.file.read.npy path("rs_y.npy") : tensor<3x{FFW}xf32>
+  kernel.launch @g_relu_sq[%t](%t, %n, %f) : [index](index, index, tensor<3x{FFW}xf32>)
+  check.expect.close actual(%f) expected(%e) atol(1.0e-5) rtol(1.0e-5) nan(different) : tensor<3x{FFW}xf32>
   check.return
 }}
 """)
@@ -2949,14 +3037,15 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
     # Gemma 4: gate and up fused in one tensor (each expert's gate rows, then its up rows), GEGLU, and a per-expert
     # output scale folded into the combine weights (g_moe_wscale, gemma4 example)
     FUSED, DSC = bool(M.get("gate_up_fused")), bool(M.get("down_scale"))
-    GN, UN = ("ffn_gate_up_exps.weight",) * 2 if FUSED else ("ffn_gate_exps.weight", "ffn_up_exps.weight")
+    UPO = M.get("act") == "relu2"   # up-only experts, relu(u)^2 (nemotron_h_moe: g_moe_u_* / g_moe_gup_*, one weight)
+    GN, UN = ("ffn_gate_up_exps.weight",) * 2 if FUSED else ("ffn_up_exps.weight",) * 2 if UPO else ("ffn_gate_exps.weight", "ffn_up_exps.weight")
     def deq3(name):
         tt = T[name]; return dequantize(np.asarray(tt.data), tt.tensor_type).reshape(E_, int(tt.shape[1]), int(tt.shape[0]))
     def f32w(name):   # f32 or bf16 tensor -> (f32 values, the raw array the kernel reads)
         tt = T[name]; bf = tt.tensor_type.name == "BF16"
         v = (np.asarray(tt.data).view(np.uint16).astype(np.uint32) << 16).view(np.float32) if bf else np.asarray(tt.data, np.float32)
         return v.reshape(-1), (np.asarray(tt.data).view(np.int8).reshape(-1) if bf else v.reshape(-1).astype(np.float32))
-    def route_ref(hx, Wr, bias):
+    def route_ref(hx, Wr, bias, centre=0.0):
         logit = hx.astype(np.float64) @ Wr.T.astype(np.float64)
         if M["gating"] == 3:   # SOFTMAX_WEIGHT: the router bias is part of the logits; weights = softmax over the k picked
             logit = logit + bias; prob = logit
@@ -2973,7 +3062,7 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
             wts = wts / np.maximum(wts.sum(-1, keepdims=True), 6.103515625e-05)
         wts = wts * M.get("scale", 1.0)
         ss = np.sort(sel, -1)[:, ::-1]
-        rel = (ss[:, KU - 1] - ss[:, KU]) / np.maximum(np.abs(ss[:, KU - 1]), 1e-30)   # k-th vs (k+1)-th, relative
+        rel = (ss[:, KU - 1] - ss[:, KU]) / np.maximum(np.abs(ss[:, KU - 1] - centre), 1e-30)   # k-th vs (k+1)-th, relative
         return ids, wts, rel
     def clear_tokens(t):
         """t random rows whose k-th and (k+1)-th scores differ by > 0.2 %: f32 kernels pick the same experts as the
@@ -2981,6 +3070,12 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
         hx = rng.standard_normal((40 * t, H)).astype(np.float32)
         _, _, rel = route_ref(hx, Wr, bias)
         keep = np.flatnonzero(rel > 2e-3)[:t]
+        if len(keep) < t and M["gating"] == 2:
+            # sigmoid scores saturated at 1 (large router logits) on top of a selection bias with a large common offset
+            # (nemotron_h_moe: ~56.75 +- 0.01): the same rows scaled to unit logit spread, ties judged without the offset
+            hx = (hx / (hx.astype(np.float64) @ Wr.T.astype(np.float64)).std()).astype(np.float32)
+            _, _, rel = route_ref(hx, Wr, bias, float(np.mean(bias)))
+            keep = np.flatnonzero(rel > 2e-3)[:t]
         assert len(keep) == t, f"only {len(keep)} of {40 * t} random rows have a clear top-{KU}"
         return hx[keep]
     EB = bool(M.get("expert_bias")); OAI = M.get("act") == "swiglu_oai"
@@ -3001,6 +3096,8 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
                 if OAI:   # ggml_swiglu_oai: x = min(g, limit), y = clamp(u, -limit, limit), x sigmoid(alpha x) (y + 1)
                     lim, al = M.get("swiglu_limit", 7.0), M.get("swiglu_alpha", 1.702)
                     xg = np.minimum(g, lim); a = xg / (1 + np.exp(-al * xg)) * (np.clip(u, -lim, lim) + 1)
+                elif UPO:
+                    a = np.maximum(u, 0) ** 2
                 else:
                     a = ffn_act(g) * u
                 if f16: a = f16_rows(a)
@@ -3009,6 +3106,8 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
         return y
     done = set()
     for li in range(M["leading_dense"], cfg["layers"]):
+        if f"blk.{li}.ffn_down_exps.weight" not in T:   # a block without an FFN (no_ffn_layers)
+            continue
         b = f"blk.{li}."; fd = T[b + "ffn_down_exps.weight"].tensor_type.name.lower(); fg = T[b + GN].tensor_type.name.lower()
         fu = T[b + UN].tensor_type.name.lower(); gun = (fg if fg == fu else f"{fg}_{fu}") + ("_fused" if FUSED else "")   # gate+up formats (gen_moe)
         if (fd, gun) in done: continue
@@ -3056,15 +3155,17 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
         # DSC: g_moe_wscale scales the routed weights by the experts' down scales before the experts run
         wsc = lambda t: f"""  kernel.launch @g_moe_wscale[%t](%t, %ids, %wts, %dsc) : [index](index, tensor<{t}x{KU}xi32>, tensor<{t}x{KU}xf32>, tensor<{E_}xf32>)
 """ if DSC else ""
+        # the gate/up kernels' weight operands: gate and up, or the up weight alone (UPO)
+        MV, GW, GWT = ("u", "%wu", ut) if UPO else ("gu", "%wg, %wu", f"{gt}, {ut}")
         def gudn(t):
             """The decode expert matvecs of the chain: f32 activations, or (MQ) g_quant_q8 then the int8 kernels."""
             if not MQ:
-                return f"""  kernel.launch @g_moe_gu_{gun}_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, %h, %wg, %wu{GUB}, %act) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t}x{H}xf32>, {gt}, {ut}{GUBT}, tensor<{t * KU}x{FE}xf32>)
+                return f"""  kernel.launch @g_moe_{MV}_{gun}_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, %h, {GW}{GUB}, %act) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t}x{H}xf32>, {GWT}{GUBT}, tensor<{t * KU}x{FE}xf32>)
   kernel.launch @g_moe_dn_{fd}_k{FE}_r{R}[%nH, %ta](%nH, %ta, %ids, %act, %wd{DNB}, %ys) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t * KU}x{FE}xf32>, {dt_}{DNBT}, tensor<{t * KU}x{H}xf32>)
 """
             return f"""  %hq = check.generate.fill value(0) : tensor<{t}x{2 * H}xi8>
   kernel.launch @g_quant_q8[%t, %nH](%t, %nH, %h, %hq) : [index, index](index, index, tensor<{t}x{H}xf32>, tensor<{t}x{2 * H}xi8>)
-  kernel.launch @g_moe_gu_{gun}_q8_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, %hq, %wg, %wu, %act) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t}x{2 * H}xi8>, {gt}, {ut}, tensor<{t * KU}x{FE}xf32>)
+  kernel.launch @g_moe_{MV}_{gun}_q8_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, %hq, {GW}, %act) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t}x{2 * H}xi8>, {GWT}, tensor<{t * KU}x{FE}xf32>)
   %actq = check.generate.fill value(0) : tensor<{t * KU}x{2 * FE}xi8>
   kernel.launch @g_quant_q8[%ta, %nFE](%ta, %nFE, %act, %actq) : [index, index](index, index, tensor<{t * KU}x{FE}xf32>, tensor<{t * KU}x{2 * FE}xi8>)
   kernel.launch @g_moe_dn_{fd}_q8_k{FE}_r{R}[%nH, %ta](%nH, %ta, %ids, %actq, %wd, %ys) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t * KU}x{2 * FE}xi8>, {dt_}, tensor<{t * KU}x{H}xf32>)
@@ -3153,7 +3254,7 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
   kernel.launch @g_row_scale_f16[%t](%t, %nH, %h, %s_h, %h16) : [index](index, index, tensor<{t}x{H}xf32>, tensor<{t}x2xf32>, tensor<{t}x{H}xf16>)
   kernel.launch @g_moe_route_tr_live[%t](%t, %h, %wr, %b, %ids, %wts, %info) : [index](index, tensor<{t}x{H}xf32>, {wr_t}, tensor<{E_}xf32>, tensor<{t}x{KU}xi32>, tensor<{t}x{KU}xf32>, tensor<{t}x4xi32>)
 {wsc(t)}  kernel.launch @g_moe_bucket[%t](%t, %max_tiles, %info, %ids, %tile_info, %rowmap, %pos) : [index](index, index, tensor<{t}x4xi32>, tensor<{t}x{KU}xi32>, tensor<{mt}x2xi32>, tensor<{mr}xi32>, tensor<{ta}xi32>)
-  kernel.launch @g_moe_ggu_{gun}_k{H}[%max_rows, %nFE](%max_rows, %nH, %nFE, %t, %tile_info, %rowmap, %h16, %s_h, %wg, %wu{GUB}, %act_sorted) : [index, index](index, index, index, index, tensor<{mt}x2xi32>, tensor<{mr}xi32>, tensor<{t}x{H}xf16>, tensor<{t}x2xf32>, {gt}, {ut}{GUBT}, tensor<{mr}x{FE}xf32>)
+  kernel.launch @g_moe_g{"up" if UPO else "gu"}_{gun}_k{H}[%max_rows, %nFE](%max_rows, %nH, %nFE, %t, %tile_info, %rowmap, %h16, %s_h, {GW}{GUB}, %act_sorted) : [index, index](index, index, index, index, tensor<{mt}x2xi32>, tensor<{mr}xi32>, tensor<{t}x{H}xf16>, tensor<{t}x2xf32>, {GWT}{GUBT}, tensor<{mr}x{FE}xf32>)
   kernel.launch @g_row_scale_f16_tiles[%max_rows](%max_rows, %nFE, %act_sorted, %s_rows, %act16, %tile_info) : [index](index, index, tensor<{mr}x{FE}xf32>, tensor<{mr}x2xf32>, tensor<{mr}x{FE}xf16>, tensor<{mt}x2xi32>)
   kernel.launch @g_moe_gdn_{fd}_k{FE}[%max_rows, %nH](%max_rows, %nFE, %nH, %max_rows, %tile_info, %rowmap, %act16, %s_rows, %wd{DNB}, %ys_sorted) : [index, index](index, index, index, index, tensor<{mt}x2xi32>, tensor<{mr}xi32>, tensor<{mr}x{FE}xf16>, tensor<{mr}x2xf32>, {dt_}{DNBT}, tensor<{mr}x{H}xf32>)
   kernel.launch @g_moe_combine_sorted[%t](%t, %max_rows, %ys_sorted, %pos, %wts, {SGA}%y) : [index](index, index, tensor<{mr}x{H}xf32>, tensor<{ta}xi32>, tensor<{t}x{KU}xf32>, {SGT}tensor<{t}x{H}xf32>)
@@ -3221,12 +3322,14 @@ cases = [add_partial(c) for c in cases]
 # dequant runs in F16 (code * scale + min, cancelling), so silu(g) * u of a 20x input is good to a few percent of the mean |act|
 # (identical on gfx11 and gfx12, DevLab runs 43522159314 / 43525204171); a wrong fragment layout is off by 100 %.
 if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1" and os.environ.get("MOE_GEMM_TESTS", "1") == "1" \
-        and not cfg["moe"].get("gate_up_fused") and not cfg["moe"].get("expert_bias") and cfg["moe"].get("act") != "swiglu_oai":
+        and not cfg["moe"].get("gate_up_fused") and not cfg["moe"].get("expert_bias") and cfg["moe"].get("act") not in ("swiglu_oai", "relu2"):
     M7 = cfg["moe"]; E7, KU7, FE7 = M7["experts"], M7["used"], M7["ffn"]
     def exp_deq(name, e):
         tt = T[name]; return dequantize(np.asarray(tt.data)[e], tt.tensor_type).reshape(int(tt.shape[1]), int(tt.shape[0])).astype(np.float64)
     seen7 = set()
     for li in range(M7["leading_dense"], cfg["layers"]):
+        if f"blk.{li}.ffn_down_exps.weight" not in T:
+            continue
         b = f"blk.{li}."; fd = T[b + "ffn_down_exps.weight"].tensor_type.name.lower()
         fg = T[b + "ffn_gate_exps.weight"].tensor_type.name.lower(); fu = T[b + "ffn_up_exps.weight"].tensor_type.name.lower()
         gun = fg if fg == fu else f"{fg}_{fu}"

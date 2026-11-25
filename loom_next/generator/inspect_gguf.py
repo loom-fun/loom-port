@@ -25,7 +25,7 @@ CATALOG = catalog.find() is not None
 # overlay adds its own.
 KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3", "qwen3moe",
                "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3",
-               "glm4", "gemma2", "smollm3", "granitemoe"}
+               "glm4", "gemma2", "smollm3", "granitemoe", "nemotron_h", "nemotron_h_moe"}
 
 path, out = sys.argv[1], sys.argv[2]
 r = gguf.GGUFReader(path)
@@ -259,8 +259,9 @@ if arch == "gemma4":
 if arch != "gemma4" and cfg["sliding_layers"] and (A("rope.freq_base_swa") or A("rope.dimension_count_swa")):
     cfg["rope_theta_swa"] = A("rope.freq_base_swa") or cfg["rope_theta"]
     cfg["rope_dims_swa"] = A("rope.dimension_count_swa") or rope_dims or head_dim
-# FFN activations llama.cpp hard-codes per architecture (build_ffn's LLM_FFN_GELU: GEGLU, gelu-tanh); default SwiGLU.
-FFN_ACT = {"spark2_5": "gelu", "gemma3": "gelu", "gemma2": "gelu"}
+# FFN activations llama.cpp hard-codes per architecture (build_ffn's LLM_FFN_GELU: GEGLU, gelu-tanh; nemotron_h's
+# LLM_FFN_RELU_SQR: up-only, relu(x)^2); default SwiGLU.
+FFN_ACT = {"spark2_5": "gelu", "gemma3": "gelu", "gemma2": "gelu", "nemotron_h": "relu2", "nemotron_h_moe": "relu2"}
 if arch in FFN_ACT:
     cfg["ffn_act"] = FFN_ACT[arch]
 # Gemma 3 (llama.cpp src/models/gemma3.cpp; RMS norms, QK norm and the sandwich post-norms are the generator's): token
@@ -332,10 +333,43 @@ if _up0 and "blk.0.ffn_gate.weight" not in tensors and not A("expert_count") and
 GATE_ACT = {"laguna": "softplus"}
 if arch in GATE_ACT and cfg["attn_gate"]:
     cfg["attn_gate_act"] = GATE_ACT[arch]
+# Mamba2 layers (llama.cpp build_mamba2_layer; nemotron_h: the layers with ssm_in), their state in the recurrent slots
+# (gen_mamba2.py): heads = ssm.time_step_rank, groups of B / C = ssm.group_count, state = ssm.state_size.
+_m2 = [i for i in range(L) if f"blk.{i}.ssm_in.weight" in tensors]
+if _m2:
+    cfg["mamba2_layers"] = _m2
+    cfg["mamba2"] = {"conv_kernel": A("ssm.conv_kernel"), "state": A("ssm.state_size"), "groups": A("ssm.group_count"),
+                     "inner": A("ssm.inner_size"), "heads": A("ssm.time_step_rank")}
+    _g = cfg["mamba2"]
+    _nin = 2 * _g["inner"] + 2 * _g["groups"] * _g["state"] + _g["heads"]
+    if tensors[f"blk.{_m2[0]}.ssm_in.weight"]["shape"][1] != _nin or f"blk.{_m2[0]}.ssm_norm.weight" not in tensors:
+        print(f"WARNING: unsupported layout: Mamba2 ssm_in is not [z | xBC | dt] ({_nin} rows) or has no ssm_norm (agent port)")
+    if _g["state"] % 32 or (_g["inner"] // _g["heads"]) % 4 or _g["heads"] % _g["groups"] or (_g["inner"] // _g["groups"]) % 32:
+        print(f"WARNING: unsupported Mamba2 geometry {_g}: gen_mamba2.py needs state % 32, head_dim % 4, heads % groups, "
+              "group width % 32 (agent port)")
+    print(f"Mamba2: {len(_m2)} layers;", _g)
+# Blocks with one sublayer (nemotron_h: each block is a Mamba2, attention or FFN layer): a block without a token mixer
+# or without an FFN, from the tensors it has.
+_blk = {i: {k.split(".", 2)[2] for k in tensors if k.startswith(f"blk.{i}.")} for i in range(L)}
+_no_mix = [i for i in range(L) if not any(n.startswith(("attn_q", "attn_qkv", "ssm_", "shortconv")) for n in _blk[i])]
+_no_ffn = [i for i in range(L) if not any(n.startswith("ffn_") and n != f"{cfg.get('ffn_norm_tensor', 'ffn_norm')}.weight"
+                                          for n in _blk[i])]
+if _no_mix:
+    cfg["no_mixer_layers"] = _no_mix
+if _no_ffn:
+    cfg["no_ffn_layers"] = _no_ffn
+if _no_mix or _no_ffn:
+    print(f"single-sublayer blocks: {len(_no_mix)} FFN-only, {len(_no_ffn)} without an FFN")
+# Per-layer FFN widths with zeros (nemotron_h: 0 on the blocks without an FFN): the dense FFN layers' widths, or none
+# when every FFN is MoE (the MoE block below sizes the FFN buffers).
+if isinstance(cfg["ffn"], list) and 0 in cfg["ffn"]:
+    _dw = sorted({w for i, w in enumerate(cfg["ffn"][:L]) if f"blk.{i}.ffn_up.weight" in tensors})
+    cfg["ffn"] = None if not _dw else _dw[0] if len(_dw) == 1 else [w if f"blk.{i}.ffn_up.weight" in tensors else _dw[-1]
+                                                                    for i, w in enumerate(cfg["ffn"][:L])]
 # Hybrid models: gated delta-net (linear attention) layers carry recurrent state
 # instead of KV (llama.cpp qwen35/qwen3next: layer i is recurrent unless (i+1) % interval == 0). Only with ssm tensors:
 # dense granite 4.0 GGUFs carry ssm.* metadata of the HF config and no recurrent layers.
-if A("ssm.inner_size") and any(".ssm_" in k for k in tensors):
+if A("ssm.inner_size") and any(".ssm_" in k for k in tensors) and not _m2:
     interval = A("full_attention_interval", 4)
     cfg["recurrent_layers"] = [i for i in range(L) if (i + 1) % interval != 0]
     cfg["gdn"] = {"conv_kernel": A("ssm.conv_kernel"), "k_heads": A("ssm.group_count"), "v_heads": A("ssm.time_step_rank"),
@@ -363,13 +397,30 @@ if A("ssm.inner_size") and any(".ssm_" in k for k in tensors):
         cfg["post_norms"] = False
         cfg["ffn_norm_tensor"] = "post_attention_norm"
     print(f"hybrid: {len(cfg['recurrent_layers'])} gated delta-net layers + {cfg['kv_layers']} attention layers;", cfg["gdn"])
+# Token mixers that are not attention, and the attention layers (the KV planes)
+_nonattn = set(cfg.get("recurrent_layers", [])) | set(_m2) | set(_no_mix)
+if _m2 or _no_mix:
+    cfg["kv_layers"] = L - len(_nonattn)
+# nemotron_h (llama.cpp src/models/nemotron-h.cpp): attention without RoPE (rope.dimension_count is the HF config's
+# leftover) at 1/sqrt(head_dim); per-layer head_count_kv is 0 off the attention layers.
+if arch in ("nemotron_h", "nemotron_h_moe"):
+    cfg["nope_layers"] = [i for i in range(L) if i not in _nonattn]
+    cfg.pop("rope_dims", None)
+    _kvs = sorted({kv[i] for i in cfg["nope_layers"]}) if isinstance(kv, list) else [kv]
+    if len(_kvs) != 1:
+        print(f"WARNING: unsupported layout: KV heads {_kvs} vary across the attention layers (agent port)")
+    if A("moe_latent_size") or any(".ffn_latent_" in k for k in tensors):
+        print("WARNING: unsupported nemotron_h variant: latent MoE (moe_latent_size, ffn_latent_up / ffn_latent_down) "
+              "projects the experts' input and output; gen_moe.py has no latent projection (agent port)")
+    if isinstance(A("expert_used_count"), list):
+        print("WARNING: unsupported nemotron_h variant: per-layer expert_used_count (agent port)")
 if _nextn and L != BLOCKS:
     cfg["mtp"] = {"layers": _nextn}
     print(f"MTP: {len(_nextn)} NextN block(s) {_nextn} after the {L}-layer trunk: speculative decoding (MTP) is available")
 # Attention layers with one fused q | k | v projection (spark2_5: attn_qkv; hybrids' gated delta-net layers have their own
 # attn_qkv, which this does not look at), and an attn_gate with one row per query head (sigmoid per head, spark2_5;
 # LFM3, whose first attention layer comes after short-conv layers).
-_attn0 = next((i for i in range(L) if i not in cfg.get("recurrent_layers", [])
+_attn0 = next((i for i in range(L) if i not in _nonattn
                and any(f"blk.{i}.attn_{p}.weight" in tensors for p in ("q", "qkv"))), None)
 if _attn0 is not None and f"blk.{_attn0}.attn_qkv.weight" in tensors and f"blk.{_attn0}.attn_q.weight" not in tensors:
     if tensors[f"blk.{_attn0}.attn_qkv.weight"]["shape"][1] != (heads + 2 * cfg["kv_heads"]) * head_dim:
@@ -381,10 +432,10 @@ if _gate0 and cfg["attn_gate"] in (True, False) and _gate0["shape"][1] == (layer
 # Attention projection biases (qwen2: q/k/v, added right after the projection, llama.cpp build_qkv): g_qk_rope_store
 # adds those in cfg["attn_bias"] (gen_llm.py QKV_BIAS), with the same set on every attention layer. A fused-qkv or
 # output bias, or a mixed set, has no kernel: a port would serve garbage while its kernel tests pass, so stop.
-_attn = [i for i in range(L) if i not in cfg.get("recurrent_layers", [])] + (cfg.get("mtp") or {}).get("layers", [])
+_attn = [i for i in range(L) if i not in _nonattn] + (cfg.get("mtp") or {}).get("layers", [])
 _qkv = {i: tuple(p for p in "qkv" if f"blk.{i}.attn_{p}.bias" in tensors) for i in _attn}
 # An output-projection bias on every attention layer (gpt-oss) is added by g_bias_add (gen_llm.py OUT_BIAS).
-_trunk_attn = [i for i in range(L) if i not in cfg.get("recurrent_layers", [])]
+_trunk_attn = [i for i in range(L) if i not in _nonattn]
 if _trunk_attn and all(f"blk.{i}.attn_output.bias" in tensors for i in _trunk_attn):
     cfg["attn_out_bias"] = True
     print("attention output bias: added by g_bias_add")
@@ -407,7 +458,9 @@ MOE_DEFAULTS = {"qwen3moe": {"gating": 1, "norm_weights": True}, "qwen35moe": {"
                 "qwen3vlmoe": {"gating": 1, "norm_weights": True}, "granitemoe": {"gating": 1, "norm_weights": True},
                 "gemma4": {"gating": 1, "norm_weights": True}, "mellum": {"gating": 1, "norm_weights": True},
                 # gpt-oss: SOFTMAX_WEIGHT (top-k of the biased logits, softmax over the k), LLM_FFN_SWIGLU_OAI_MOE
-                "gpt-oss": {"gating": 3, "norm_weights": False, "act": "swiglu_oai", "swiglu_alpha": 1.702, "swiglu_limit": 7.0}}
+                "gpt-oss": {"gating": 3, "norm_weights": False, "act": "swiglu_oai", "swiglu_alpha": 1.702, "swiglu_limit": 7.0},
+                # nemotron_h_moe: sigmoid (+ exp_probs_b selection bias), up-only experts with LLM_FFN_RELU_SQR
+                "nemotron_h_moe": {"gating": 2, "norm_weights": True, "act": "relu2"}}
 if A("expert_count"):
     d = MOE_DEFAULTS.get(arch, {})
     # granitemoe has no expert_feed_forward_length: feed_forward_length is the expert width
@@ -426,7 +479,13 @@ if A("expert_count"):
     if (cfg["moe"].get("router_bias") and cfg["moe"]["gating"] != 3) or (any(f"blk.{_ld}.ffn_{p}_exps.bias" in tensors for p in ("gate", "up", "down"))
                                                                           and not cfg["moe"].get("expert_bias")):
         print("WARNING: unsupported MoE biases: a router bias is wired for gating 3 only, expert biases need all of gate/up/down")
-    sh = next((v for k, v in tensors.items() if k.endswith("ffn_gate_shexp.weight")), None)
+    if cfg["moe"].get("act") == "relu2" and any(k.endswith(("ffn_gate_exps.weight", "ffn_gate_up_exps.weight")) for k in tensors):
+        print("WARNING: unsupported layout: relu^2 experts are up-only, but the GGUF has expert gate weights (agent port)")
+    if (A("expert_group_count") or 1) > 1 and (A("expert_group_used_count") or 0) < A("expert_group_count"):
+        print(f"WARNING: unsupported MoE routing: expert groups ({A('expert_group_used_count')} of {A('expert_group_count')} used) "
+              "restrict the top-k; gen_moe.py routes over every expert (agent port)")
+    sh = next((v for k, v in tensors.items() if k.endswith("ffn_gate_shexp.weight")), None) or \
+        next((v for k, v in tensors.items() if k.endswith("ffn_up_shexp.weight")), None)
     if sh:
         cfg["moe"]["shared_ffn"] = sh["shape"][1]
         if any(k.endswith("ffn_gate_inp_shexp.weight") for k in tensors):

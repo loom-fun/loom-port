@@ -105,8 +105,24 @@ GATE_UP = bool(CFG.get("ffn_gate_up", False))
 ATTN_SOFTCAP = float(CFG.get("attn_softcap") or 0.0)   # gemma2: attention scores soft-capped (attn_softcap())
 assert not GATE_UP or (FF_UNIFORM and FF % 4 == 0 and CFG.get("ffn_act") != "gelu"), "ffn_gate_up: one SwiGLU FFN width, a multiple of 4"
 GELU = CFG.get("ffn_act") == "gelu"      # GEGLU FFN (gelu-tanh, llama.cpp LLM_FFN_GELU) instead of SwiGLU
+# Up-only FFN with relu(x)^2 (llama.cpp LLM_FFN_RELU_SQR, Nemotron-H): ffn_up, g_relu_sq, ffn_down; no ffn_gate.
+RELU2 = CFG.get("ffn_act") == "relu2"
+assert not (RELU2 and GATE_UP), "ffn_act relu2 is an up-only FFN"
 RECUR = set(CFG.get("recurrent_layers", []))  # gated delta-net layers (hybrid models)
 GDN = gdn_geometry(CFG) if RECUR else None
+from gen_mamba2 import mamba2_geometry, mamba2_kernels  # noqa: E402
+M2 = set(CFG.get("mamba2_layers", []))   # Mamba2 layers (Nemotron-H): state in the recurrent slots too
+M2G = mamba2_geometry(CFG) if M2 else None
+assert not (RECUR and M2), "gated delta-net and Mamba2 layers in one model: their recurrent-slot layouts would overlap"
+assert not (M2 and gen_draft.enabled()), "Mamba2 layers have no speculative replay: build without a drafter (--draft none)"
+NONATT = RECUR | M2   # token mixers that are not attention
+# Blocks with one sublayer (Nemotron-H: x + mixer(norm(x)) or x + ffn(norm(x)), norm = the block's attn_norm): a mixer-only
+# block has no FFN and no ffn_norm; an FFN-only block reads h as the previous block's closing norm left it.
+NO_FFN = set(CFG.get("no_ffn_layers", []))
+NO_MIX = set(CFG.get("no_mixer_layers", []))
+assert not ((NO_FFN or NO_MIX) and CFG.get("post_norms")), "single-sublayer blocks with post norms"
+ATTN_LAYERS = [i for i in range(L) if i not in NONATT and i not in NO_MIX]
+WIDE = max(QH * D, GDN["VD"] if GDN else 0, M2G["DI"] if M2G else 0)   # %q / %o row width: attention or a mixer's inner width
 FFN_NORM = CFG.get("ffn_norm_tensor", "ffn_norm")
 # The R9700 (gfx12) prefill stack of #656 is opt-in per model (llm_config rdna4_f16_ffn, or GEMM_F16O=swiglu): the f16-output
 # swiglu group, the gen_flash2s.py flash-twin trims and the split-dims sliding twin; other packages keep the default twins.
@@ -116,7 +132,7 @@ if _f16o_stack(CFG):
     os.environ.setdefault("FLASH2_TRIM", "1")
     os.environ.setdefault("FLASH2_B", "2")    # gemma4 E2B head_dim 512 / 8 heads per KV head: the key-split two-heads-per-wave global-layer flash twin (flash2_b2.py)
 MOE = CFG.get("moe")                      # MoE FFN (gen_moe.py: router + top-k experts, optional shared experts)
-MOE_LAYERS = set(range(MOE["leading_dense"], CFG["layers"])) | ({MTP_LAYER} if MTP_LAYER is not None else set()) if MOE else set()
+MOE_LAYERS = (set(range(MOE["leading_dense"], CFG["layers"])) - NO_FFN) | ({MTP_LAYER} if MTP_LAYER is not None else set()) if MOE else set()
 FS = (MOE or {}).get("shared_ffn", 0)     # shared-expert FFN width (0: none)
 SHGATE = (MOE or {}).get("shared_gate", False)   # Qwen-style sigmoid gate on the shared experts (ffn_gate_inp_shexp)
 SINKS = CFG.get("attn_sinks", False)      # learned per-head softmax sink logits (attn_sinks)
@@ -4691,6 +4707,8 @@ if GATE_UP:
 NVAL.update({f"%nQ{h}": h * D for h in NARROW} | {f"%nQH{h}": h for h in NARROW})   # narrower layer_heads layers
 if GDN:
     NVAL.update({"%nC": GDN["C"], "%nVD": GDN["VD"], "%nHV": GDN["HV"]})
+if M2G:
+    NVAL.update({"%nMZ": M2G["NIN"], "%nMI": M2G["DI"]})
 # Fused gated delta-net input projections (cfg gdn qkv_gate_fused: attn_qkv_gate = [qkv | z]; beta_alpha_fused:
 # ssm_beta_alpha = [beta | alpha]): one projection into %gqz / %gba, then g_split_rows into the buffers the layer reads.
 QKVZ_FUSED = bool(GDN and CFG["gdn"].get("qkv_gate_fused"))
@@ -4757,7 +4775,7 @@ def quant_wiring(program):
     freshness invariant covers them."""
     import re as _re
     pat = _re.compile(r"(scf\.if (%\w+) \{\s*kernel\.launch @g_row_scale_f16\[[^\]]*\]\((%\w+), (%\w+), (%\w+), (%\w+), (%\w+)\) : \[index\]\(index, index, buffer, buffer, buffer\)\s*\})")
-    read = set(_re.findall(r"kernel\.launch @(?:g_mv_\w*_q8\w*|g_moe_gu_\w*_q8_k\w*)\[[^\]]*\]\([^,]+, [^,]+, [^,]+, (%\w+),", program))
+    read = set(_re.findall(r"kernel\.launch @(?:g_mv_\w*_q8\w*|g_moe_(?:gu|u)_\w*_q8_k\w*)\[[^\]]*\]\([^,]+, [^,]+, [^,]+, (%\w+),", program))
     def sub(m):
         rows, width, x, x16 = m.group(3), m.group(4), m.group(5), m.group(7)
         if x16 + "q" not in read:   # only f32 consumers (e.g. a DFlash feature projection wider than 32768)
@@ -4767,7 +4785,7 @@ def quant_wiring(program):
     program = _re.sub(r"(?m)^(\s*)(%\w+16) = buffer\.alloca<global> align\(256\) (%\w+) : buffer$",
                       lambda m: f"{m.group(0)}\n{m.group(1)}{m.group(2)}q = buffer.alloca<global> align(256) {m.group(3)} : buffer"
                       if m.group(2) + "q" in read else m.group(0), program)
-    read = set(_re.findall(r"kernel\.launch @(?:g_mv_\w*_q8\w*|g_moe_gu_\w*_q8_k\w*)\[[^\]]*\]\([^,]+, [^,]+, [^,]+, (%\w+),", program))
+    read = set(_re.findall(r"kernel\.launch @(?:g_mv_\w*_q8\w*|g_moe_(?:gu|u)_\w*_q8_k\w*)\[[^\]]*\]\([^,]+, [^,]+, [^,]+, (%\w+),", program))
     made = set(_re.findall(r"kernel\.launch @g_quant_q8\[[^\]]*\]\([^,]+, [^,]+, [^,]+, (%\w+)\)", program))
     assert read <= made, f"ACT_Q8: int8 activations read but never quantized: {sorted(read - made)} (set ACT_Q8=0)"
     return program
@@ -4904,7 +4922,13 @@ def moe_layer(i, b, nm, sz, par):
     """Shared experts (dense swiglu FFN of width FS, stored into y; with SHGATE scaled per token by
     sigmoid(h . ffn_gate_inp_shexp) inside the combine), then the routed experts (moe_routed) added into y."""
     T = []
-    if FS:
+    if FS and MOE.get("act") == "relu2":   # up-only shared experts: relu(h Wu)^2 Wd
+        T += [par("w_ush", "ffn_up_shexp"), par("w_dsh", "ffn_down_shexp")]
+        T.append("  " + lin(fmt_of(nm("ffn_up_shexp")), "%h", "%s_h", f"%w_ush_{i}", sz("ffn_up_shexp"), "%f", "%nH", "%nFS", H) + "\n")
+        T.append("  kernel.launch @g_relu_sq[%t](%t, %nFS, %f) : [index](index, index, buffer)\n")
+        T.append(f"  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, %nFS, %f, %s_f, %f16) : [index](index, index, buffer, buffer, buffer)\n  }}\n")
+        T.append("  " + lin(fmt_of(nm("ffn_down_shexp")), "%f", "%s_f", f"%w_dsh_{i}", sz("ffn_down_shexp"), "%y", "%nFS", "%nH", FS) + "\n")
+    elif FS:
         T += [par("w_gsh", "ffn_gate_shexp"), par("w_ush", "ffn_up_shexp"), par("w_dsh", "ffn_down_shexp")]
         fsg = fmt_of(nm("ffn_gate_shexp"))
         T.append("  " + lin(fsg, "%h", "%s_h", (f"%w_gsh_{i}", f"%w_ush_{i}"), sz("ffn_gate_shexp"), "%f", "%nH", "%nFS", H, mode="swiglu") + "\n")
@@ -4926,16 +4950,18 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
     per-expert output scale folded into the combine weights (g_moe_wscale)."""
     E, KU, FE = MOE["experts"], MOE["used"], MOE["ffn"]
     fused = MOE.get("gate_up_fused")
-    gn, un = (b + "ffn_gate_up_exps.weight",) * 2 if fused else (b + "ffn_gate_exps.weight", b + "ffn_up_exps.weight")
+    up_only = MOE.get("act") == "relu2"   # Nemotron-H: relu(h Wu)^2 per expert, no gate tensor (gen_moe mode 'u')
+    gn, un = (b + "ffn_gate_up_exps.weight",) * 2 if fused else (b + "ffn_up_exps.weight",) * 2 if up_only else (b + "ffn_gate_exps.weight", b + "ffn_up_exps.weight")
     fg, fu, fd = fmt_of(gn), fmt_of(un), fmt_of(b + "ffn_down_exps.weight")
     sg, su, sd = tensor_bytes(gn), tensor_bytes(un), tensor_bytes(b + "ffn_down_exps.weight")
     # Gate and up in different formats (MiniCPM-V-4.7's Q4_K_M: Q4_K gate, Q6_K up): kernels "GATE+UP" (gen_moe.py)
     gu = fg if fg == fu else f"{fg}+{fu}"
     gun = gu.replace("+", "_") + ("_fused" if fused else "")
-    USED_MOE.add((gu, H, FE, "gu")); USED_MOE.add((fd, FE, H, "dn"))
+    mv_mode, gemm_name = ("u", "g_moe_gup") if up_only else ("gu", "g_moe_ggu")
+    USED_MOE.add((gu, H, FE, mv_mode)); USED_MOE.add((fd, FE, H, "dn"))
     R = MOE_R
     iq = moe_iq(gu, fd, x)
-    for key, ok in (((gu, H, FE, "gu"), iq), ((fd, FE, H, "dn"), iq)):
+    for key, ok in (((gu, H, FE, mv_mode), iq), ((fd, FE, H, "dn"), iq)):
         (USED_MOEQ if ok else USED_MOEF).add(key)
     q8 = "_q8" if iq else ""
     xa = f"{x}16q" if iq else x
@@ -4957,25 +4983,27 @@ def moe_routed(i, b, x="%h", rx="%h", out="%y"):
     gu_b, gu_bt = (f", %gbe_{i}, %ube_{i}", f", view<{E * FE}xf32>, view<{E * FE}xf32>") if eb else ("", "")
     dn_b, dn_bt = (f", %dbe_{i}", f", view<{E * H}xf32>") if eb else ("", "")
     wu = f"%wge_{i}" if fused else f"%wue_{i}"
+    # the expert kernels' weight operands: gate and up, or the up weight alone
+    gw, gwt = (f"%wue_{i}", f"view<{su}xi8>") if up_only else (f"%wge_{i}, {wu}{gu_b}", f"view<{sg}xi8>, view<{su}xi8>{gu_bt}")
     wsc = (f"    kernel.launch @g_moe_wscale[%t](%t, %ids, %wts, %dsc_{i}) : [index](index, buffer, buffer, view<{E}xf32>)\n"
            if MOE.get("down_scale") else "")
     x16 = "" if x == "%h" else f"    kernel.launch @g_row_scale_f16[%t](%t, %nH, {x}, %s_h, %h16) : [index](index, index, buffer, buffer, buffer)\n"
     return f"""  %router_{i} = command.parameter %weights, "{b}ffn_gate_inp.weight" : view<{E * H}x{rty}>
 """ + (f"""  %ebias_{i} = command.parameter %weights, "{b}exp_probs_b.bias" : view<{E}xf32>
 """ if MOE["probs_bias"] else "") + rbias + "".join(eb.values()) + (f"""  %dsc_{i} = command.parameter %weights, "{b}ffn_down_exps.scale" : view<{E}xf32>
-""" if MOE.get("down_scale") else "") + f"""  %wge_{i} = command.parameter %weights, "{gn}" : view<{sg}xi8>
-""" + ("" if fused else f"""  %wue_{i} = command.parameter %weights, "{un}" : view<{su}xi8>
+""" if MOE.get("down_scale") else "") + ("" if up_only else f"""  %wge_{i} = command.parameter %weights, "{gn}" : view<{sg}xi8>
+""") + ("" if fused else f"""  %wue_{i} = command.parameter %weights, "{un}" : view<{su}xi8>
 """) + f"""  %wde_{i} = command.parameter %weights, "{b}ffn_down_exps.weight" : view<{sd}xi8>
   scf.if %gemm {{
     kernel.launch @g_moe_route_tr_live[%t](%t, {rx}, %router_{i}, {bias}, %ids, %wts, %info) : [index](index, buffer, view<{E * H}x{rty}>, {bias_ty}, buffer, buffer, buffer)
 {wsc}    kernel.launch @g_moe_bucket[%t](%t, %max_tiles, %info, %ids, %tile_info, %rowmap, %pos) : [index](index, index, buffer, buffer, buffer, buffer, buffer)
-{x16}    kernel.launch @g_moe_ggu_{gun}_k{H}[%max_rows, %nFE](%max_rows, %nH, %nFE, %t, %tile_info, %rowmap, %h16, %s_h, %wge_{i}, {wu}{gu_b}, %act_sorted) : [index, index](index, index, index, index, buffer, buffer, buffer, buffer, view<{sg}xi8>, view<{su}xi8>{gu_bt}, buffer)
+{x16}    kernel.launch @{gemm_name}_{gun}_k{H}[%max_rows, %nFE](%max_rows, %nH, %nFE, %t, %tile_info, %rowmap, %h16, %s_h, {gw}, %act_sorted) : [index, index](index, index, index, index, buffer, buffer, buffer, buffer, {gwt}, buffer)
     kernel.launch @g_row_scale_f16_tiles[%max_rows](%max_rows, %nFE, %act_sorted, %s_rows, %act16, %tile_info) : [index](index, index, buffer, buffer, buffer, buffer)
     kernel.launch @g_moe_gdn_{fd}_k{FE}[%max_rows, %nH](%max_rows, %nFE, %nH, %max_rows, %tile_info, %rowmap, %act16, %s_rows, %wde_{i}{dn_b}, %ys_sorted) : [index, index](index, index, index, index, buffer, buffer, buffer, buffer, view<{sd}xi8>{dn_bt}, buffer)
     kernel.launch @g_moe_combine_sorted[%t](%t, %max_rows, %ys_sorted, %pos, %wts, {sgarg}{out}) : [index](index, index, buffer, buffer, buffer, {sgty}buffer)
   }} else {{
     kernel.launch @g_moe_route[%t](%t, {rx}, %router_{i}, {bias}, %ids, %wts) : [index](index, buffer, view<{E * H}x{rty}>, {bias_ty}, buffer, buffer)
-{wsc}{hq}    kernel.launch @g_moe_gu_{gun}{q8}_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, {xa}, %wge_{i}, {wu}{gu_b}, %act) : [index, index](index, index, buffer, buffer, view<{sg}xi8>, view<{su}xi8>{gu_bt}, buffer)
+{wsc}{hq}    kernel.launch @g_moe_{mv_mode}_{gun}{q8}_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, {xa}, {gw}, %act) : [index, index](index, index, buffer, buffer, {gwt}, buffer)
 {quant_act}    kernel.launch @g_moe_dn_{fd}{q8}_k{FE}_r{R}[%nH, %ta](%nH, %ta, %ids, {actd}, %wde_{i}{dn_b}, %ys) : [index, index](index, index, buffer, buffer, view<{sd}xi8>{dn_bt}, buffer)
     kernel.launch @g_moe_combine[%t](%t, %ys, %wts, {sgarg}{out}) : [index](index, buffer, buffer, {sgty}buffer)
   }}
@@ -5032,7 +5060,7 @@ def moe_alloc():
 def moe_kernels(row_scale, gemm_fn):
     """The MoE layers' kernels (gen_moe.py) for the formats and shapes model() used (USED_MOE)."""
     import gen_moe as GM
-    rty = TENS[f"blk.{MOE['leading_dense']}.ffn_gate_inp.weight"]["type"]
+    rty = TENS[f"blk.{min(MOE_LAYERS)}.ffn_gate_inp.weight"]["type"]
     a = (H, MOE["experts"], MOE["used"], MOE["gating"], MOE["norm_weights"], MOE["probs_bias"] or MOE.get("router_bias", False), rty)
     parts = [GM.route(*a, scale=MOE.get("scale", 1.0)), GM.route_prefill_live(*a, scale=MOE.get("scale", 1.0)), GM.row_scale_tiles(row_scale)]
     # gate/up activation: silu (default) or gpt-oss's clamped swiglu (cfg moe.act, alpha and limit from llama.cpp)
@@ -5052,7 +5080,7 @@ def moe_kernels(row_scale, gemm_fn):
                          .replace('export("g_moe_shared_gate")', f'export("g_moe_shared_gate_{sty}")'))
     parts += [comb, GM.bucket(MOE["experts"], MOE["used"]), comb_s] + ([GM.wscale(MOE["experts"], MOE["used"])] if MOE.get("down_scale") else [])
     for fmt, K, N, mode in sorted(USED_MOE):
-        gg = GM.grouped_gemm(fmt, "swiglu" if mode == "gu" else "store", N, K, MOE["experts"], MOE["used"], gemm_fn,
+        gg = GM.grouped_gemm(fmt, {"gu": "swiglu", "u": "relu2"}.get(mode, "store"), N, K, MOE["experts"], MOE["used"], gemm_fn,
                              fused=bool(MOE.get("gate_up_fused")) and mode == "gu", **xb)
         parts.append(gelu_vectors(gg) if GELU else gg)
     return "".join(parts)
@@ -5121,6 +5149,64 @@ def gdn_layer(i, b, nm, sz, par):
 """,
         "  " + lin(fmt_of(nm("ssm_out")), "%o", "%s_o", f"%wout_{i}", sz("ssm_out"), "%y", "%nVD", "%nH", VD) + "\n"]
     return "".join(T)
+
+
+def mamba2_layer(i, b, nm, sz, par):
+    """Mamba2 token mixer of layer i (gen_mamba2.py): h -> zxbcdt (%mz) -> conv (%mx) -> scan (%mraw) -> gate and
+    group norm (%o, DI wide), then o16 for the output GEMM."""
+    g = M2G
+    C, K, HV, DI = g["C"], g["K"], g["HV"], g["DI"]
+    P = [par("wmin", "ssm_in"), par("wmout", "ssm_out"),
+         f'    %mconv_{i} = command.parameter %weights, "{b}ssm_conv1d.weight" : view<{C * K}xf32>\n',
+         f'    %mconvb_{i} = command.parameter %weights, "{b}ssm_conv1d.bias" : view<{C}xf32>\n',
+         f'    %mssm_a_{i} = command.parameter %weights, "{b}ssm_a" : view<{HV}xf32>\n',
+         f'    %mssm_d_{i} = command.parameter %weights, "{b}ssm_d" : view<{HV}xf32>\n',
+         f'    %mdt_bias_{i} = command.parameter %weights, "{b}ssm_dt.bias" : view<{HV}xf32>\n',
+         f'    %mnorm_{i} = command.parameter %weights, "{b}ssm_norm.weight" : view<{DI}xf32>\n']
+    return "".join(P + [
+        "  " + lin(fmt_of(nm("ssm_in")), "%h", "%s_h", f"%wmin_{i}", sz("ssm_in"), "%mz", "%nH", "%nMZ", H) + "\n",
+        f"""  kernel.launch @g_m2_conv[%t](%t, %spans, %layer_{i}, %metadata, %info, %origins, %arena, %mz, %mconv_{i}, %mconvb_{i}, %mx) : [index](index, index, index, buffer, buffer, buffer, buffer, buffer, view<{C * K}xf32>, view<{C}xf32>, buffer)
+  kernel.launch @g_m2_conv_commit[%spans](%t, %spans, %layer_{i}, %metadata, %origins, %arena, %mz) : [index](index, index, index, buffer, buffer, buffer, buffer)
+  kernel.launch @g_m2_scan[%spans](%t, %spans, %layer_{i}, %metadata, %origins, %arena, %mx, %mz, %mssm_a_{i}, %mdt_bias_{i}, %mssm_d_{i}, %mraw) : [index](index, index, index, buffer, buffer, buffer, buffer, buffer, view<{HV}xf32>, view<{HV}xf32>, view<{HV}xf32>, buffer)
+  kernel.launch @g_m2_norm_gate[%t](%t, %info, %mraw, %mz, %mnorm_{i}, %o) : [index](index, buffer, buffer, buffer, view<{DI}xf32>, buffer)
+  scf.if %gemm {{
+    kernel.launch @g_row_scale_f16[%t](%t, %nMI, %o, %s_o, %o16) : [index](index, index, buffer, buffer, buffer)
+  }}
+""",
+        "  " + lin(fmt_of(nm("ssm_out")), "%o", "%s_o", f"%wmout_{i}", sz("ssm_out"), "%y", "%nMI", "%nH", DI) + "\n"])
+
+
+RELU_SQ = r"""
+// f[t, c] = max(f[t, c], 0)^2 for the first n channels of each token (llama.cpp LLM_FFN_RELU_SQR), on 4-value groups.
+kernel.def export("g_relu_sq") @g_relu_sq(%tokens: index) {
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
+} launch(%tokens_arg: index, %n_arg: index, %f: buffer) {
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %n = index.assume %n_arg [range(%n_arg, 4, 65536), multiple_of(%n_arg, 4)] : index
+  %token_id = kernel.workgroup.id<x> : index
+  %token = index.assume %token_id [lt(%token_id, %tokens)] : index
+  %lane_id = kernel.workitem.id<x> : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 255)] : index
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c4 = index.constant 4 : index
+  %c256 = index.constant 256 : index
+  %n4_value = index.div %n, %c4 : index
+  %n4 = index.assume %n4_value [range(%n4_value, 1, 16384)] : index
+  %f_view = buffer.view %f[%zero] : buffer -> view<[%tokens]x[%n4]x4xf32>
+  %zero4 = vector.splatf 0.0 : vector<4xf32>
+  scf.for %c0v = [%lane to %n4 step %c256] {
+    %c = index.assume %c0v [range(%c0v, 0, 16383), lt(%c0v, %n4)] : index
+    %g = vector.load %f_view[%token, %c, %c0] : view<[%tokens]x[%n4]x4xf32> -> vector<4xf32>
+    %r = vector.maxnumf %g, %zero4 : vector<4xf32>
+    %o = vector.mulf %r, %r : vector<4xf32>
+    vector.store %o, %f_view[%token, %c, %c0] : vector<4xf32>, view<[%tokens]x[%n4]x4xf32>
+  }
+  kernel.return
+}
+"""
 
 
 def ab_q8(text, first):
@@ -5589,7 +5675,7 @@ func.def inline @g_span_output_row(%metadata: buffer, %spans: index, %span: inde
 # 2k/8k/32k; Qwen3.8-27B and Bolt tie; Flint -4 % at 8k. An explicit GEMM_N_FASTEST still wins.
 if "gemm_n_fastest" in CFG:
     os.environ.setdefault("GEMM_N_FASTEST", "1" if CFG["gemm_n_fastest"] else "0")
-LAST_OUT_SAFE = r"g_row_scale_f16|g_gemm_\w+|g_mv_\w+|g_post_add_norm|g_silu_mul|g_swiglu_split|g_bias_add"   # row-local post-attention kernels
+LAST_OUT_SAFE = r"g_row_scale_f16|g_gemm_\w+|g_mv_\w+|g_post_add_norm|g_silu_mul|g_relu_sq|g_swiglu_split|g_bias_add"   # row-local post-attention kernels
 ANCHOR_POST_ATTN = "  scf.if %gemm {\n    kernel.launch @g_row_scale_f16[%t](%t, %nQ, %o, %s_o, %o16)"
 
 
@@ -5731,7 +5817,7 @@ def model():
     QD, KD = QH * D, KVH * D
     sliding = set(CFG.get("sliding_layers", []))
     global NARROW_ROPE
-    NARROW_ROPE = {(LH[i], i in sliding) for i in range(L) if LH[i] != QH and i not in RECUR}
+    NARROW_ROPE = {(LH[i], i in sliding) for i in ATTN_LAYERS if LH[i] != QH}
     nope = set(CFG.get("nope_layers", []))
     head_name = "output.weight" if "output.weight" in TENS else "token_embd.weight"
     head_fmt = fmt_of(head_name)
@@ -5762,7 +5848,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %zero_i32 = scalar.constant 0 : i32
   %one_i32 = scalar.constant 1 : i32
   %row_bytes = index.constant {H * 4} : offset
-  %wide_bytes = index.constant {max(QD, GDN["VD"] if GDN else 0) * 4} : offset
+  %wide_bytes = index.constant {WIDE * 4} : offset
   %kv_bytes = index.constant {KD * 4} : offset
   %info_bytes = index.constant 16 : offset
   %ffn_bytes = index.constant {FF * 4} : offset
@@ -5813,7 +5899,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %s_o = buffer.alloca<global> align(256) %scale_size : buffer
   %s_f = buffer.alloca<global> align(256) %scale_size : buffer
   %half_row = index.constant {H * 2} : offset
-  %half_wide = index.constant {max(QD, GDN["VD"] if GDN else 0) * 2} : offset
+  %half_wide = index.constant {WIDE * 2} : offset
   %half_ffn = index.constant {FF * 2} : offset
   %h16_size = index.scale %t, %half_row : index, offset -> offset
   %o16_size = index.scale %t, %half_wide : index, offset -> offset
@@ -5857,6 +5943,11 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
             L_.append(f"  %{name} = buffer.alloca<global> align(256) %{name}_size : buffer\n")
         L_.append(f"  %nC = index.constant {g['C']} : index\n  %nVD = index.constant {g['VD']} : index\n  %nHV = index.constant {g['HV']} : index\n")
         L_.append("".join(f"  {k} = index.constant {NVAL[k]} : index\n" for k in ("%nCZ", "%nBA") if k in NVAL))
+    if M2G:   # Mamba2: zxbcdt (in projection), the conv output, the scan output
+        for name, width in (("mz", M2G["NIN"]), ("mx", M2G["C"]), ("mraw", M2G["DI"])):
+            L_.append(f"  %{name}_bytes = index.constant {width * 4} : offset\n  %{name}_size = index.scale %t, %{name}_bytes : index, offset -> offset\n"
+                      f"  %{name} = buffer.alloca<global> align(256) %{name}_size : buffer\n")
+        L_.append(f"  %nMZ = index.constant {M2G['NIN']} : index\n  %nMI = index.constant {M2G['DI']} : index\n")
     if not QK_NORM:
         L_.append("  %no_norm = buffer.alloca<global> align(256) %row_bytes : buffer\n")
     if MOE:   # its own part: the MTP drafter programs reuse the prologue (all parts but the last), MoE layer included
@@ -5877,8 +5968,8 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   %output_norm = command.parameter %weights, "output_norm.weight" : view<{H}xf32>
 """)
     gate0 = "%gate" if GATE else "%q"
-    attn_ordinal = {i: n for n, i in enumerate(j for j in range(L) if j not in RECUR)}
-    gdn_ordinal = {i: n for n, i in enumerate(sorted(RECUR))}
+    attn_ordinal = {i: n for n, i in enumerate(ATTN_LAYERS)}
+    gdn_ordinal = {i: n for n, i in enumerate(sorted(NONATT))}
     def layer_text(i, ordinal=None, last_norm=None, kind_note=None):
         """Text of trunk layer i (tensors blk.i.*). ordinal overrides its attention KV-plane ordinal and
         last_norm names the norm applied to its output (default: next layer's attn_norm / output_norm)."""
@@ -5887,37 +5978,46 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
         sz = lambda n: tensor_bytes(nm(n))
         par = lambda var, n, ty=None: f'    %{var}_{i} = command.parameter %weights, "{nm(n)}" : {ty or f"view<{sz(n)}xi8>"}\n'
         nq, nqh, qd = ("%nQ", "%nQH", QD) if LH[i] == QH else (f"%nQ{LH[i]}", f"%nQH{LH[i]}", LH[i] * D)
-        kind = kind_note or (" (gated delta-net)" if i in RECUR else (" (sliding)" if i in sliding else "") + (" (no RoPE)" if i in nope else ""))
+        # att: an attention mixer; has_ffn / two: whether the block has an FFN, and both sublayers (nemotron_h blocks
+        # hold one: a Mamba2, attention or FFN sublayer, x + sub(rmsnorm(x, attn_norm)))
+        att = i not in NONATT and i not in NO_MIX
+        has_ffn = i not in NO_FFN
+        two = has_ffn and i not in NO_MIX
+        kind = kind_note or ((" (gated delta-net)" if i in RECUR else " (Mamba2)" if i in M2 else " (FFN only)" if i in NO_MIX else
+                             (" (sliding)" if i in sliding else "") + (" (no RoPE)" if i in nope else "")) + ("" if has_ffn else " (no FFN)"))
         T = [f"  // ---- layer {i}{kind}\n  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, %nH, %h, %s_h, %h16) : [index](index, index, buffer, buffer, buffer)\n  }}\n",
-             f"  %layer_{i} = index.constant {attn_ordinal.get(i, gdn_ordinal.get(i)) if ordinal is None else ordinal} : index\n  %sliding_{i} = scalar.constant {1 if i in sliding else 0} : i32\n  %rope_{i} = scalar.constant {0 if i in nope else 1} : i32\n"]
-        if i not in MOE_LAYERS:
-            T += ([] if GATE_UP else [par("w_gate", "ffn_gate")]) + [par("w_up", "ffn_up"), par("w_down", "ffn_down")]
-        T += [par("ffn_norm", FFN_NORM, f"view<{H}xf32>")]
-        if SINKS:
+             f"  %layer_{i} = index.constant {attn_ordinal.get(i, gdn_ordinal.get(i, 0)) if ordinal is None else ordinal} : index\n  %sliding_{i} = scalar.constant {1 if i in sliding else 0} : i32\n  %rope_{i} = scalar.constant {0 if i in nope else 1} : i32\n"]
+        if i not in MOE_LAYERS and has_ffn:
+            T += ([] if GATE_UP or RELU2 else [par("w_gate", "ffn_gate")]) + [par("w_up", "ffn_up"), par("w_down", "ffn_down")]
+        if two:
+            T += [par("ffn_norm", FFN_NORM, f"view<{H}xf32>")]
+        if SINKS and att:
             T.append(par("sinks", "attn_sinks", f"view<{QH}xf32>"))
         if i in RECUR:
             T.append(gdn_layer(i, b, nm, sz, par))
+        elif i in M2:
+            T.append(mamba2_layer(i, b, nm, sz, par))
+        elif not att:
+            pass
         elif QKV_FUSED:
             T += [par("wqkv", "attn_qkv"), par("wo", "attn_output")]
         else:
             T += [par("wq", "attn_q"), par("wk", "attn_k"), par("wv", "attn_v"), par("wo", "attn_output")]
-        if i in RECUR:
-            pass
-        elif GATE and not FUSED_Q:
+        if GATE and not FUSED_Q and att:
             T.append(par("wg", "attn_gate"))
-        if QK_NORM and i not in RECUR:
+        if QK_NORM and att:
             T += [par("q_norm", "attn_q_norm", f"view<{D}xf32>"), par("k_norm", "attn_k_norm", f"view<{D}xf32>")]
-        bias_par, bias_args, bias_types = rope_bias(b, i, "    ") if i not in RECUR else ("", "", "")
+        bias_par, bias_args, bias_types = rope_bias(b, i, "    ") if att else ("", "", "")
         T.append(bias_par)
         if POST_NORM:
             T += [par("post_attn", "post_attention_norm", f"view<{H}xf32>"), par("post_ffn", "post_ffw_norm", f"view<{H}xf32>")]
-        if FUSED_Q and i not in RECUR:
+        if FUSED_Q and att:
             T.append("  " + lin(fmt_of(nm("attn_q")), "%h", "%s_h", f"%wq_{i}", sz("attn_q"), "%qg", "%nH", "%nQ2", H) + "\n")
             T.append("  kernel.launch @g_split_qgate[%t](%t, %qg, %q, %gate) : [index](index, buffer, buffer, buffer)\n")
         # same format and size: one dual-weight launch at 8/16 tokens (PAIR_PROJ)
         same = lambda a, b: fmt_of(nm(a)) == fmt_of(nm(b)) and sz(a) == sz(b)
-        qg = GATE and not FUSED_Q and not HEAD_GATE and not QKV_FUSED and i not in RECUR and same("attn_q", "attn_gate") and PAIR_PROJ in ("1", "qg")
-        if i in RECUR or FUSED_Q:
+        qg = GATE and not FUSED_Q and not HEAD_GATE and not QKV_FUSED and att and same("attn_q", "attn_gate") and PAIR_PROJ in ("1", "qg")
+        if not att or FUSED_Q:
             pass
         elif QKV_FUSED:
             T.append("  " + lin(fmt_of(nm("attn_qkv")), "%h", "%s_h", f"%wqkv_{i}", sz("attn_qkv"), "%qkv", "%nH", "%nQKV", H) + "\n")
@@ -5926,22 +6026,22 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
             T.append("  " + lin2(fmt_of(nm("attn_q")), "%h", "%s_h", f"%wq_{i}", f"%wg_{i}", sz("attn_q"), "%q", "%gate", "%nH", "%nQ", H) + "\n")
         else:
             T.append("  " + lin(fmt_of(nm("attn_q")), "%h", "%s_h", f"%wq_{i}", sz("attn_q"), "%q", "%nH", nq, H) + "\n")
-        if i in RECUR or QKV_FUSED:
+        if not att or QKV_FUSED:
           pass
         elif same("attn_k", "attn_v") and PAIR_PROJ in ("1", "kv"):
           T.append("  " + lin2(fmt_of(nm("attn_k")), "%h", "%s_h", f"%wk_{i}", f"%wv_{i}", sz("attn_k"), "%k", "%v", "%nH", "%nKV", H) + "\n")
         else:
           T.append("  " + lin(fmt_of(nm("attn_k")), "%h", "%s_h", f"%wk_{i}", sz("attn_k"), "%k", "%nH", "%nKV", H) + "\n")
           T.append("  " + lin(fmt_of(nm("attn_v")), "%h", "%s_h", f"%wv_{i}", sz("attn_v"), "%v", "%nH", "%nKV", H) + "\n")
-        if HEAD_GATE and i not in RECUR:   # one logit per query head (n = QH: always the matvec kernels)
+        if HEAD_GATE and att:   # one logit per query head (n = QH: always the matvec kernels)
             T.append("  " + lin_mv(fmt_of(nm("attn_gate")), "%h", f"%wg_{i}", sz("attn_gate"), "%gh", nqh, H) + "\n")
             T.append("  kernel.launch @g_gate_heads[%t](%t, %gh, %gate) : [index](index, buffer, buffer)\n")
-        elif GATE and not FUSED_Q and i not in RECUR and not qg:
+        elif GATE and not FUSED_Q and att and not qg:
             T.append("  " + lin(fmt_of(nm("attn_gate")), "%h", "%s_h", f"%wg_{i}", sz("attn_gate"), "%gate", "%nH", "%nQ", H) + "\n")
         qn, kn = (f"%q_norm_{i}", f"%k_norm_{i}") if QK_NORM else ("%no_norm", "%no_norm")
         gate, gty = (f"%sinks_{i}", f"view<{QH}xf32>") if SINKS else (gate0, "buffer")
         nty = f"view<{D}xf32>" if QK_NORM else "buffer"
-        if i not in RECUR:
+        if att:
           rope_k = "g_qk_rope_store_swa" if SWA_ROPE and i in sliding else "g_qk_rope_store"
           T.append(f"""  kernel.launch @{rope_k}[%t](%t, %layer_{i}, %rope_{i}, %context, %pool, %q, %k, %v, {qn}, {kn}, %info, %origins, %arena{", %metadata, %tokens" if MROPE else ""}{bias_args}) : [index](index, index, i32, index, index, buffer, buffer, buffer, {nty}, {nty}, buffer, buffer, buffer{", buffer, buffer" if MROPE else ""}{bias_types})
   scf.if %gemm {{
@@ -5957,19 +6057,25 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
   }}
 """)
 
-        if i not in RECUR:
+        if att:
           T.append("  " + lin(fmt_of(nm("attn_output")), "%o", "%s_o", f"%wo_{i}", sz("attn_output"), "%y", nq, "%nH", qd) + "\n")
           if OUT_BIAS:   # attention output projection bias (gpt-oss attn_output.bias)
             T.append(f'  %bo_{i} = command.parameter %weights, "{b}attn_output.bias" : view<{H}xf32>\n'
                      f"  kernel.launch @g_bias_add[%t](%t, %nH, %y, %bo_{i}) : [index](index, index, buffer, view<{H}xf32>)\n")
-        pa = f"%post_attn_{i}" if POST_NORM else f"%ffn_norm_{i}"
-        T.append(f"  kernel.launch @g_post_add_norm[%t](%t, %y, {pa}, %x, %ffn_norm_{i}, %h) : [index](index, buffer, view<{H}xf32>, buffer, view<{H}xf32>, buffer)\n")
-        T.append(f"  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, %nH, %h, %s_h, %h16) : [index](index, index, buffer, buffer, buffer)\n  }}\n")
-        if i in MOE_LAYERS:
+        if two:
+          pa = f"%post_attn_{i}" if POST_NORM else f"%ffn_norm_{i}"
+          T.append(f"  kernel.launch @g_post_add_norm[%t](%t, %y, {pa}, %x, %ffn_norm_{i}, %h) : [index](index, buffer, view<{H}xf32>, buffer, view<{H}xf32>, buffer)\n")
+          T.append(f"  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, %nH, %h, %s_h, %h16) : [index](index, index, buffer, buffer, buffer)\n  }}\n")
+        if not has_ffn:
+          pass
+        elif i in MOE_LAYERS:
           T.append(moe_layer(i, b, nm, sz, par))
         else:
-          fg, fu = (None, None) if GATE_UP else (fmt_of(nm("ffn_gate")), fmt_of(nm("ffn_up")))
-          if GATE_UP:
+          fg, fu = (None, None) if GATE_UP or RELU2 else (fmt_of(nm("ffn_gate")), fmt_of(nm("ffn_up")))
+          if RELU2:   # up-only FFN, relu(up h)^2 (nemotron_h)
+              T.append("  " + lin(fmt_of(nm("ffn_up")), "%h", "%s_h", f"%w_up_{i}", sz("ffn_up"), "%f", "%nH", nff(i), H) + "\n")
+              T.append(f"  kernel.launch @g_relu_sq[%t](%t, {nff(i)}, %f) : [index](index, index, buffer)\n")
+          elif GATE_UP:
               T.append("  " + lin(fmt_of(nm("ffn_up")), "%h", "%s_h", f"%w_up_{i}", sz("ffn_up"), "%fu", "%nH", "%nFF2", H) + "\n")
               T.append("  kernel.launch @g_swiglu_split[%t](%t, %fu, %f) : [index](index, buffer, buffer)\n")
           elif fg == fu:
@@ -5980,7 +6086,6 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
               T.append(f"  kernel.launch @g_silu_mul[%t](%t, {nff(i)}, %f, %fu) : [index](index, index, buffer, buffer)\n")
           T.append(f"  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, {nff(i)}, %f, %s_f, %f16) : [index](index, index, buffer, buffer, buffer)\n  }}\n")
           T.append("  " + lin(fmt_of(nm("ffn_down")), "%f", "%s_f", f"%w_down_{i}", sz("ffn_down"), "%y", nff(i), "%nH", FFL[i]) + "\n")
-        pf = f"%post_ffn_{i}" if POST_NORM else f"%ffn_norm_{i}"
         if last_norm:
             nn = last_norm
         elif i == L - 1:
@@ -5988,6 +6093,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
         else:
             T.append(f'  %next_norm_{i} = command.parameter %weights, "blk.{i + 1}.attn_norm.weight" : view<{H}xf32>\n')
             nn = f"%next_norm_{i}"
+        pf = f"%post_ffn_{i}" if POST_NORM else f"%ffn_norm_{i}" if two else nn   # one sublayer: w_post is unread (no POST_NORM)
         T.append(f"  kernel.launch @g_post_add_norm[%t](%t, %y, {pf}, %x, {nn}, %h) : [index](index, buffer, view<{H}xf32>, buffer, view<{H}xf32>, buffer)\n")
         text = "".join(T).replace("\n    %", "\n  %").replace("\n      ", "\n    ")
         if LH[i] != QH:   # this layer's attention kernels: the variants for its head count
@@ -6220,6 +6326,10 @@ if __name__ == "__main__":
                                 + attention()[:-len(FALLBACK)] + (gate_heads() if HEAD_GATE else "")))
     if RECUR:
         parts.append(gdn_kernels(CFG, EPS))
+    if M2:
+        parts.append(mamba2_kernels(CFG, EPS))
+    if RELU2 or (MOE and MOE.get("act") == "relu2"):
+        parts.append(RELU_SQ)
     if LOGITS:   # opt-in logits readback (the tail of @llm_advance launches it under the card config llm.logits)
         parts.append(logits_export())
     if spec_kernels:
