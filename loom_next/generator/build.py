@@ -143,6 +143,9 @@ recurrent_bytes = gdn_geometry(cfg)["slot_bytes"] if cfg.get("recurrent_layers")
 if cfg.get("shortconv_layers"):  # LFM2 short-conv history lives in the recurrent slots too (overlays/lfm2moe)
     from gen_sconv import sconv_geometry  # noqa: E402
     recurrent_bytes += sconv_geometry(cfg)["slot_bytes"]
+if cfg.get("mamba2_layers"):   # Mamba2 states and conv histories (gen_mamba2.py)
+    from gen_mamba2 import mamba2_geometry  # noqa: E402
+    recurrent_bytes += mamba2_geometry(cfg)["slot_bytes"]
 def program_scratch(path, tokens, spans):
     """Bytes of scratch (buffer.alloca<global>) of the largest command program in an llm.loom, for an invocation of
     `tokens` tokens in `spans` spans. loom-serve charges the largest program's workspace against --memory_bytes at

@@ -544,7 +544,8 @@ def route(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
 
 
 def expert_mv(fmt, K, N, E, KU, R, mode, fused=False, bias=False, act=None, iq=None):
-    """mode 'gu': act[a] = silu(Wg[e] x[a/KU]) * Wu[e] x[a/KU]; mode 'dn': ys[a] = Wd[e] x[a].
+    """mode 'gu': act[a] = silu(Wg[e] x[a/KU]) * Wu[e] x[a/KU]; mode 'u' (up-only experts, Nemotron-H):
+    act[a] = relu(Wu[e] x[a/KU])^2; mode 'dn': ys[a] = Wd[e] x[a].
     fmt "GATE+UP" ('gu'): gate and up weights in different formats, each with its own strides and dequant.
     fused ('gu'): one gate_up tensor passed as both weights, expert e's N gate rows then its N up rows.
     bias: per-expert output biases (gpt-oss ffn_{gate,up,down}_exps.bias, [E, N] f32) added before the activation;
@@ -564,7 +565,8 @@ def expert_mv(fmt, K, N, E, KU, R, mode, fused=False, bias=False, act=None, iq=N
     wargs = "%w: buffer, %w2: buffer" if nw == 2 else "%w: buffer"
     if bias:
         wargs += ", %bg: buffer, %bu: buffer" if nw == 2 else ", %bd: buffer"
-    xrows = "%xrows" if mode == "gu" else "%tokens"
+    assert mode != "u" or not (fmt2 or fused or bias or act), "up-only experts: one weight, no biases, relu^2"
+    xrows = "%xrows" if mode in ("gu", "u") else "%tokens"
     L = [f"""
 kernel.def export("{name}") @{name}(%n: index, %tokens: index) {{
   %c1 = index.constant 1 : index
@@ -604,7 +606,7 @@ kernel.def export("{name}") @{name}(%n: index, %tokens: index) {{
   %eb32 = scalar.assume %ehi [range(%ehi, 0, {E - 1})] : i32
   %e = index.cast %eb32 : i32 to index
   %e_off = index.scale %e, %expert_bytes : index, offset -> offset"""]
-    if mode == "gu":
+    if mode in ("gu", "u"):
         L.append(f"""  %xrows = index.div %tokens, %cKU : index
   %xr_v = index.div %a, %cKU : index
   %xr = index.assume %xr_v [lt(%xr_v, %xrows)] : index""")
@@ -727,6 +729,9 @@ kernel.def export("{name}") @{name}(%n: index, %tokens: index) {{
     elif nw == 2:
         L.append(f"""    %silu = scalar.siluf<afn> {t0} : f32
     %value = scalar.mulf %silu, {t1} : f32""")
+    elif mode == "u":
+        L.append(f"""    %relu = scalar.maxnumf {t0}, %zero_f : f32
+    %value = scalar.mulf %relu, %relu : f32""")
     else:
         L.append(f"    %value = scalar.addf {t0}, %zero_f : f32")
     L.append("""    %out_row = index.add %row_base, %rr : index
@@ -1142,14 +1147,17 @@ def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=N
     bias / act: as expert_mv (per-expert output biases, the gate/up activation)."""
     import gen_gemm
     fmt, _, fmt2 = fmt.partition("+")
+    assert mode != "relu2" or not (fmt2 or fused or bias or act), "up-only experts: one weight, no biases, relu^2"
+    gm = "store" if mode == "relu2" else mode   # relu2: the store GEMM with gathered rows and a relu^2 epilogue
     rb = N and (K // SB[fmt] * FMT[fmt])
     eb = rb * N
-    text = gemm_fn(fmt, mode, fmt2) if fmt2 else gemm_fn(fmt, mode)
+    text = gemm_fn(fmt, gm, fmt2) if fmt2 else gemm_fn(fmt, gm)
     if "q4_0" in (fmt, fmt2):
         from moe_q4_0 import specialize_grouped
-        text = specialize_grouped(text, fmt, mode, fmt2)
-    base = f"g_gemm_{fmt}_{fmt2}_{mode}" if fmt2 else f"g_gemm_{fmt}_{mode}"
-    name = f"g_moe_g{'gu' if mode == 'swiglu' else 'dn'}_{fmt}{'_' + fmt2 if fmt2 else ''}{'_fused' if fused else ''}_k{K}"
+        text = specialize_grouped(text, fmt, gm, fmt2)
+    base = f"g_gemm_{fmt}_{fmt2}_{gm}" if fmt2 else f"g_gemm_{fmt}_{gm}"
+    tag = {"swiglu": "gu", "relu2": "up"}.get(mode, "dn")
+    name = f"g_moe_g{tag}_{fmt}{'_' + fmt2 if fmt2 else ''}{'_fused' if fused else ''}_k{K}"
     def rep(a, b, cnt=1):
         nonlocal text
         assert text.count(a) == cnt, (name, a, text.count(a))
@@ -1195,7 +1203,13 @@ def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=N
     rep("  %x_view = buffer.view %x[%origin] : buffer -> view<[%rows]x[%k]xf16>", "  %x_view = buffer.view %x[%origin] : buffer -> view<[%xrows]x[%k]xf16>")
     rep("view<[%rows]x[%k]xf16>", "view<[%xrows]x[%k]xf16>", text.count("view<[%rows]x[%k]xf16>"))
     rep("view<[%rows]x2xf32>", "view<[%xrows]x2xf32>", text.count("view<[%rows]x2xf32>"))
-    if mode == "swiglu":
+    if mode == "relu2":
+        rep("  vector.fragment.store<result> %a0, %y_view", "  %zero8r = vector.splatf 0.0 : vector<8xf32>\n"
+            "  %relu_a0 = vector.maxnumf %a0, %zero8r : vector<8xf32>\n  %relu_a1 = vector.maxnumf %a1, %zero8r : vector<8xf32>\n"
+            "  %sq_a0 = vector.mulf %relu_a0, %relu_a0 : vector<8xf32>\n  %sq_a1 = vector.mulf %relu_a1, %relu_a1 : vector<8xf32>\n"
+            "  vector.fragment.store<result> %sq_a0, %y_view")
+        rep("  vector.fragment.store<result> %a1, %y_view", "  vector.fragment.store<result> %sq_a1, %y_view")
+    if mode in ("swiglu", "relu2"):
         gather = lambda pre, row_expr, out: f"""  %{pre}_prow_v = {row_expr}
   %{pre}_rm_rows = index.mul %row_tile_count, %c64 : index
   %{pre}_prow = index.assume %{pre}_prow_v [lt(%{pre}_prow_v, %{pre}_rm_rows)] : index
@@ -1226,7 +1240,7 @@ def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=N
         text = _skip_empty_waves(text)
     if os.environ.get("MOE_PREFETCH", "1") not in ("", "0"):
         text = _prefetch_stages(text)
-    if mode in os.environ.get("MOE_N_FASTEST", "swiglu,store").split(","):
+    if {"relu2": "swiglu"}.get(mode, mode) in os.environ.get("MOE_N_FASTEST", "swiglu,store").split(","):
         # output-column tiles fastest, on by default (MOE_N_FASTEST=0 off): consecutive workgroups share one expert row
         # tile, so A and that expert's weights stay in L2. Prefill +74 % at 1k on Qwen3.6-35B-A3B (lfm2moe: +24-30 %);
         # the same tiles in another order, so the same results
