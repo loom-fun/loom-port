@@ -1,12 +1,12 @@
 """Builds a loom-serve package from a hand-written catalog package instead of generating the programs.
 
 Some architectures are not in the generator (qwen4exp: hyper-connections, per-layer-embedding hash table, sparse indexed
-attention) but have a package in ROCm/hrx-loom-library (model/<org>/<name>: model.json, program/, tests). A kit
-that carries such a package in KIT/catalog/ (or CATALOG=DIR) turns the pipeline around: build.py hands over to
+attention) but have a package in ROCm/hrx-loom-library (model/<org>/<name>: model.json, program/, tests). An
+architecture with such a package in loom_next/catalogs/<arch>/catalog/ (or CATALOG=DIR) turns the pipeline around: build.py hands over to
 build(), which copies the package, keeps one variant + one preset, points its parameter files at the port's GGUFs
 and writes llm_config.json, so everything downstream (serve, gates, perf, card, publish, nightly) is unchanged.
 
-KIT/catalog/ holds the package files as the catalog has them (model.json with @origin files, program/, ...) and
+catalogs/<arch>/catalog/ holds the package files as the catalog has them (model.json with @origin files, program/, ...) and
 catalog.json (schema below; every key optional except memory and source):
   {"source": {"repo": "unsloth/X-GGUF", "revision": "<sha>", "file": "UD/X-00001-of-00004.gguf",
               "extra": ["mtp-X-Q8_0.gguf"]},      # the parts and extra files to download next to the GGUF
@@ -37,15 +37,15 @@ import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+CATALOGS = os.path.join(os.path.dirname(HERE), "catalogs")
 from formats import memory_cap, split_parts  # noqa: E402
 
 KEEP_OUT = ("catalog.json", "BUILD.bazel", "test", "__pycache__", "model.json.lock")
 
 
-def find(kit=HERE):
-    """The catalog package directory of this kit (CATALOG=DIR, else KIT/catalog), or None."""
-    d = os.environ.get("CATALOG") or os.path.join(kit, "catalog")
+def find(arch):
+    """The catalog package directory of an architecture (CATALOG=DIR, else CATALOGS/<arch>/catalog), or None."""
+    d = os.environ.get("CATALOG") or os.path.join(CATALOGS, arch or "-", "catalog")
     return os.path.abspath(d) if os.path.isfile(os.path.join(d, "catalog.json")) else None
 
 
@@ -198,7 +198,7 @@ def build(a, cfg, cdir, tokenizer):
                           "memory": {k: v for k, v in mem.items()}},
                  sdk=cat.get("sdk"))
     from provenance import generator_stamp  # noqa: E402
-    bench["generator"] = generator_stamp()
+    bench["generator"] = generator_stamp("catalog")
     from kb_choices import exempt_block  # noqa: E402
     bench["resolved"] = exempt_block("catalog package: hand-written programs, no generator runs")
     json.dump({k: v for k, v in bench.items() if v is not None}, open(os.path.join(pkg, "llm_config.json"), "w"), indent=1)

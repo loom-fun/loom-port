@@ -23,16 +23,16 @@ import math
 
 
 def config(path):
-    import gguf
-    r = gguf.GGUFReader(path)
-    f = lambda k, d=None: (r.fields[k].contents() if k in r.fields else d)
+    import gguf_file
+    r = gguf_file.read(path)
+    f = r.get
     assert f("general.architecture") == "gemma4-assistant", f"{path}: not a gemma4-assistant GGUF"
     A = lambda k, d=None: f(f"gemma4-assistant.{k}", d)
     tensors = {t.name: {"type": t.tensor_type.name.lower(), "shape": [int(x) for x in t.shape]} for t in r.tensors}
     import numpy as np
     cut = None
     if "rope_freqs.weight" in tensors:
-        v = np.asarray([t for t in r.tensors if t.name == "rope_freqs.weight"][0].data)
+        v = np.asarray(r.tensor("rope_freqs.weight").data)
         cut = int((v < 1e10).sum())          # pairs that rotate (llama.cpp freq factors 1e30 = no rotation)
     swa = list(A("attention.sliding_window_pattern"))
     return {"gguf": path, "layers": A("block_count"), "E": A("embedding_length"), "H": A("embedding_length_out"),

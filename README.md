@@ -1,7 +1,7 @@
 # loom-next
 
 **`port` reads no published package.** Its inputs are the model's own files (GGUF and mmproj headers, tokenizer)
-and the generator's (`loom_next/generator/`, `overlays/`, `choices/`, `support.json`, `drafters.json`). It runs with
+and the generator's (`loom_next/generator/`, `catalogs/`, `choices/`, `support.json`, `drafters.json`). It runs with
 `corpus/` deleted.
 
 **Built exactly as `port` builds them, 43 of the 52 GGUF models published on
@@ -32,9 +32,11 @@ minute. If not, it stops and lists exactly what an LLM or a human needs to do.
 
 loom-next talks about two groups of models. They do different jobs, so it helps to keep the names apart.
 
-* **The reference set: the 68 models in `corpus/`.** Every one of them was run on a GPU and passed the kernel tests
-  and the gates against llama.cpp: the 52 published on loom-fun and 16 that loom-next validated itself. They are listed
-  in `loom_next/support.json`. This is the set loom-next trusts, and the set to maintain. `port` builds a new model on
+* **The reference set: the 69 models in `corpus/`.** Every one of them was run on a GPU and passed the kernel tests
+  and the gates against llama.cpp: the 52 published on loom-fun and 17 that loom-next validated itself. The one
+  exception is Inkling-2-Mini. Its compare gate ran 22 of 24 prompts, because the server refused the two longest
+  documents for lack of memory on the shared test machine; its evidence in `loom_next/support.json` says so. They are
+  all listed in `loom_next/support.json`. This is the set loom-next trusts, and the set to maintain. `port` builds a new model on
   its own only when everything that model needs is already in a reference model, and `evaluate` checks that every
   reference model still builds exactly as validated.
 * **The target set: the popular Hugging Face models loom-next aims to cover** (a list of 500, 478 of them distinct).
@@ -73,16 +75,17 @@ header:
    [Lemonade](https://github.com/lemonade-sdk/lemonade) start `loom-serve` with exactly these. A GPU the package
    doesn't fit is recorded `unsupported`. A GPU with neither a fit rule nor a measurement for the model is left out.
 
-When a new model needs something the generator doesn't do yet, the fix goes into the generator (or an architecture's
-overlay, or the choices in `loom_next/choices/`), and `evaluate --use all` checks that every model of the reference set
-(the 52 published ones and the ports loom-next validated itself) still comes out identical.
+When a new model needs something the generator doesn't do yet, the fix goes into the generator (code only one
+architecture needs is gated on its kit, `KIT == "<kit>"`, see `generator/kits.py`) or the choices in
+`loom_next/choices/`, and `evaluate --use all` checks that every model of the reference set (the 52 published ones and
+the ports loom-next validated itself) still comes out identical.
 
 Example triage output:
 
 ```
 == unsloth/Qwen3-32B-GGUF  (arch qwen3)
 kernels : 79% already validated, 21% re-specialized by the generator, 0% new
-config  : inspect_gguf.py (overlay none)
+config  : inspect_gguf.py (kit none)
 chat    : derived from the template, every probe OK or unsupported by it
 verdict : NO LLM - build, then the golden/e2e check (every kernel has a validated twin)
 ```
@@ -195,7 +198,7 @@ folder `/docs`, which has to be enabled once in the repo settings.
 
 ```bash
 python -m loom_next evaluate              # each model built exactly as port would build it
-python -m loom_next evaluate --use all    # with every validated input: the regression check, 68/68
+python -m loom_next evaluate --use all    # with every validated input: the regression check, 69/69
 ```
 
 Both rebuild the reference set, every model of `loom_next/support.json`: the 52 published ones and the 16 ports
@@ -212,13 +215,13 @@ inputs. See [docs/evaluation.md](docs/evaluation.md).
 | `loom_next/triage.py`, `port.py`, `evaluate.py`, `record.py` | one module per command; `triage.stops` decides when `port` stops |
 | `loom_next/coverage.py`, `support.py`, `support.json` | the "N% already validated" estimate, the kernels no validated model has, and the one list of validated models (loom-fun's and loom-next's: units, build settings, files, evidence) that `port` and `evaluate` both read |
 | `loom_next/drafters.py`, `drafters.json` | the drafter measured on hardware for each GGUF repo (imported from the loom-fun packages) |
-| `loom_next/workspace.py` | sets up a build workspace (generator + overlay + patch) and runs it |
+| `loom_next/workspace.py` | runs the generator in place on header stubs in a work directory |
 | `loom_next/corpus.py`, `gguf_header.py`, `hf.py`, `loom_ir.py` | reading the corpus (for `evaluate`), GGUF headers, Hugging Face repos and `.loom` kernels |
-| `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets and Quick starts (`presets.py`) |
-| `loom_next/overlays/` | per-architecture additions to the generator (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `lfm2moe`, `qwen4exp`) |
+| `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets and Quick starts (`presets.py`); per-architecture code gated on the kits of `kits.py` (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `inkling2`, `lfm2moe`) |
+| `loom_next/catalogs/` | hand-written catalog packages served instead of generated programs (`qwen4exp`) |
 | `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves, and the devices (memory, build budget, preset source, measured results) |
 | `corpus/` | the reference set, the test payload of `evaluate` and not an input of `port`: every reference model's header dumps, validated config, tokenizer and expected kernels and presets (`headers/<slug>/`); a published model's expected kernels come from its package on Hugging Face, at the revision `support.json` pins |
 
-The generator, overlays and choices started as a copy of [loom-skills](https://github.com/loom-fun/loom-skills) at tag
+The generator and choices started as a copy of [loom-skills](https://github.com/loom-fun/loom-skills) at tag
 `sdk0.2.0-u5` (commit `33c407da`, MIT, see `LICENSE-loom-skills` and `THIRD_PARTY_NOTICES.md`). loom-next doesn't depend
 on loom-skills; all changes are made here.

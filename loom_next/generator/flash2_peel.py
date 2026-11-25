@@ -25,7 +25,7 @@ def peel_last_tile(text, hot_xform=None):
     yield_line = lines[yi]
     outs = [o.strip() for o in m.group("outs").split(",")]          # %o0 ... %o<NF-1>
     args = m.group("args")
-    acc_names = re.findall(r"(%\w+) = ", args)[2:]   # after %m, %l: the accumulators, and flash2_prefetch's carried K/V
+    acc_names = re.findall(r"(%\w+) = ", args)[2:]   # after %m, %l: the accumulators
     assert len(acc_names) == len(outs), (acc_names, outs)
     # hot copy: no block takes the masked path
     hot = [re.sub(r"^(\s*)(%need\d+) = .* : i1$", r"\1\2 = scalar.constant false : i1", ln) for ln in body]

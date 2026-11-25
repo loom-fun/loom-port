@@ -28,48 +28,26 @@ import argparse
 import json
 import os
 import re
-import struct
 import sys
-import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the generator directory
+import gguf_file  # noqa: E402
 
 SUPPORTED = {"F32", "Q4_K", "Q5_K", "Q6_K", "Q8_0", "BF16", "F16"}   # DFlash drafters (BF16/F16: f32-activation matvec, f16 GEMM)
 ASSIST_SUPPORTED = {"F32", "Q4_K", "Q5_K", "Q6_K", "Q8_0"}           # Gemma-4 assistants (gen_assist.py)
 REQUANT = {"BF16", "F16"}       # converted to Q8_0 on download only with --requantize (requantize())
 QUANT_ORDER = ["Q4_K_M", "Q4_K", "Q5_K_M", "Q5_K", "Q6_K", "Q8_0", "BF16", "F16"]   # read on every proposal: lighter first
-TYPES = {0: "F32", 1: "F16", 2: "Q4_0", 3: "Q4_1", 6: "Q5_0", 7: "Q5_1", 8: "Q8_0", 9: "Q8_1", 10: "Q2_K", 11: "Q3_K", 12: "Q4_K",
-         13: "Q5_K", 14: "Q6_K", 15: "Q8_K", 16: "IQ2_XXS", 17: "IQ2_XS", 18: "IQ3_XXS", 19: "IQ1_S", 20: "IQ4_NL", 21: "IQ3_S",
-         22: "IQ2_S", 23: "IQ4_XS", 24: "I8", 25: "I16", 26: "I32", 27: "I64", 28: "F64", 29: "IQ1_M", 30: "BF16"}
 
 
-def header(repo, path, nbytes=24_000_000):
-    """GGUF metadata and tensor infos from the first bytes of a remote file."""
-    url = f"https://huggingface.co/{repo}/resolve/main/{path}"
-    data = urllib.request.urlopen(urllib.request.Request(url, headers={"Range": f"bytes=0-{nbytes - 1}"}), timeout=60).read()
-    o = 4
-    def rd(fmt):
-        nonlocal o
-        v = struct.unpack_from(fmt, data, o); o += struct.calcsize(fmt); return v[0]
-    def rs():
-        nonlocal o
-        n = rd("<Q"); s = data[o:o + n].decode("utf8", "replace"); o += n; return s
-    sizes = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
-    def val(t, keep=True):
-        if t == 8:
-            return rs()
-        if t == 9:
-            et, n = rd("<I"), rd("<Q")
-            v = [val(et) for _ in range(n)]
-            return v if n <= 64 else {"len": n}
-        return rd(sizes[t])
-    rd("<I"); nt = rd("<Q"); nk = rd("<Q")
+def header(repo, path):
+    """GGUF metadata ({key: value}, strings decoded "replace", arrays of over 64 values as {"len": n}) and tensor infos
+    ({name: (type name, dims)}) of a remote file, from range reads of its header."""
+    g = gguf_file.read(f"https://huggingface.co/{repo}/resolve/main/{path}")
     kv = {}
-    for _ in range(nk):
-        k = rs(); t = rd("<I"); kv[k] = val(t)
-    tensors = {}
-    for _ in range(nt):
-        n = rs(); nd = rd("<I"); dims = [rd("<Q") for _ in range(nd)]; tt = rd("<I"); rd("<Q")
-        tensors[n] = (TYPES.get(tt, str(tt)), dims)
-    return kv, tensors
+    for k in g.keys():
+        v = g.get(k, errors="replace")
+        kv[k] = {"len": len(v)} if isinstance(v, list) and len(v) > 64 else v
+    return kv, {t.name: (t.tensor_type.name, list(t.shape)) for t in g.tensors}
 
 
 def base_name(cfg, target_repo):
@@ -117,7 +95,6 @@ def candidates(base, names=()):
 
 def cached(repo):
     """{file: path} of this repo's GGUFs in the HF cache (any revision), as pick_gguf.py."""
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from pick_gguf import cached_files
     return cached_files(repo)
 
@@ -176,16 +153,16 @@ def requantize(src, dst):
     kernels decode Q8_0, and the drafter, read on every proposal, gets half the bytes of BF16."""
     import numpy as np
     import gguf
-    r = gguf.GGUFReader(src)
-    w = gguf.GGUFWriter(dst, r.fields["general.architecture"].contents())
-    for k, f in r.fields.items():
-        if k.startswith("GGUF.") or k == "general.architecture":
+    r = gguf_file.read(src)
+    w = gguf.GGUFWriter(dst, r.get("general.architecture"))
+    for k in r.keys():
+        if k == "general.architecture":
             continue
-        t = f.types[0]
-        if t == gguf.GGUFValueType.ARRAY:
-            w.add_key_value(k, f.contents(), t, sub_type=f.types[-1])
+        types = [gguf.GGUFValueType(int(x)) for x in r.types(k)]
+        if types[0] == gguf.GGUFValueType.ARRAY:
+            w.add_key_value(k, r.get(k), types[0], sub_type=types[-1])
         else:
-            w.add_key_value(k, f.contents(), t)
+            w.add_key_value(k, r.get(k), types[0])
     Q = gguf.GGMLQuantizationType
     for t in r.tensors:
         shape = [int(x) for x in t.shape]                 # ggml order: shape[0] is the row length
@@ -200,7 +177,7 @@ def requantize(src, dst):
             else:
                 w.add_tensor(t.name, v)
         else:
-            w.add_tensor(t.name, np.asarray(t.data), raw_dtype=t.tensor_type)
+            w.add_tensor(t.name, np.asarray(t.data), raw_dtype=Q(int(t.tensor_type)))
     w.write_header_to_file(); w.write_kv_data_to_file(); w.write_tensors_to_file(); w.close()
     return dst
 

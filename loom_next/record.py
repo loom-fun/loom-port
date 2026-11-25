@@ -52,12 +52,19 @@ def record(a):
     pkg, dst = os.path.join(work, "pkg"), os.path.join(corpus.HEADERS, slug)
     shutil.rmtree(dst, ignore_errors=True)
     os.makedirs(os.path.join(dst, "gguf"))
+    rev = p.get("revision", "main")
     files = {}
     for name, path in p["files"].items():
         dump = gguf_header.dump(os.path.join(work, name), corpus.BLOBS)
         gguf_header.save(dump, os.path.join(dst, "gguf", name + ".json.gz"))
         files[name] = {"origin": "checkpoint", "repo": p["repo"], "path": path, "size": dump["size"],
-                       "header": f"{slug}/gguf/{name}.json.gz"}
+                       "header": f"{slug}/gguf/{name}.json.gz", **({"revision": rev} if rev != "main" else {})}
+    for df in p.get("drafter_files", []):
+        name = os.path.basename(df["file"])
+        dump = gguf_header.dump(os.path.join(work, name), corpus.BLOBS)
+        gguf_header.save(dump, os.path.join(dst, "gguf", name + ".json.gz"))
+        files[name] = {"origin": "drafter", "repo": df["repo"], "path": df["file"], "size": dump["size"],
+                       "header": f"{slug}/gguf/{name}.json.gz", **({"revision": df["revision"]} if "revision" in df else {})}
     shutil.copy(os.path.join(pkg, "llm_config.json"), dst)
     added = json.load(open(os.path.join(work, "tokenizer_min.json"), encoding="utf-8")).get("added_tokens", [])
     json.dump({"added_tokens": [{"content": t["content"], "id": t["id"]} for t in added]},
@@ -68,9 +75,9 @@ def record(a):
     build["prefill"] = (next(iter(presets.values())).get("execution") or {}).get("prefill_capacity")
 
     arch, U = coverage.units(gguf_header.load(os.path.join(dst, "gguf", p["main"] + ".json.gz")))
-    support.add(d, slug, {"source": "loom-next", "arch": arch, "model_id": p["model_id"], "overlay": p["overlay"],
+    support.add(d, slug, {"source": "loom-next", "arch": arch, "model_id": p["model_id"], "overlay": p.get("kit"),
                           "build": build, "files": files,
                           "evidence": dict(ev, loom_next=commit, device=a.device, date=datetime.date.today().isoformat(),
-                                           repo=p["repo"])}, U)
+                                           repo=p["repo"], **({"revision": rev} if rev != "main" else {}))}, U)
     support.save(d)
     print(f"recorded {slug}: {ev['kernel_tests']}, gates {ev['gates'][:60]}; test payload in {dst}")

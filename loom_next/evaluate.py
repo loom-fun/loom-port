@@ -74,16 +74,14 @@ def rebuild(slug, out, use):
         else:
             json.dump({"added_tokens": added_tokens(os.path.join(work, main))},
                       open(os.path.join(work, "tokenizer_min.json"), "w"), separators=(",", ":"))
-        overlay = workspace.OVERLAY_OF.get(m["arch"])
-        kit = workspace.make(work, overlay)
-        cfg, warns = workspace.inspect(kit, work, main)
+        cfg, warns = workspace.inspect(work, main)
         if cfg is None:
             return slug, {"error": "inspect: " + warns[-1][-200:]}, time.time() - t0
-        res = {"overlay": overlay, "warnings": warns, "chat": bool(cfg.get("chat")), "config_diff": corpus.config_diff(cfg, pcfg)}
+        res = {"kit": workspace.kit_of(m["arch"]), "warnings": warns, "chat": bool(cfg.get("chat")), "config_diff": corpus.config_diff(cfg, pcfg)}
         if "vision" in use:
             cfg.update({k: pcfg[k] for k in ("vision",) if k in pcfg})
         elif (mm := next((n for n in m["files"] if "mmproj" in n.lower()), None)):
-            cfg, res["vision_note"] = workspace.vision(kit, work, cfg, m["files"][mm].get("repo", ""), mm)
+            cfg, res["vision_note"] = workspace.vision(work, cfg, m["files"][mm].get("repo", ""), mm)
         repo = (corpus.main_file(m) or next(iter(m["files"].values())))["repo"]
         if "drafter" in use:
             cfg.update({k: pcfg[k] for k in DRAFT_INPUTS if k in pcfg})
@@ -102,7 +100,7 @@ def rebuild(slug, out, use):
                 args += ["--draft-depth", str(m["build"]["draft_depth"])]
         if "tuning" in use:
             args = ["--slug", slug] + args
-        rc, o = workspace.build(kit, work, cfg, args)
+        rc, o = workspace.build(work, cfg, args)
         if rc:
             return slug, dict(res, error="build: " + o.strip().splitlines()[-1][-200:]), time.time() - t0
         exp = corpus.expected(slug)

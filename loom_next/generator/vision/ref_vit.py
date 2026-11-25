@@ -1,19 +1,21 @@
 """NumPy reference ViT encoders for GGUF mmproj files (development aid; checked against llama-mtmd-debug).
 usage: ref_vit.py MMPROJ.gguf rainbow|gray N   -> prints projected sum/edges"""
-import sys, math, numpy as np, gguf
+import os, sys, math, numpy as np
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # the generator directory
+import gguf_file  # noqa: E402
 
 def load(path):
-    r = gguf.GGUFReader(path); W = {}; KV = {}
+    r = gguf_file.read(path); W = {}; KV = {}
     for t in r.tensors:
         a = np.array(t.data)
         if t.tensor_type.name == "BF16":
             a = (a.view(np.uint16).astype(np.uint32) << 16).view(np.float32)
-        W[t.name] = a.astype(np.float32).reshape([int(x) for x in reversed(t.shape)]) if a.ndim == 1 or True else a
-    for k, f in r.fields.items():
+        W[t.name] = a.astype(np.float32).reshape([int(x) for x in reversed(t.shape)])
+    for k in r.keys():
         if not k.startswith("clip."): continue
         try:
-            KV[k] = bytes(f.parts[f.data[0]]).decode() if f.types[0] == gguf.GGUFValueType.STRING else (
-                f.parts[f.data[0]].tolist()[0] if len(f.data) == 1 else [f.parts[i].tolist()[0] for i in f.data])
+            v = r.get(k)
+            KV[k] = v[0] if isinstance(v, list) and len(v) == 1 else v
         except Exception: pass
     return W, KV
 

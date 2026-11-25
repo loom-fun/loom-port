@@ -414,16 +414,51 @@ global.rodata.def @user_prefix = bytes("@@HEX_USER_PREFIX@@")
 global.rodata.def @assistant_prefix = bytes("@@HEX_ASSISTANT_PREFIX@@")
 
 global.rodata.def @message_suffix = bytes("@@HEX_SUFFIX@@")
+// @@IF_CHAT:history_suffix@@
+global.rodata.def @history_suffix = bytes("@@HEX_TERMINAL@@")
+// @@END_CHAT@@
+// @@IF_CHAT:role_suffixes@@
+
+global.rodata.def @system_suffix = bytes("@@HEX_SYSTEM_SUFFIX@@")
+
+global.rodata.def @assistant_suffix = bytes("@@HEX_ASSISTANT_SUFFIX@@")
+// @@END_CHAT@@
 
 global.rodata.def @think_open = bytes("@@HEX_THINK_OPEN@@")
 
 global.rodata.def @think_close = bytes("@@HEX_THINK_CLOSE@@")
+// @@IF_CHAT:has_think_empty@@
+
+global.rodata.def @think_empty = bytes("@@HEX_CHAT:think_empty@@")
+
+global.rodata.def @think_empty_tail = bytes("@@HEX_CHAT:think_empty_tail@@")
+// @@END_CHAT@@
 
 global.rodata.def @generation_think = bytes("@@HEX_GENERATION_PROMPT@@")
 
 global.rodata.def @generation_plain = bytes("@@HEX_GENERATION_PROMPT_PLAIN@@")
 
 global.rodata.def @default_system = bytes("@@HEX_DEFAULT_SYSTEM@@")
+// @@IF_CHAT:system_in_user@@
+
+global.rodata.def @system_in_user = bytes("@@HEX_CHAT:system_in_user@@")
+// @@END_CHAT@@
+// @@IF_CHAT:has_system_preamble@@
+
+global.rodata.def @system_preamble = bytes("@@HEX_CHAT:system_preamble@@")
+
+global.rodata.def @system_preamble_tools = bytes("@@HEX_SYSTEM_PREAMBLE_TOOLS@@")
+// @@END_CHAT@@
+// @@IF_CHAT:has_default_system_tools@@
+
+global.rodata.def @default_system_tools = bytes("@@HEX_CHAT:default_system_tools@@")
+// @@END_CHAT@@
+// @@IF_CHAT:system_lead@@
+
+global.rodata.def @system_lead = bytes("@@HEX_CHAT:system_lead@@")
+
+global.rodata.def @system_lead_separator = bytes("@@HEX_CHAT:system_lead_separator@@")
+// @@END_CHAT@@
 
 global.rodata.def @bos = bytes("@@HEX_BOS@@")
 
@@ -497,7 +532,18 @@ func.def @tool_printed(%tool: buffer) -> (buffer) {
   } else {
     scf.yield %tool : buffer
   }
+  // @@IF_CHAT:tools_compact@@
+  %compacted = func.call @compact(%result) : (buffer) -> (buffer)
+  func.return %compacted : buffer
+  // @@ELSE_CHAT@@
+  // @@IF_CHAT:tools_indent@@
+  %compacted = func.call @compact(%result) : (buffer) -> (buffer)
+  %indented = func.call @json_indent(%compacted) : (buffer) -> (buffer)
+  func.return %indented : buffer
+  // @@ELSE_CHAT@@
   func.return %result : buffer
+  // @@END_CHAT@@
+  // @@END_CHAT@@
 }
 
 func.def @tools_body(%tools: buffer, %tool_fields: buffer, %tool_count: i64) -> (buffer) {
@@ -516,7 +562,12 @@ func.def @tools_body(%tools: buffer, %tool_fields: buffer, %tool_count: i64) -> 
     %value_origin = view.load %records[%i, 2] : view<[%extent]x5xi64> -> i64
     %value_length = view.load %records[%i, 3] : view<[%extent]x5xi64> -> i64
     %value = func.call @json_range(%tools, %value_origin, %value_length) : (buffer, i64, i64) -> (buffer)
+    // @@IF_CHAT:tools_xml@@
+    %selected = func.call @tool_printed(%value) : (buffer) -> (buffer)
+    %printed = func.call @xml_tool(%selected) : (buffer) -> (buffer)
+    // @@ELSE_CHAT@@
     %printed = func.call @tool_printed(%value) : (buffer) -> (buffer)
+    // @@END_CHAT@@
     %later = index.cmp ne, %i, %c0 : index
     %gap = scf.select %later, %between, %none : buffer
     %line = func.call @join4(%gap, %newline, %printed, %none) : (buffer, buffer, buffer, buffer) -> (buffer)
@@ -616,6 +667,72 @@ func.def @last_user(%request: buffer, %begin: i64, %length: i64) -> (i64) {
   func.return %result : i64
 }
 
+// @@IF_CHAT:instructions@@
+// Reasoning instructions (the template's text per reasoning_effort): selected by the request's
+// reasoning_effort, else chat_template_kwargs.reasoning_effort, else the template's default effort.
+global.rodata.def @reasoning_separator = bytes("@@HEX_CHAT:reasoning_separator@@")
+
+global.rodata.def @reasoning_default = bytes("@@HEX_REASONING_DEFAULT@@")
+
+@@REASONING_RODATA@@func.def @reasoning_instructions(%request: buffer, %thinking: i1) -> (buffer) {
+  %empty = global.load @empty : buffer
+  %result = scf.if %thinking -> (buffer) {
+    %zero64 = scalar.constant 0 : i64
+    %false = scalar.constant false : i1
+    %string_type = scalar.constant 0 : i64
+    %request_bytes = buffer.length %request
+    %request_length = index.cast %request_bytes : offset to i64
+    %effort_key = global.load @effort_key : buffer
+    %kwargs_key = global.load @kwargs_key : buffer
+    %fk, %bk, %lk, %tk = func.call @json_lookup(%request, %zero64, %request_length, %kwargs_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
+    %f1, %b1, %l1, %t1 = scf.if %fk -> (i1, i64, i64, i64) {
+      %f, %b, %l, %t = func.call @json_lookup(%request, %bk, %lk, %effort_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
+      scf.yield %f, %b, %l, %t : i1, i64, i64, i64
+    } else {
+      scf.yield %false, %zero64, %zero64, %zero64 : i1, i64, i64, i64
+    }
+    %kwargs_string = scalar.cmpi eq, %t1, %string_type : i64
+    %use_kwargs = scalar.andi %f1, %kwargs_string : i1
+    %f2, %b2, %l2, %t2 = func.call @json_lookup(%request, %zero64, %request_length, %effort_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
+    %top_string = scalar.cmpi eq, %t2, %string_type : i64
+    %use_top = scalar.andi %f2, %top_string : i1
+    %found = scalar.ori %use_top, %use_kwargs : i1
+    %begin = scf.select %use_top, %b2, %b1 : i64
+    %length = scf.select %use_top, %l2, %l1 : i64
+    %name = scf.if %found -> (buffer) {
+      %value = func.call @json_key(%request, %begin, %length) : (buffer, i64, i64) -> (buffer)
+      scf.yield %value : buffer
+    } else {
+      scf.yield %empty : buffer
+    }
+    %selected_default = global.load @reasoning_default : buffer
+@@REASONING_SELECT@@    scf.yield %selected_@@REASONING_LAST@@ : buffer
+  } else {
+    scf.yield %empty : buffer
+  }
+  func.return %result : buffer
+}
+
+// INSTRUCTIONS + separator + BODY, or whichever of the two is not empty.
+func.def @with_instructions(%instructions: buffer, %body: buffer) -> (buffer) {
+  %origin = index.constant 0 : offset
+  %empty = global.load @empty : buffer
+  %instructions_length = buffer.length %instructions
+  %body_length = buffer.length %body
+  %has_instructions = index.cmp ne, %instructions_length, %origin : offset
+  %has_body = index.cmp ne, %body_length, %origin : offset
+  %both = scalar.andi %has_instructions, %has_body : i1
+  %separator_value = global.load @reasoning_separator : buffer
+  %separator = scf.select %both, %separator_value, %empty : buffer
+  // @@IF_CHAT:instructions_after@@
+  %value = func.call @join4(%body, %separator, %instructions, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+  // @@ELSE_CHAT@@
+  %value = func.call @join4(%instructions, %separator, %body, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+  // @@END_CHAT@@
+  func.return %value : buffer
+}
+
+// @@END_CHAT@@
 // State bits carried through chat_message (opaque to the host):
 //   0-1 previous role (0 none, 1 user, 2 assistant, 3 tool)
 //   2   the first system message was already rendered by chat_begin
@@ -657,6 +774,11 @@ func.def public @chat_begin(%request: buffer, %tools: buffer) -> (buffer, i64) {
   %true = scalar.constant true : i1
   %think3 = func.call @thinking_value(%request, %use_effort, %be, %le, %te, %true, %think2) : (buffer, i1, i64, i64, i64, i1, i1) -> (i1)
   %thinking = scf.select %toggle, %think3, %think_default : i1
+  // @@IF_CHAT:instructions@@
+  %instructions = func.call @reasoning_instructions(%request, %thinking) : (buffer, i1) -> (buffer)
+  %instructions_length = buffer.length %instructions
+  %has_instructions = index.cmp ne, %instructions_length, %origin : offset
+  // @@END_CHAT@@
   // First message: is it a system message with plain text content?
   %messages_key = global.load @messages_key : buffer
   %fm, %bm, %lm, %tm = func.call @json_lookup(%request, %zero64, %request_length, %messages_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
@@ -714,40 +836,156 @@ func.def public @chat_begin(%request: buffer, %tools: buffer) -> (buffer, i64) {
   %use_default = scalar.andi %not_first_system, %has_default : i1
   %system_body = scf.select %use_default, %default_system, %trimmed_system : buffer
   %tool_fields, %tool_type, %tool_count = func.call @members(%tools) : (buffer) -> (buffer, i32, i64)
+  // @@IF_CHAT:no_tools@@
+  %has_tools = scalar.constant false : i1
+  // @@ELSE_CHAT@@
   %has_tools = scalar.cmpi ne, %tool_count, %zero64 : i64
+  // @@END_CHAT@@
   %system_prefix = global.load @system_prefix : buffer
+  // @@IF_CHAT:role_suffixes@@
+  %suffix = global.load @system_suffix : buffer
+  // @@ELSE_CHAT@@
   %suffix = global.load @message_suffix : buffer
+  // @@END_CHAT@@
+  // @@IF_CHAT:system_lead@@
+  %lead_base = global.load @system_lead : buffer
+  // @@IF_CHAT:instructions@@
+  %lead = func.call @join(%lead_base, %instructions) : (buffer, buffer) -> (buffer)
+  // @@ELSE_CHAT@@
+  %lead = func.call @join(%lead_base, %empty) : (buffer, buffer) -> (buffer)
+  // @@END_CHAT@@
+  // @@END_CHAT@@
+  // @@IF_CHAT:has_system_preamble@@
+  // The system block is always printed, opening with the template's preamble (chat.system_preamble; with tools
+  // chat.system_preamble_tools), then the first system message's text.
+  %preamble_plain = global.load @system_preamble : buffer
+  %preamble_tools = global.load @system_preamble_tools : buffer
+  %preamble = scf.select %has_tools, %preamble_tools, %preamble_plain : buffer
+  %system_block = func.call @join4(%system_prefix, %preamble, %system_body, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
+  // @@IF_CHAT:tools_in_user@@
+  %tools_in_user = scalar.constant true : i1
+  // @@ELSE_CHAT@@
+  %tools_in_user = scalar.constant false : i1
+  // @@END_CHAT@@
+  %open_user = scalar.andi %has_tools, %tools_in_user : i1
+  %rendered = scf.if %open_user -> (buffer) {
+    // The tools open the first user message (chat.tools_in_user); chat_message completes it (state bit 32).
+    %tools_text = func.call @tools_body(%tools, %tool_fields, %tool_count) : (buffer, buffer, i64) -> (buffer)
+    %user_prefix = global.load @user_prefix : buffer
+    %value = func.call @join4(%system_block, %user_prefix, %tools_text, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+    scf.yield %value : buffer
+  } else {
+    scf.yield %system_block : buffer
+  }
+  // @@ELSE_CHAT@@
   %rendered = scf.if %has_tools -> (buffer) {
     %tools_text = func.call @tools_body(%tools, %tool_fields, %tool_count) : (buffer, buffer, i64) -> (buffer)
     %body_length = buffer.length %system_body
     %has_body = index.cmp ne, %body_length, %origin : offset
     %separator_value = global.load @tools_system_separator : buffer
+    // @@IF_CHAT:has_default_system_tools@@
+    %body_separator = scf.select %has_body, %separator_value, %empty : buffer
+    // No system message: the template's tools-time default system prompt, separator included.
+    %default_tools = global.load @default_system_tools : buffer
+    %separator = scf.select %not_first_system, %empty, %body_separator : buffer
+    %tools_body = scf.select %not_first_system, %default_tools, %system_body : buffer
+    // @@ELSE_CHAT@@
     %separator = scf.select %has_body, %separator_value, %empty : buffer
+    // @@END_CHAT@@
     %after_system = scalar.constant @@TOOLS_AFTER_SYSTEM@@ : i1
     %merged = scf.if %after_system -> (buffer) {
+      // @@IF_CHAT:has_default_system_tools@@
+      %value = func.call @join4(%tools_body, %separator, %tools_text, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+      // @@ELSE_CHAT@@
       %value = func.call @join4(%system_body, %separator, %tools_text, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+      // @@END_CHAT@@
       scf.yield %value : buffer
     } else {
+      // @@IF_CHAT:has_default_system_tools@@
+      %value = func.call @join4(%tools_text, %separator, %tools_body, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+      // @@ELSE_CHAT@@
       %value = func.call @join4(%tools_text, %separator, %system_body, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+      // @@END_CHAT@@
       scf.yield %value : buffer
     }
+    // @@IF_CHAT:instructions_in_block@@
+    %instructed = func.call @with_instructions(%instructions, %merged) : (buffer, buffer) -> (buffer)
+    %block = func.call @join4(%system_prefix, %instructed, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+    // @@ELSE_CHAT@@
+    // @@IF_CHAT:system_lead@@
+    // @@IF_CHAT:system_lead_after@@
+    %tail_separator = global.load @system_lead_separator : buffer
+    %tail = func.call @join(%tail_separator, %lead) : (buffer, buffer) -> (buffer)
+    %block = func.call @join4(%system_prefix, %merged, %tail, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
+    // @@ELSE_CHAT@@
+    %block = func.call @join4(%system_prefix, %lead, %merged, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
+    // @@END_CHAT@@
+    // @@ELSE_CHAT@@
     %block = func.call @join4(%system_prefix, %merged, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+    // @@END_CHAT@@
+    // @@END_CHAT@@
     scf.yield %block : buffer
   } else {
+    // @@IF_CHAT:instructions_in_block@@
+    // With instructions the block also takes the first system message (chat_message then skips it).
+    %plain_body = scf.select %use_default, %default_system, %empty : buffer
+    %rest = scf.select %has_instructions, %system_body, %plain_body : buffer
+    %instructed = func.call @with_instructions(%instructions, %rest) : (buffer, buffer) -> (buffer)
+    %instructed_length = buffer.length %instructed
+    %has_block = index.cmp ne, %instructed_length, %origin : offset
+    %block = scf.if %has_block -> (buffer) {
+      %value = func.call @join4(%system_prefix, %instructed, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+      scf.yield %value : buffer
+    } else {
+      scf.yield %empty : buffer
+    }
+    // @@ELSE_CHAT@@
+    // @@IF_CHAT:system_lead@@
+    %lead_body_length = buffer.length %system_body
+    %lead_has_body = index.cmp ne, %lead_body_length, %origin : offset
+    %lead_separator_value = global.load @system_lead_separator : buffer
+    %lead_separator = scf.select %lead_has_body, %lead_separator_value, %empty : buffer
+    // @@IF_CHAT:system_lead_after@@
+    %body_text = func.call @join(%system_body, %lead_separator) : (buffer, buffer) -> (buffer)
+    %block = func.call @join4(%system_prefix, %body_text, %lead, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
+    // @@ELSE_CHAT@@
+    %lead_text = func.call @join(%lead, %lead_separator) : (buffer, buffer) -> (buffer)
+    %block = func.call @join4(%system_prefix, %lead_text, %system_body, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
+    // @@END_CHAT@@
+    // @@ELSE_CHAT@@
     %block = scf.if %use_default -> (buffer) {
       %value = func.call @join4(%system_prefix, %default_system, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
       scf.yield %value : buffer
     } else {
       scf.yield %empty : buffer
     }
+    // @@END_CHAT@@
+    // @@END_CHAT@@
     scf.yield %block : buffer
   }
+  // @@END_CHAT@@
   %bos = global.load @bos : buffer
   %prefixed = func.call @join(%bos, %rendered) : (buffer, buffer) -> (buffer)
+  // @@IF_CHAT:instructions_in_block@@
+  %merges_system = scalar.ori %has_tools, %has_instructions : i1
+  %consumed = scalar.andi %merges_system, %first_system : i1
+  // @@ELSE_CHAT@@
+  // @@IF_CHAT:system_always_merged@@
+  %consumed = scalar.ori %first_system, %false : i1
+  // @@ELSE_CHAT@@
   %consumed = scalar.andi %has_tools, %first_system : i1
+  // @@END_CHAT@@
+  // @@END_CHAT@@
   %consumed_bit = scf.select %consumed, %four64, %zero64 : i64
   %thinking_bit = scf.select %thinking, %sixteen64, %zero64 : i64
+  // @@IF_CHAT:has_system_preamble@@
+  %pending_value = scalar.constant 32 : i64
+  %pending_bit = scf.select %open_user, %pending_value, %zero64 : i64
+  %flags_base = scalar.ori %consumed_bit, %thinking_bit : i64
+  %flags = scalar.ori %flags_base, %pending_bit : i64
+  // @@ELSE_CHAT@@
   %flags = scalar.ori %consumed_bit, %thinking_bit : i64
+  // @@END_CHAT@@
   %shift = scalar.constant 8 : i64
   %query_bits = scalar.shli %last_query, %shift : i64
   %state = scalar.ori %flags, %query_bits : i64
@@ -843,7 +1081,12 @@ func.def public @chat_message(%raw: buffer, %role: buffer, %content: buffer, %pa
       %open = scf.select %prior_tool, %empty, %turn : buffer
       %item_prefix = global.load @tool_item_prefix : buffer
       %item_suffix = global.load @tool_item_suffix : buffer
+      // @@IF_CHAT:tool_content_json@@
+      %tool_json = func.call @json_quote(%raw_text) : (buffer) -> (buffer)
+      %value = func.call @join4(%open, %item_prefix, %tool_json, %item_suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
+      // @@ELSE_CHAT@@
       %value = func.call @join4(%open, %item_prefix, %text, %item_suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
+      // @@END_CHAT@@
       scf.yield %value : buffer
     } else {
       %value = scf.if %assistant -> (buffer) {
@@ -852,21 +1095,66 @@ func.def public @chat_message(%raw: buffer, %role: buffer, %content: buffer, %pa
         %thought_length = buffer.length %thought
         %has_thought = index.cmp ne, %thought_length, %c0 : offset
         %always = scalar.constant @@HISTORY_THINK_ALWAYS@@ : i1
+        // @@IF_CHAT:history_close@@
+        %wanted = scalar.constant true : i1
+        // @@ELSE_CHAT@@
         %wanted = scalar.ori %always, %has_thought : i1
+        // @@END_CHAT@@
         %shift = scalar.constant 8 : i64
         %last_query = scalar.shrui %state, %shift : i64
         %after_query = scalar.cmpi sge, %ordinal, %last_query : i64
         %scope_all = scalar.constant @@HISTORY_THINK_ALL@@ : i1
         %in_scope = scalar.ori %scope_all, %after_query : i1
         %show = scalar.andi %wanted, %in_scope : i1
+        // @@IF_CHAT:think_before_empty@@
+        // Before the last user query: an empty think block (chat.history_think_before).
+        %early = scalar.cmpi eq, %in_scope, %false : i1
+        %show_block = scalar.ori %show, %early : i1
+        %kept_thought = scf.select %in_scope, %thought, %empty : buffer
+        %think = scf.if %show_block -> (buffer) {
+        // @@ELSE_CHAT@@
         %think = scf.if %show -> (buffer) {
+        // @@END_CHAT@@
+          // @@IF_CHAT:history_close@@
+          %open_value = global.load @think_open : buffer
+          %open = scf.select %has_thought, %open_value, %empty : buffer
+          // @@ELSE_CHAT@@
           %open = global.load @think_open : buffer
+          // @@END_CHAT@@
           %close = global.load @think_close : buffer
+          // @@IF_CHAT:has_think_empty@@
+          // @@IF_CHAT:think_before_empty@@
+          %full_block = func.call @join4(%open, %kept_thought, %close, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+          %shown_length = buffer.length %kept_thought
+          // @@ELSE_CHAT@@
+          %full_block = func.call @join4(%open, %thought, %close, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+          %shown_length = buffer.length %thought
+          // @@END_CHAT@@
+          %shown_empty = index.cmp eq, %shown_length, %c0 : offset
+          %empty_spelling = global.load @think_empty : buffer
+          %tail_value = global.load @think_empty_tail : buffer
+          %tail = scf.select %has_thought, %tail_value, %empty : buffer
+          %empty_block = func.call @join(%empty_spelling, %tail) : (buffer, buffer) -> (buffer)
+          %block = scf.select %shown_empty, %empty_block, %full_block : buffer
+          // @@ELSE_CHAT@@
+          // @@IF_CHAT:think_before_empty@@
+          %block = func.call @join4(%open, %kept_thought, %close, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+          // @@ELSE_CHAT@@
           %block = func.call @join4(%open, %thought, %close, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+          // @@END_CHAT@@
+          // @@END_CHAT@@
           scf.yield %block : buffer
         } else {
           scf.yield %empty : buffer
         }
+        // @@IF_CHAT:history_think_off_close@@
+        // Thinking off (state bit 16 clear): think_close alone, the reasoning dropped (chat.history_think_off).
+        %thinking_mask = scalar.constant 16 : i64
+        %thinking_bit = scalar.andi %state, %thinking_mask : i64
+        %thinking_off = scalar.cmpi eq, %thinking_bit, %zero64 : i64
+        %close_only = global.load @think_close : buffer
+        %think_shown = scf.select %thinking_off, %close_only, %think : buffer
+        // @@END_CHAT@@
         %text_length = buffer.length %text
         %has_text = index.cmp ne, %text_length, %c0 : offset
         %calls_length = buffer.length %calls
@@ -876,25 +1164,88 @@ func.def public @chat_message(%raw: buffer, %role: buffer, %content: buffer, %pa
         %separator = scf.select %separate, %separator_value, %empty : buffer
         %close_value = global.load @calls_close : buffer
         %close = scf.select %has_calls, %close_value, %empty : buffer
+        // @@IF_CHAT:calls_drop_content@@
+        %shown_text = scf.select %has_calls, %empty, %text : buffer
+        %head = func.call @join4(%prefix, %think, %shown_text, %separator) : (buffer, buffer, buffer, buffer) -> (buffer)
+        // @@ELSE_CHAT@@
+        // @@IF_CHAT:history_think_off_close@@
+        %head = func.call @join4(%prefix, %think_shown, %text, %separator) : (buffer, buffer, buffer, buffer) -> (buffer)
+        // @@ELSE_CHAT@@
         %head = func.call @join4(%prefix, %think, %text, %separator) : (buffer, buffer, buffer, buffer) -> (buffer)
+        // @@END_CHAT@@
+        // @@END_CHAT@@
+        // @@IF_CHAT:role_suffixes@@
+        %assistant_suffix = global.load @assistant_suffix : buffer
+        %message = func.call @join4(%head, %calls, %close, %assistant_suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
+        // @@ELSE_CHAT@@
         %message = func.call @join4(%head, %calls, %close, %suffix) : (buffer, buffer, buffer, buffer) -> (buffer)
+        // @@END_CHAT@@
         scf.yield %message : buffer
       } else {
         %system_prefix = global.load @system_prefix : buffer
         %user_prefix = global.load @user_prefix : buffer
+        // @@IF_CHAT:system_in_user@@
+        %role_prefix = scf.select %user, %user_prefix, %system_prefix : buffer
+        %eight = scalar.constant 8 : i64
+        %open_bit = scalar.andi %state, %eight : i64
+        %opened = scalar.cmpi ne, %open_bit, %zero64 : i64
+        %prefix = scf.select %opened, %empty, %role_prefix : buffer
+        %fold_separator = global.load @system_in_user : buffer
+        // @@IF_CHAT:system_in_user_trim@@
+        %fold_trim = scalar.constant true : i1
+        // @@ELSE_CHAT@@
+        %fold_trim = scalar.constant false : i1
+        // @@END_CHAT@@
+        %fold_text = scf.select %fold_trim, %text, %raw_text : buffer
+        %folded = func.call @join4(%user_prefix, %fold_text, %fold_separator, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+        %turn = func.call @join4(%prefix, %text, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+        %message = scf.select %first_system, %folded, %turn : buffer
+        // @@ELSE_CHAT@@
         %prefix = scf.select %user, %user_prefix, %system_prefix : buffer
+        // @@IF_CHAT:role_suffixes@@
+        %system_suffix = global.load @system_suffix : buffer
+        %role_suffix = scf.select %user, %suffix, %system_suffix : buffer
+        %message = func.call @join4(%prefix, %text, %role_suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+        // @@ELSE_CHAT@@
         %message = func.call @join4(%prefix, %text, %suffix, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+        // @@END_CHAT@@
+        // @@END_CHAT@@
         scf.yield %message : buffer
       }
       scf.yield %value : buffer
     }
     scf.yield %rendered : buffer
   }
+  // @@IF_CHAT:tools_in_user@@
+  %pending_value = scalar.constant 32 : i64
+  %pending_bit = scalar.andi %state, %pending_value : i64
+  %pending = scalar.cmpi ne, %pending_bit, %zero64 : i64
+  %not_skipped = scalar.cmpi eq, %skip, %false : i1
+  %completes = scalar.andi %pending, %not_skipped : i1
+  %completion = func.call @join(%text, %suffix) : (buffer, buffer) -> (buffer)
+  %shown_body = scf.select %completes, %completion, %body : buffer
+  %fragment = func.call @join(%before, %shown_body) : (buffer, buffer) -> (buffer)
+  // @@ELSE_CHAT@@
   %fragment = func.call @join(%before, %body) : (buffer, buffer) -> (buffer)
+  // @@END_CHAT@@
   %role_tool = scf.select %tool, %three64, %zero64 : i64
   %role_assistant = scf.select %assistant, %two64, %role_tool : i64
   %new_role = scf.select %user, %one64, %role_assistant : i64
+  // @@IF_CHAT:tools_in_user@@
+  %pending_mask = scalar.constant -36 : i64
+  %mask = scf.select %completes, %pending_mask, %keep_mask : i64
+  %kept = scalar.andi %state, %mask : i64
+  // @@ELSE_CHAT@@
+  // @@IF_CHAT:system_in_user@@
+  %open_mask = scalar.constant -12 : i64
+  %fold_bit = scalar.constant 8 : i64
+  %unopened = scalar.andi %state, %open_mask : i64
+  %open_next = scf.select %first_system, %fold_bit, %zero64 : i64
+  %kept = scalar.ori %unopened, %open_next : i64
+  // @@ELSE_CHAT@@
   %kept = scalar.andi %state, %keep_mask : i64
+  // @@END_CHAT@@
+  // @@END_CHAT@@
   %next = scalar.ori %kept, %new_role : i64
   func.return %fragment, %next, %empty, %zero64 : buffer, i64, buffer, i64
 }
@@ -970,7 +1321,11 @@ global.rodata.def @record_close = bytes("227d7d")
 
 // Renders one call as the template prints it; %ordinal > 0 adds the separator
 // between consecutive calls. Returns the buffer and its used length.
+// @@IF_CHAT:call_json@@
+func.def @generic_render_tool(%name: buffer, %arguments: buffer, %ordinal: i64) -> (buffer, i64) {
+// @@ELSE_CHAT@@
 func.def public @render_tool(%name: buffer, %arguments: buffer, %ordinal: i64) -> (buffer, i64) {
+// @@END_CHAT@@
   %zero64 = scalar.constant 0 : i64
   %origin = index.constant 0 : offset
   %c0 = index.constant 0 : index
@@ -2034,13 +2389,21 @@ func.def @pythonic_calls(%response: buffer) -> (buffer) {
 
 // The host supplies the reserved suffix that starts at the first call marker.
 // %truncated is 1 when generation hit its token limit without EOS.
+// @@IF_CHAT:call_json@@
+func.def @generic_parse_tools(%schemas: buffer, %response: buffer, %truncated: i64) -> (buffer) {
+// @@ELSE_CHAT@@
 func.def public @parse_tools(%schemas: buffer, %response: buffer, %truncated: i64) -> (buffer) {
+// @@END_CHAT@@
   %c0 = index.constant 0 : offset
   %zero64 = scalar.constant 0 : i64
   %length = buffer.length %response
   %has_text = index.cmp ne, %length, %c0 : offset
   %schema_fields, %schema_type, %schema_count = func.call @members(%schemas) : (buffer) -> (buffer, i32, i64)
+  // @@IF_CHAT:no_tools@@
+  %has_tools = scalar.constant false : i1
+  // @@ELSE_CHAT@@
   %has_tools = scalar.cmpi ne, %schema_count, %zero64 : i64
+  // @@END_CHAT@@
   %parse = scalar.andi %has_text, %has_tools : i1
   %calls = scf.if %parse -> (buffer) {
     %format = scalar.constant @@CALL_FORMAT@@ : i32
@@ -2143,7 +2506,11 @@ func.def @text_until(%response: buffer, %marker: buffer, %previous: i64, %phase:
 // Content (state 0) stops at the call marker (without the separator, @content_until):
 // the rest goes to parse_tools.
 // (Adapted from hrx-loom-library program/text/qwen3_8/chat.loom.)
+// @@IF_CHAT:call_json@@
+func.def @generic_output_next(%response: buffer, %previous: i64, %state: i64, %phase: i32) -> (i64, i64, i64, i64) {
+// @@ELSE_CHAT@@
 func.def public @output_next(%response: buffer, %previous: i64, %state: i64, %phase: i32) -> (i64, i64, i64, i64) {
+// @@END_CHAT@@
   %c0_i64 = scalar.constant 0 : i64
   %c1_i64 = scalar.constant 1 : i64
   %c2_i64 = scalar.constant 2 : i64
@@ -2292,13 +2659,35 @@ func.def public @complete_text(%prompt: buffer, %response: buffer, %raw_content:
   %separate = scalar.andi %has_content, %has_calls : i1
   %separator_value = global.load @content_call_separator : buffer
   %separator = scf.select %separate, %separator_value, %empty : buffer
+  // @@IF_CHAT:role_suffixes@@
+  %suffix = global.load @assistant_suffix : buffer
+  // @@ELSE_CHAT@@
   %suffix = global.load @message_suffix : buffer
+  // @@END_CHAT@@
   %close_value = global.load @calls_close : buffer
   %close = scf.select %has_calls, %close_value, %empty : buffer
+  // @@IF_CHAT:call_json@@
+  %call_prefix = global.load @json_call_prefix : buffer
+  %call_scan_end = buffer.length %response
+  %prefix_at = func.call @find(%response, %c0, %call_scan_end, %call_prefix) : (buffer, offset, offset, buffer) -> (offset)
+  %prefix_written = index.cmp ult, %prefix_at, %call_scan_end : offset
+  %prefix_used = scalar.andi %prefix_written, %has_calls : i1
+  %prefix_text = scf.select %prefix_used, %call_prefix, %empty : buffer
+  %prefixed_tools = func.call @join(%prefix_text, %tools) : (buffer, buffer) -> (buffer)
+  %head = func.call @join4(%prefix, %content, %separator, %prefixed_tools) : (buffer, buffer, buffer, buffer) -> (buffer)
+  // @@ELSE_CHAT@@
   %head = func.call @join4(%prefix, %content, %separator, %tools) : (buffer, buffer, buffer, buffer) -> (buffer)
+  // @@END_CHAT@@
   %answer = func.call @join(%head, %close) : (buffer, buffer) -> (buffer)
+  // @@IF_CHAT:history_suffix@@
+  %closed = scalar.cmpi ne, %final_state, %c1_i64 : i64
+  %history_suffix = global.load @history_suffix : buffer
+  %turn_suffix = scf.select %closed, %history_suffix, %suffix : buffer
+  %suffixed = func.call @join(%answer, %turn_suffix) : (buffer, buffer) -> (buffer)
+  // @@ELSE_CHAT@@
   %suffixed = func.call @join(%answer, %suffix) : (buffer, buffer) -> (buffer)
   %closed = scalar.cmpi ne, %final_state, %c1_i64 : i64
+  // @@END_CHAT@@
   %stop_calls = global.load @stop_after_calls : buffer
   %stop_answer = global.load @stop_after_answer : buffer
   %stop_kind = scf.select %has_calls, %stop_calls, %stop_answer : buffer
