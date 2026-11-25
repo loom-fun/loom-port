@@ -32,7 +32,7 @@
   // ---- header figures
   const fig = (n, label, body, lo) => `<li><div class="hs-n">${label}<b class="${lo ? 'lo' : ''}">${n}</b></div><div class="hs-body"><p>${body}</p></div></li>`;
   $('heroFigs').innerHTML = [
-    C ? fig(`${C.ported}/${C.distinct}`, 'ported', `distinct target models built with no LLM (${pct(coverage)}). ${H ? `${H.cards.target} are uploaded to loom-draft.` : ''}`)
+    C ? fig(pct(coverage), 'works OOB', `of distinct target models build with no LLM (${C.ported}/${C.distinct}). ${H ? `${H.cards.target} are uploaded to loom-draft.` : ''}`)
       : fig(H ? `${H.cards.target}` : '–', 'uploaded', `target models on loom-draft. The coverage run hasn't reported yet.`, true),
     fun ? fig(`${fun.identical}/${fun.of}`, 'identical', `loom-fun models rebuilt by the generator with exactly the published kernels and presets.`)
       : fig('–', 'identical', 'awaiting the reference-set evaluation.', true),
