@@ -3588,7 +3588,7 @@ elif cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
             yref = sgv[:, None] * y0 + experts_ref(hx, ids, wts_s, Wg, Wu, Wd, ebias.get("gate"), ebias.get("up"), ebias.get("down"), f16=sfx == "_p", q8=MQ and sfx == "", gsc=gsc)
             lg = (hx.astype(np.float64) @ Wr.T.astype(np.float64)).astype(np.float32)   # the router logits g_moe_topk reads (ROUTE_SPLIT)
             for n, a in [("_h", hx), ("_y0", y0), ("_ids", ids), ("_wts", wts.astype(np.float32)), ("_y", yref.astype(np.float32)),
-                         ("_sg", sgv.astype(np.float32)), ("_lg", lg)] + ([("_wts_s", wts_s.astype(np.float32))] if DSC else []):
+                         ("_sg", sgv.astype(np.float32))] + ([("_lg", lg)] if ROUTE_SPLIT else []) + ([("_wts_s", wts_s.astype(np.float32))] if DSC else []):
                 save(tag + sfx + n, a)
             routed_scale[sfx] = float(np.abs(yref).mean())
             print(f"moe test layer {li}{sfx}: t={t} ids[0] {ids[0].tolist()} min relative score gap k/k+1 {rel.min():.3g}")

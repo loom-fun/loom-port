@@ -59,6 +59,12 @@ def record(a):
         gguf_header.save(dump, os.path.join(dst, "gguf", name + ".json.gz"))
         files[name] = {"origin": "checkpoint", "repo": p["repo"], "path": path, "size": dump["size"],
                        "header": f"{slug}/gguf/{name}.json.gz", **({"revision": rev} if rev != "main" else {})}
+    for df in p.get("drafter_files", []):
+        name = os.path.basename(df["file"])
+        dump = gguf_header.dump(os.path.join(work, name), corpus.BLOBS)
+        gguf_header.save(dump, os.path.join(dst, "gguf", name + ".json.gz"))
+        files[name] = {"origin": "drafter", "repo": df["repo"], "path": df["file"], "size": dump["size"],
+                       "header": f"{slug}/gguf/{name}.json.gz", **({"revision": df["revision"]} if "revision" in df else {})}
     shutil.copy(os.path.join(pkg, "llm_config.json"), dst)
     added = json.load(open(os.path.join(work, "tokenizer_min.json"), encoding="utf-8")).get("added_tokens", [])
     json.dump({"added_tokens": [{"content": t["content"], "id": t["id"]} for t in added]},
