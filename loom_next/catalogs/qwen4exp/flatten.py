@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Flatten the hrx-loom-library Flash-Next package into the kit's self-contained catalog/ directory.
+"""Flatten the hrx-loom-library Flash-Next package into the self-contained catalogs/qwen4exp/catalog/ directory.
 
 usage: flatten.py LIBRARY_CHECKOUT OUT_DIR
 
 LIBRARY_CHECKOUT is a hrx-loom-library tree (the release tag, with library_delta.patch applied: see README.md "Refreshing").
 The package lives in model/Qwen/Qwen3.8-Flash-Next and pulls shared files from the repo-level program/, motif/ and kernel/
-trees; the kit's catalog/ must stand alone, so package files keep their path below program/ and shared files go below
+trees; the catalog/ must stand alone, so package files keep their path below program/ and shared files go below
 program/shared/. Only the source-form programs ("source", "vision-source") are kept: the bytecode "archive" programs
 need the library's Bazel build.
 """

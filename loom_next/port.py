@@ -1,7 +1,7 @@
 """`port ORG/REPO`: build the Loom package of a Hugging Face GGUF with the generator alone, no LLM. Stops when unsure.
 
 Every input is the model's own (its GGUF and mmproj headers, its tokenizer) or the generator's (loom_next/generator,
-overlays/, choices/, support.json, drafters.json): no published package is read. The build settings are build.py's
+catalogs/, choices/, support.json, drafters.json): no published package is read. The build settings are build.py's
 defaults for the model at the default device's memory budget (choices/device/.../device.json build_memory_gib), and
 the drafter is the one drafters.json records for the GGUF repo (else build.py's default)."""
 import json
@@ -61,7 +61,9 @@ def compare_validated(got):
 
 
 def port(a):
-    main_f, mmproj_f = hf.pick_gguf(a.repo, a.quant)
+    rev = a.revision
+    drafter = drafters.lookup(a.repo)
+    main_f, mmproj_f = hf.pick_gguf(a.repo, a.quant or (drafter or {}).get("quant") or "Q4_K_M", rev)
     slug = a.repo.replace("/", "-") + "-loom"
     work = os.path.abspath(a.out or os.path.join(os.getcwd(), "out", slug))
     shutil.rmtree(work, ignore_errors=True)
@@ -71,25 +73,24 @@ def port(a):
     print(f"[1] header of {main_f}" + (f" (+ {len(split) - 1} more parts)" if len(split) > 1 else "")
           + (f" + {mmproj_f}" if mmproj_f else ""))
     main_name = os.path.basename(main_f)
-    dumps = {os.path.basename(p): gguf_header.dump(hf.url(a.repo, p), gguf_header.CACHE) for p in split}
+    dumps = {os.path.basename(p): gguf_header.dump(hf.url(a.repo, p, rev), gguf_header.CACHE) for p in split}
     if mmproj_f:
-        dumps[os.path.basename(mmproj_f)] = gguf_header.dump(hf.url(a.repo, mmproj_f), gguf_header.CACHE)
+        dumps[os.path.basename(mmproj_f)] = gguf_header.dump(hf.url(a.repo, mmproj_f, rev), gguf_header.CACHE)
     arch, U = coverage.units(dumps[main_name])
     s = coverage.score(U, support.pool())
     print(f"    {arch}: {100 * s['have']:.0f}% of kernels already validated, {100 * s['regen']:.0f}% re-specialized, "
           f"{100 * s['new']:.0f}% new {s['new_units']}")
 
-    overlay = workspace.OVERLAY_OF.get(arch)
-    cfg, warns = inspect_dumps(dumps, main_name, overlay, work)
+    kit = workspace.kit_of(arch)
+    cfg, warns = inspect_dumps(dumps, main_name, work)
     if cfg is None:
         if s["new_units"]:   # never validated: the generator can't read it, and port would stop for these anyway
             print(f"[2] inspect_gguf.py can't read this model ({warns[-1][-150:] if warns else 'no output'})"
                   + "".join(f"\n    stop: port op {u}" for u in s["new_units"]))
             sys.exit("    -> needs an LLM, stopping")
         sys.exit(f"[2] inspect_gguf.py failed: {warns}")
-    kit = os.path.join(work, "kit")
     todo = stops(cfg, warns, s["new_units"])
-    print(f"[2] config from inspect_gguf.py (overlay {overlay or 'none'})" + "".join(f"\n    stop: {t[:150]}" for t in todo))
+    print(f"[2] config from inspect_gguf.py (kit {kit or 'none'})" + "".join(f"\n    stop: {t[:150]}" for t in todo))
     if todo and not a.unvalidated:
         sys.exit("    -> needs an LLM, stopping")
     if todo:
@@ -114,10 +115,9 @@ def port(a):
         print(f"[3] tokenizer_min.json: {len(added)} added tokens from the GGUF vocabulary (serving needs a full tokenizer.json)")
 
     if mmproj_f:
-        cfg, note = workspace.vision(kit, work, cfg, a.repo, os.path.basename(mmproj_f))
+        cfg, note = workspace.vision(work, cfg, a.repo, os.path.basename(mmproj_f))
         print(f"[4] vision: {'yes, ' if 'vision' in cfg else 'no, '}{note}")
     cfg["model_id"] = model_id = a.repo.split("/")[-1].lower().removesuffix("-gguf")
-    drafter = drafters.lookup(a.repo)
     drafter_files = drafters.files(drafter) if drafter else []
     if drafter:
         for repo, f in drafter_files:
@@ -128,13 +128,13 @@ def port(a):
         print(f"[4] drafter: build.py's default ({'the GGUF MTP block' if cfg.get('mtp') else 'none'}), none measured for {a.repo}")
     print(f"[4] build settings: build.py's defaults at the {workspace.build_memory_gib()} GiB budget")
 
-    rc, o = workspace.build(kit, work, cfg, build_args(model_id, slug=slug))
+    rc, o = workspace.build(work, cfg, build_args(model_id, slug=slug))
     if rc:
         errs = [ln for ln in o.splitlines() if re.match(r"\w+(Error|Exception|Interrupt)\b", ln)]
         sys.exit("[5] build.py failed: " + (f"{errs[0]}\n" if errs else "") + o.strip()[-600:])
     b = sizing(o)
-    json.dump({"repo": a.repo, "files": {os.path.basename(p): p for p in split + ([mmproj_f] if mmproj_f else [])},
-               "main": main_name, "arch": arch, "overlay": overlay, "model_id": model_id,
+    json.dump({"repo": a.repo, "revision": rev, "files": {os.path.basename(p): p for p in split + ([mmproj_f] if mmproj_f else [])},
+               "main": main_name, "arch": arch, "kit": kit, "model_id": model_id,
                "drafter_files": [{"repo": repo, "file": f} for repo, f in drafter_files],
                "build": dict(b, memory_gib=workspace.build_memory_gib()), "stops": todo},
               open(os.path.join(work, "port.json"), "w", encoding="utf-8"), indent=1)
@@ -151,7 +151,7 @@ def port(a):
         if os.path.lexists(dst):
             os.remove(dst)
         try:
-            os.link(a.weights, dst)
+            os.link(os.path.realpath(a.weights), dst)   # an HF cache snapshot is a relative symlink: link its blob
         except OSError:
             shutil.copy(a.weights, dst)
         print(f"    weights: {dst}")

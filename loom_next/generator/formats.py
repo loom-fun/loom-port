@@ -14,9 +14,11 @@ FMT = {  # bytes per superblock of SB[fmt] values
     # low nibble, 2j+1 high) and the E8M0 scales, one byte per 32 values, in a second tensor: gen_llm.MXFP4S, emitted when used. The
     # kernels take two operands (nibbles, scales); the block size below counts the nibble plane only.
     "mxfp4s": 16,
+    "nvfp4": 36,  # NVIDIA FP4 (inkling2 experts): 4 UE4M3 scales (one per 16 values) + 32 bytes of E2M1 nibbles per 64 values: gen_llm.NVFP4
 }
 SB = {"q4_k": 256, "q5_k": 256, "q6_k": 256, "q8_0": 32, "f32": 32,
-      "q4_0": 32, "iq4_nl": 32, "iq4_xs": 256, "q3_k": 256, "iq3_s": 256, "q5_0": 32, "f16": 32, "bf16": 32, "mxfp4": 32, "mxfp4s": 32}
+      "q4_0": 32, "iq4_nl": 32, "iq4_xs": 256, "q3_k": 256, "iq3_s": 256, "q5_0": 32, "f16": 32, "bf16": 32, "mxfp4": 32, "mxfp4s": 32,
+      "nvfp4": 64}
 LOWBIT = {"q4_0", "iq4_nl", "iq4_xs", "q3_k", "iq3_s"}
 # Formats whose decode matvecs and head take int8 activations (ACT_Q8): gen_llm.py has their @g_<fmt>_icodes.
 import os as _os

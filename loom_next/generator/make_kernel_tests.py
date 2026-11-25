@@ -15,6 +15,7 @@ import json, sys, os, numpy as np
 from gguf.quants import dequantize
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gguf_file  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "draft"))
 import kb_choices  # noqa: E402  the choices the model's kernels were generated with (resolved.env of the package, else resolved here)
 kb_choices.apply_for_tests(json.load(open(sys.argv[1])))
 from mv_rows import pick_r, iq_r, flash2_deep_from  # noqa: E402
@@ -36,6 +37,8 @@ def q8_ref(xs):
 
 
 cfg = json.load(open(sys.argv[1])); out = sys.argv[2]; os.makedirs(out, exist_ok=True)
+import kits  # noqa: E402
+KIT = kits.of(cfg.get("arch"))
 from formats import split_parts, SPLIT  # noqa: E402
 if (cfg.get("source") or {}).get("kind") == "safetensors":   # an HF checkpoint (inspect_safetensors.py): its own bytes, numpy references
     import st_tensors
@@ -58,6 +61,7 @@ def split_w(name, tag, key="w"):
     return f'  %{key}s = check.file.read.npy path("{tag}_{key}s.npy") : {ty(ws)}\n', f", %{key}s", ", " + ty(ws)
 G_GROUPED = (cfg.get("gdn") or {}).get("v_order") == "grouped"   # HF value heads are grouped by key head (gen_gdn.kh_line); GGUF files hold them tiled
 H, D, QH, KVH, eps = cfg["hidden"], cfg["head_dim"], cfg["heads"], cfg["kv_heads"], cfg["rms_eps"]
+PHYS = (cfg.get("inkling2") or {}).get("physical_layers", cfg["layers"])   # inkling2: 48 layer visits of 24 layers' tensors
 rng = np.random.default_rng(0)
 
 
@@ -69,6 +73,37 @@ def ffn_act(g):
 cases = []
 KS = os.environ.get("KTEST_HEADS_SFX", "")   # a child run for a narrower query-head count (see the end): _h<heads>
 def save(n, a): np.save(os.path.join(out, n + KS + ".npy"), a)
+# Shared-KV pruning preserves each span's last live row; short decode/verify-shaped epochs copy verbatim.
+if KIT == "gemma4" and cfg.get("kv_shared_from") and os.environ.get("PRUNE_SHARED", "0") != "0":
+    for nt in (1, 63, 64, 65, 2048):
+        info = np.zeros((nt, 4), np.int32)
+        info[:, 0] = np.arange(nt) // 17
+        info[:, 1] = 100 + np.arange(nt)
+        info[:, 2] = 1
+        info[:, 3] = np.arange(nt) // 17
+        if nt > 2:
+            info[-2:, 2] = 0
+            info[-2:, 3] = -1
+        expect = info.copy()
+        if nt >= 64:
+            for j in range(nt - 1):
+                if info[j + 1, 2] and info[j + 1, 3] == info[j, 3]:
+                    expect[j, 2] = 0
+        save(f"tail_in{nt}", info); save(f"tail_out{nt}", expect)
+        cases.append(f"""check.case public @token_info_tail_{nt} {{
+  %t = check.literal value({nt}) : index
+  %in = check.file.read.npy path("tail_in{nt}.npy") : tensor<{nt}x4xi32>
+  %out = check.generate.fill value(-99) : tensor<{nt}x4xi32>
+  %expected = check.file.read.npy path("tail_out{nt}.npy") : tensor<{nt}x4xi32>
+  kernel.launch @g_token_info_tail[%t](%t, %in, %out) : [index](index, tensor<{nt}x4xi32>, tensor<{nt}x4xi32>)
+  check.expect.equal actual(%out) expected(%expected) : tensor<{nt}x4xi32>
+  check.return
+}}
+""")
+        if nt == 64:  # An unpruned expected tensor must fail the same comparison.
+            cases.append(cases[-1].replace("@token_info_tail_64 {", "@token_info_tail_negcontrol {")
+                         .replace('path("tail_out64.npy")', 'path("tail_in64.npy")'))
+
 # The output gate as llama.cpp applies it (cfg attn_gate_act): sigmoid, or softplus (laguna, applied per head by
 # g_gate_heads); gate_mul is what the combine / flash kernels apply to the gate buffer (softplus: the value as stored).
 def gate_act(g): return np.log1p(np.exp(g)) if cfg.get("attn_gate_act") == "softplus" else 1 / (1 + np.exp(-g))
@@ -105,6 +140,13 @@ def list_launch(tv, t, info, sfx=""):
             f"  kernel.launch @g_attention_fallback_list[{tv}]({tv}, {info}, %tiles{sfx}, %flist{sfx}, %fcount{sfx}) : "
             f"[index](index, tensor<{t}x4xi32>, tensor<{t}xi32>, tensor<{t}xi32>, tensor<64xi32>)\n")
 def ty(a): return "tensor<" + "x".join(map(str, a.shape)) + "x" + {"float32": "f32", "int8": "i8", "int32": "i32", "float16": "f16"}[str(a.dtype)] + ">"
+if KIT == "gemma4":
+    DSWA = cfg.get("head_dim_swa") or D; GLOBAL = set(cfg.get("global_layers", []))
+    # (cfg["head_dim"], not D: the per-kind test loops below rebind D)
+    def ldim(li): return cfg["head_dim"] if li in GLOBAL else DSWA
+    KVG = cfg.get("kv_heads_global") or KVH
+    def lkvh(d): return KVG if d == cfg["head_dim"] else KVH
+    KVW = max(lkvh(d) * d for d in {D, DSWA})   # K (or V) values per KV position: the widest layer kind (gen_llm.KV_WIDTH)
 # 1. embed
 ids = np.array([0, cfg['vocab'] - 1, cfg['vocab'] // 2, 1000], dtype=np.int32); t = len(ids)
 # M-RoPE (cfg "mrope"): the rope kernel also reads the epoch metadata (one span, offset 0: rotary position =
@@ -200,22 +242,60 @@ if VIS:   # a media epoch: 8-word records, token 1 carries a feature row (copied
   check.return
 }}
 """)
+# 1b. stop-token restore in g_embed (gen_llm.stop_restore; needs LLM_TOKENIZER like build.py passes):
+# a fed service terminal becomes stop_after_calls before a tool-result opener, else stop_after_answer.
+if KIT == "flint":
+    _ch = cfg.get("chat") or {}
+    if os.environ.get("LLM_TOKENIZER") and _ch.get("stop_after_calls") and _ch.get("stop_after_answer") and cfg.get("extra_eos_ids"):
+        _added = {a["content"]: a["id"] for a in json.load(open(os.environ["LLM_TOKENIZER"], encoding="utf-8"))["added_tokens"]}
+        _rest = _ch.get("tool_item_prefix", "")[len(_ch["stop_after_calls"]):]
+        _fo = max((a for a in _added if _rest.startswith(a)), key=len, default=None)
+        if _fo and _ch["stop_after_calls"] in _added and _ch["stop_after_answer"] in _added:
+            _e, _sc, _sa, _f = cfg["eos_id"], _added[_ch["stop_after_calls"]], _added[_ch["stop_after_answer"]], _added[_fo]
+            ids = np.array([_e, _f, 1000, _e, 1000, _e], dtype=np.int32); t = len(ids)
+            want = np.array([_sc, _f, 1000, _sa, 1000, _sa], dtype=np.int32)
+            x = E[want]; h = x / np.sqrt((x * x).mean(-1, keepdims=True) + eps) * w
+            for n, a in [("sr_ids", ids), ("sr_x", x.astype(np.float32)), ("sr_h", h.astype(np.float32))]: save(n, a)
+            cases.append(f"""check.case public @embed_stop_restore {{
+  %t = check.literal value({t}) : index
+  %ids = check.file.read.npy path("sr_ids.npy") : {ty(ids)}
+  %tab = check.file.read.npy path("e_tab.npy") : {ty(tab)}
+  %w = check.file.read.npy path("e_w.npy") : tensor<{H}xf32>
+  %ex = check.file.read.npy path("sr_x.npy") : tensor<{t}x{H}xf32>
+  %eh = check.file.read.npy path("sr_h.npy") : tensor<{t}x{H}xf32>
+  %x = check.generate.fill value(0.0) : tensor<{t}x{H}xf32>
+  %h = check.generate.fill value(0.0) : tensor<{t}x{H}xf32>
+  kernel.launch @g_embed[%t](%t, %ids, %tab, %w, %x, %h) : [index](index, {ty(ids)}, {ty(tab)}, tensor<{H}xf32>, tensor<{t}x{H}xf32>, tensor<{t}x{H}xf32>)
+  check.expect.close actual(%x) expected(%ex) atol(1.0e-4) rtol(1.0e-3) nan(different) : tensor<{t}x{H}xf32>
+  check.expect.close actual(%h) expected(%eh) atol(1.0e-3) rtol(1.0e-3) nan(different) : tensor<{t}x{H}xf32>
+  check.return
+}}
+""")
 # 2. matvec per (tensor) for t=1 and t=4 variants
 seen = set(); todo = []
 VD = cfg["gdn"]["inner"] if cfg.get("gdn") else cfg["mamba2"]["inner"] if cfg.get("mamba2") else 0   # ssm_out's input width
 MLA = cfg.get("mla")   # attn_kv_a_mqa (K = H), attn_kv_b (K = kv_lora), attn_output (K = heads x v)
 for li in range(cfg["layers"]):
-    for nm_, K in [("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]),
-                   ("attn_output", QH * MLA["v"] if MLA else (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D), ("ffn_gate", H),
-                   ("attn_kv_a_mqa", H), ("attn_kv_b", MLA["kv_lora"] if MLA else 0),
-                   ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD), ("attn_qkv_gate", H), ("ssm_beta_alpha", H),
-                   ("ffn_gate_shexp", H), ("ffn_down_shexp", (cfg.get("moe") or {}).get("shared_ffn", 0))] + ([("ffn_up", H)] if cfg.get("ffn_gate_up") else []) \
-            + ([("ssm_in", H)] if cfg.get("mamba2") else []) + ([("ffn_up", H), ("ffn_up_shexp", H)] if cfg.get("ffn_act") == "relu2" else []):
+    for nm_, K in ([("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]), ("attn_output", QH * ldim(li)), ("ffn_gate", H),
+                   ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD), ("inp_gate", H), ("proj", 256)] if KIT == "gemma4" else
+                   [("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]), ("attn_output", (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D),
+                    ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD),
+                    ("shortconv.in_proj", H), ("shortconv.out_proj", H), ("ffn_gate", H)] if KIT == "lfm2moe" else
+                   ([("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]),
+                    ("attn_output", QH * MLA["v"] if MLA else (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D), ("ffn_gate", H),
+                    ("attn_kv_a_mqa", H), ("attn_kv_b", MLA["kv_lora"] if MLA else 0),
+                    ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD), ("attn_qkv_gate", H), ("ssm_beta_alpha", H),
+                    ("ffn_gate_shexp", H), ("ffn_down_shexp", (cfg.get("moe") or {}).get("shared_ffn", 0))] + ([("ffn_up", H)] if cfg.get("ffn_gate_up") else []) \
+             + ([("ssm_in", H)] if cfg.get("mamba2") else []) + ([("ffn_up", H), ("ffn_up_shexp", H)] if cfg.get("ffn_act") == "relu2" else []))):
         name = f"blk.{li}.{nm_}.weight"
         if name not in T:
             continue
+        if KIT == "gemma4" and li >= (cfg.get("kv_shared_from") or 10**9) and nm_ in ("attn_k", "attn_v"):
+            continue
         key = (T[name].tensor_type.name.lower(), K)
         if key not in seen: seen.add(key); todo.append((name, K))
+if KIT == "gemma4" and "per_layer_model_proj.weight" in T:
+    todo.append(("per_layer_model_proj.weight", H))
 for name, K in todo:
     fmt = T[name].tensor_type.name.lower(); W = deq(name); n = W.shape[0]
     for tg in (1, 4):
@@ -227,6 +307,30 @@ for name, K in todo:
         kern = f"g_mv_{fmt}_k{K}" + ("_t4" if tg == 4 else "")
         _R = pick_r(n, K, tg)   # the variant the model launches (gen_llm uses the same rule)
         if _R != 16: kern += f"_r{_R}"
+        if KIT == "glimmer":   # mixed-format matvecs: the kernels the program launches (KTEST_LLM), a swiglu pair fused
+            _lib = os.environ.get("KTEST_LLM", "pkg/program/llm.loom")
+            if os.path.exists(_lib) and ("@" + kern + "[") not in open(_lib).read() and ("@" + kern + "(") not in open(_lib).read():
+                skern = kern.replace(f"_k{K}", f"_k{K}_swiglu"); wt = ty(raw(name))
+                if nm_ := ("ffn_gate" if ".ffn_gate." in name else None):
+                    upn = name.replace("ffn_gate", "ffn_up"); Wu = deq(upn)
+                    g = xs @ W.T.astype(np.float64); u = xs @ Wu.T.astype(np.float64); ys = (g / (1 + np.exp(-g))) * u
+                    save(tag + "_wu", raw(upn)); save(tag + "_ys", ys.astype(np.float32))
+                    cases.append(f"""check.case public @mvswiglu_{tag} {{
+  %n = check.literal value({n}) : index
+  %t = check.literal value({tg}) : index
+  %acc = check.literal value(0) : i32
+  %w = check.file.read.npy path("{tag}_w.npy") : {wt}
+  %wu = check.file.read.npy path("{tag}_wu.npy") : {ty(raw(upn))}
+  %x = check.file.read.npy path("{tag}_x.npy") : tensor<{tg}x{K}xf32>
+  %e = check.file.read.npy path("{tag}_ys.npy") : tensor<{tg}x{n}xf32>
+  %y = check.generate.fill value(0.0) : tensor<{tg}x{n}xf32>
+  kernel.launch @{skern}[%n, %t](%n, %t, %acc, %x, %w, %wu, %y) : [index, index](index, index, i32, tensor<{tg}x{K}xf32>, {wt}, {ty(raw(upn))}, tensor<{tg}x{n}xf32>)
+  check.expect.close actual(%y) expected(%e) atol(2.0e-3) rtol(2.0e-3) nan(different) : tensor<{tg}x{n}xf32>
+  check.return
+}}
+""")
+                    print("swiglu case:", skern); continue
+                print("skip (kernel not emitted):", kern); continue
         wt = ty(raw(name))
         sd, sa, st = split_w(name, tag)
         cases.append(f"""check.case public @mv_{tag} {{
@@ -460,26 +564,73 @@ if cfg.get("ffn_gate_up"):
   check.return
 }}
 """)
-# 2c. int8 pair matvecs (gen_llm PAIR_PROJ: attention q + gate, k + v of one format and shape): at 8 and 16 tokens
-# each output equals the 1-token single-weight kernel on that weight bit for bit
-_a = next((li for li in range(cfg["layers"]) if f"blk.{li}.attn_q.weight" in T), None)
-for pa, pb in (("attn_q", "attn_gate"), ("attn_k", "attn_v")):
-    if not ACT_Q8 or _a is None:
-        break
-    an, bn = f"blk.{_a}.{pa}.weight", f"blk.{_a}.{pb}.weight"
-    if bn not in T or T[an].tensor_type != T[bn].tensor_type or tuple(T[an].shape) != tuple(T[bn].shape):
-        continue
-    fmt = T[an].tensor_type.name.lower(); n = int(T[an].shape[1])
-    if fmt not in IQ_FMTS or H // 32 > 1024:
-        continue
-    save(f"pr_{pa}_a", raw(an)); save(f"pr_{pa}_b", raw(bn)); at, bt = ty(raw(an)), ty(raw(bn))
-    for tg in (8, 16):
-        save(f"pr_{pa}_x{tg}", rng.standard_normal((tg, H)).astype(np.float32))
-        R1, Rt = iq_r(n, H, 1), iq_r(n, H, tg, 2)
-        k1 = f"g_mv_{fmt}_k{H}_q8" + (f"_r{R1}" if R1 != 16 else "")
-        kt = f"g_mv_{fmt}_k{H}_pair_t{tg}_q8" + (f"_r{Rt}" if Rt != 16 else "")
-        s1 = f"[index, index](index, index, i32, tensor<{tg}x{2 * H}xi8>, {at}, tensor<{tg}x{n}xf32>)"
-        cases.append(f"""check.case public @mvpair_{pa}_t{tg} {{
+ACAP = cfg.get("attn_softcap") or 0.0          # gemma2: scores soft-capped before the mask (gen_llm attn_softcap)
+def acap(sc): return ACAP * np.tanh(sc / ACAP) if ACAP else sc
+if KIT == "gemma4":
+    for D, A0 in sorted({ldim(li): li for li in range(cfg['layers'])}.items()):
+        KV = lkvh(D)   # this kind's KV heads (Gemma-4 12B/26B/31B: fewer on the global layers)
+        RD = (cfg.get('rope_dims') or D) if D == cfg['head_dim'] else (cfg.get('rope_dims_swa') or D)
+        THETA = cfg['rope_theta'] if D == cfg['head_dim'] else (cfg.get('rope_theta_swa') or cfg['rope_theta'])
+        CUT = cfg.get('rope_freq_cut') if D == cfg['head_dim'] else None
+        # 3. qk norm + rope on q (live = 0: no KV store)
+        t = 4; pos = np.array([0, 1, 7, 300])
+        qn = deq(f"blk.{A0}.attn_q_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
+        kn = deq(f"blk.{A0}.attn_k_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
+        q = rng.standard_normal((t, QH, D)).astype(np.float32); k = rng.standard_normal((t, KV, D)).astype(np.float32); v = rng.standard_normal((t, KV, D)).astype(np.float32)
+        def norm(a, w): return a / np.sqrt((a * a).mean(-1, keepdims=True) + eps) * w
+        def rope(a):
+            inv = THETA ** (-np.arange(0, RD // 2) * 2.0 / RD)
+            if CUT is not None: inv[CUT:] = 0.0
+            ang = pos[:, None] * inv[None]
+            c, s = np.cos(ang)[:, None], np.sin(ang)[:, None]
+            if cfg["rope_type"] == "neox":
+                a1, a2 = a[..., :RD // 2], a[..., RD // 2:RD]; return np.concatenate([a1 * c - a2 * s, a2 * c + a1 * s, a[..., RD:]], -1)
+            a1, a2 = a[..., 0::2], a[..., 1::2]; o = np.empty_like(a); o[..., 0::2] = a1 * c - a2 * s; o[..., 1::2] = a2 * c + a1 * s; return o
+        qe = rope(norm(q, qn) if cfg["qk_norm"] else q)
+        info = np.zeros((t, 4), np.int32); info[:, 1] = pos
+        for n, a in [(f"r{D}_q", q.reshape(t, -1)), (f"r{D}_k", k.reshape(t, -1)), (f"r{D}_v", v.reshape(t, -1)), (f"r{D}_qn", qn.astype(np.float32)), (f"r{D}_kn", kn.astype(np.float32)), (f"r{D}_qe", qe.reshape(t, -1).astype(np.float32)), (f"r{D}_info", info), (f"r{D}_orig", np.zeros(64, np.int32))]: save(n, a)
+        cases.append(f"""check.case public @qk_rope_d{D} {{
+      %t = check.literal value({t}) : index
+      %layer = check.literal value(0) : index
+      %rope = check.literal value(1) : i32
+      %store = check.literal value(0) : i32
+      %ctx = check.literal value(1024) : index
+      %pool = check.literal value(1024) : index
+      %q = check.file.read.npy path("r{D}_q.npy") : tensor<{t}x{QH * D}xf32>
+      %k = check.file.read.npy path("r{D}_k.npy") : tensor<{t}x{KV * D}xf32>
+      %v = check.file.read.npy path("r{D}_v.npy") : tensor<{t}x{KV * D}xf32>
+      %qn = check.file.read.npy path("r{D}_qn.npy") : tensor<{D}xf32>
+      %kn = check.file.read.npy path("r{D}_kn.npy") : tensor<{D}xf32>
+      %info = check.file.read.npy path("r{D}_info.npy") : tensor<{t}x4xi32>
+      %orig = check.file.read.npy path("r{D}_orig.npy") : tensor<64xi32>
+      %qe = check.file.read.npy path("r{D}_qe.npy") : tensor<{t}x{QH * D}xf32>
+      %arena = check.generate.fill value(0.0) : tensor<{2 * 1024 * KVW}xf16>
+      kernel.launch @g_qk_rope_store_d{D}[%t](%t, %layer, %rope, %store, %ctx, %pool, %q, %k, %v, %qn, %kn, %info, %orig, %arena) : [index](index, index, i32, i32, index, index, tensor<{t}x{QH * D}xf32>, tensor<{t}x{KV * D}xf32>, tensor<{t}x{KV * D}xf32>, tensor<{D}xf32>, tensor<{D}xf32>, tensor<{t}x4xi32>, tensor<64xi32>, tensor<{2 * 1024 * KVW}xf16>)
+      check.expect.close actual(%q) expected(%qe) atol(2.0e-3) rtol(2.0e-3) nan(different) : tensor<{t}x{QH * D}xf32>
+      check.return
+    }}
+    """)
+else:
+    # 2c. int8 pair matvecs (gen_llm PAIR_PROJ: attention q + gate, k + v of one format and shape): at 8 and 16 tokens
+    # each output equals the 1-token single-weight kernel on that weight bit for bit
+    _a = next((li for li in range(cfg["layers"]) if f"blk.{li}.attn_q.weight" in T), None)
+    for pa, pb in (("attn_q", "attn_gate"), ("attn_k", "attn_v")):
+        if not ACT_Q8 or _a is None:
+            break
+        an, bn = f"blk.{_a}.{pa}.weight", f"blk.{_a}.{pb}.weight"
+        if bn not in T or T[an].tensor_type != T[bn].tensor_type or tuple(T[an].shape) != tuple(T[bn].shape):
+            continue
+        fmt = T[an].tensor_type.name.lower(); n = int(T[an].shape[1])
+        if fmt not in IQ_FMTS or H // 32 > 1024:
+            continue
+        save(f"pr_{pa}_a", raw(an)); save(f"pr_{pa}_b", raw(bn)); at, bt = ty(raw(an)), ty(raw(bn))
+        for tg in (8, 16):
+            save(f"pr_{pa}_x{tg}", rng.standard_normal((tg, H)).astype(np.float32))
+            R1, Rt = iq_r(n, H, 1), iq_r(n, H, tg, 2)
+            k1 = f"g_mv_{fmt}_k{H}_q8" + (f"_r{R1}" if R1 != 16 else "")
+            kt = f"g_mv_{fmt}_k{H}_pair_t{tg}_q8" + (f"_r{Rt}" if Rt != 16 else "")
+            s1 = f"[index, index](index, index, i32, tensor<{tg}x{2 * H}xi8>, {at}, tensor<{tg}x{n}xf32>)"
+            cases.append(f"""check.case public @mvpair_{pa}_t{tg} {{
   %n = check.literal value({n}) : index
   %t = check.literal value({tg}) : index
   %k = check.literal value({H}) : index
@@ -501,52 +652,50 @@ for pa, pb in (("attn_q", "attn_gate"), ("attn_k", "attn_v")):
   check.return
 }}
 """)
-# 3. qk norm + rope on q (live = 0: no KV store)
-t = 4; pos = np.array([0, 1, 7, 300])
-A0 = next(i for i in range(cfg["layers"]) if i not in set(cfg.get("recurrent_layers", []) + cfg.get("mamba2_layers", []) + cfg.get("no_mixer_layers", [])))
-RD = cfg.get("rope_dims") or D
-qn = deq(f"blk.{A0}.attn_q_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
-kn = deq(f"blk.{A0}.attn_k_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
-q = rng.standard_normal((t, QH, D)).astype(np.float32); k = rng.standard_normal((t, KVH, D)).astype(np.float32); v = rng.standard_normal((t, KVH, D)).astype(np.float32)
-def norm(a, w): return a / np.sqrt((a * a).mean(-1, keepdims=True) + eps) * w
-def yarn(inv, y=cfg.get("rope_scaling"), rd=RD, theta=cfg["rope_theta"]):
-    """(frequencies, cos/sin scale) of llama.cpp's YaRN y (a rope_scaling block; gen_llm.yarn_constants) for a RoPE of
-    rd rotated dims and base theta; unchanged without YaRN (y None or not yarn)."""
-    if (y or {}).get("type") != "yarn":
-        return inv, 1.0
-    f, n0 = float(y["factor"]), float(y["orig_ctx"])
-    dim = lambda rot: rd * np.log(n0 / (rot * 2 * np.pi)) / (2 * np.log(theta))
-    low, high = max(0.0, np.floor(dim(y.get("beta_fast", 32.0)))), min(rd - 1.0, np.ceil(dim(y.get("beta_slow", 1.0))))
-    ramp = np.clip((np.arange(len(inv)) - low) / max(0.001, high - low), 0, 1)
-    return inv * (1 - (1 - 1 / f) * ramp), y.get("attn_factor", 1.0) * (1 + 0.1 * np.log(f))
-def rope(a, RD=RD, theta=cfg["rope_theta"], factors=cfg.get("rope_freq_factors"), y=cfg.get("rope_scaling"), at=None):
-    """RoPE of a (tokens x heads x D) at positions `at` (default: the global pos)."""
-    inv = theta ** (-np.arange(0, RD // 2) * 2.0 / RD)
-    if factors:   # llama3 rope_freqs: each pair's frequency divided by its factor
-        inv = inv / np.asarray(factors[:RD // 2], np.float64)
-    inv, msc = yarn(inv, y, RD, theta); ang = (pos if at is None else at)[:, None] * inv[None]
-    msc = msc * (cfg.get("rope_attn_factor") or 1.0)   # gen_llm ROPE_ATTN: cos / sin of the rotated dims
-    c, s = np.cos(ang)[:, None] * msc, np.sin(ang)[:, None] * msc
-    if cfg["rope_type"] == "neox":
-        a1, a2 = a[..., :RD // 2], a[..., RD // 2:RD]; return np.concatenate([a1 * c - a2 * s, a2 * c + a1 * s, a[..., RD:]], -1)
-    a1, a2 = a[..., 0:RD:2], a[..., 1:RD:2]; o = a.copy(); o[..., 0:RD:2] = a1 * c - a2 * s; o[..., 1:RD:2] = a2 * c + a1 * s; return o
-# attention projection biases (cfg "attn_bias", qwen2): g_qk_rope_store adds them to q/k/v before the norm and RoPE
-BIAS = cfg.get("attn_bias") or []
-BW = {"q": QH * D, "k": KVH * D, "v": KVH * D}
-bq, bk, bv = (deq(f"blk.{A0}.attn_{p}.bias").astype(np.float32).reshape(-1, D) if p in BIAS else np.zeros((BW[p] // D, D), np.float32)
-              for p in "qkv")
-for p, b_ in zip("qkv", (bq, bk, bv)):
-    if p in BIAS: save(f"b_{p}", b_.reshape(-1))
-B_DECL = "".join(f'  %b{p} = check.file.read.npy path("b_{p}.npy") : tensor<{BW[p]}xf32>\n' for p in BIAS)
-B_ARGS = "".join(f", %b{p}" for p in BIAS)
-B_TYPES = "".join(f", tensor<{BW[p]}xf32>" for p in BIAS)
-QSC = np.float32(cfg.get("q_scale") or 1.0)   # g_qk_rope_store scales the queries by q_scale (gen_llm Q_SCALE)
-ACAP = cfg.get("attn_softcap") or 0.0          # gemma2: scores soft-capped before the mask (gen_llm attn_softcap)
-def acap(sc): return ACAP * np.tanh(sc / ACAP) if ACAP else sc
-qe = rope(norm(q + bq, qn) if cfg["qk_norm"] else q + bq) * QSC
-info = np.zeros((t, 4), np.int32); info[:, 1] = pos
-for n, a in [("r_q", q.reshape(t, -1)), ("r_k", k.reshape(t, -1)), ("r_v", v.reshape(t, -1)), ("r_qn", qn.astype(np.float32)), ("r_kn", kn.astype(np.float32)), ("r_qe", qe.reshape(t, -1).astype(np.float32)), ("r_info", info), ("r_orig", np.zeros(64, np.int32))]: save(n, a)
-cases.append(f"""check.case public @qk_rope {{
+    # 3. qk norm + rope on q (live = 0: no KV store)
+    t = 4; pos = np.array([0, 1, 7, 300])
+    A0 = next(i for i in range(cfg["layers"]) if i not in set(cfg.get("recurrent_layers", []) + cfg.get("shortconv_layers", []) + cfg.get("mamba2_layers", []) + cfg.get("no_mixer_layers", [])))
+    RD = cfg.get("rope_dims") or D
+    qn = deq(f"blk.{A0}.attn_q_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
+    kn = deq(f"blk.{A0}.attn_k_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
+    q = rng.standard_normal((t, QH, D)).astype(np.float32); k = rng.standard_normal((t, KVH, D)).astype(np.float32); v = rng.standard_normal((t, KVH, D)).astype(np.float32)
+    def norm(a, w): return a / np.sqrt((a * a).mean(-1, keepdims=True) + eps) * w
+    def yarn(inv, y=cfg.get("rope_scaling"), rd=RD, theta=cfg["rope_theta"]):
+        """(frequencies, cos/sin scale) of llama.cpp's YaRN y (a rope_scaling block; gen_llm.yarn_constants) for a RoPE of
+        rd rotated dims and base theta; unchanged without YaRN (y None or not yarn)."""
+        if (y or {}).get("type") != "yarn":
+            return inv, 1.0
+        f, n0 = float(y["factor"]), float(y["orig_ctx"])
+        dim = lambda rot: rd * np.log(n0 / (rot * 2 * np.pi)) / (2 * np.log(theta))
+        low, high = max(0.0, np.floor(dim(y.get("beta_fast", 32.0)))), min(rd - 1.0, np.ceil(dim(y.get("beta_slow", 1.0))))
+        ramp = np.clip((np.arange(len(inv)) - low) / max(0.001, high - low), 0, 1)
+        return inv * (1 - (1 - 1 / f) * ramp), y.get("attn_factor", 1.0) * (1 + 0.1 * np.log(f))
+    def rope(a, RD=RD, theta=cfg["rope_theta"], factors=cfg.get("rope_freq_factors"), y=cfg.get("rope_scaling"), at=None):
+        """RoPE of a (tokens x heads x D) at positions `at` (default: the global pos)."""
+        inv = theta ** (-np.arange(0, RD // 2) * 2.0 / RD)
+        if factors:   # llama3 rope_freqs: each pair's frequency divided by its factor
+            inv = inv / np.asarray(factors[:RD // 2], np.float64)
+        inv, msc = yarn(inv, y, RD, theta); ang = (pos if at is None else at)[:, None] * inv[None]
+        msc = msc * (cfg.get("rope_attn_factor") or 1.0)   # gen_llm ROPE_ATTN: cos / sin of the rotated dims
+        c, s = np.cos(ang)[:, None] * msc, np.sin(ang)[:, None] * msc
+        if cfg["rope_type"] == "neox":
+            a1, a2 = a[..., :RD // 2], a[..., RD // 2:RD]; return np.concatenate([a1 * c - a2 * s, a2 * c + a1 * s, a[..., RD:]], -1)
+        a1, a2 = a[..., 0:RD:2], a[..., 1:RD:2]; o = a.copy(); o[..., 0:RD:2] = a1 * c - a2 * s; o[..., 1:RD:2] = a2 * c + a1 * s; return o
+    # attention projection biases (cfg "attn_bias", qwen2): g_qk_rope_store adds them to q/k/v before the norm and RoPE
+    BIAS = cfg.get("attn_bias") or []
+    BW = {"q": QH * D, "k": KVH * D, "v": KVH * D}
+    bq, bk, bv = (deq(f"blk.{A0}.attn_{p}.bias").astype(np.float32).reshape(-1, D) if p in BIAS else np.zeros((BW[p] // D, D), np.float32)
+                  for p in "qkv")
+    for p, b_ in zip("qkv", (bq, bk, bv)):
+        if p in BIAS: save(f"b_{p}", b_.reshape(-1))
+    B_DECL = "".join(f'  %b{p} = check.file.read.npy path("b_{p}.npy") : tensor<{BW[p]}xf32>\n' for p in BIAS)
+    B_ARGS = "".join(f", %b{p}" for p in BIAS)
+    B_TYPES = "".join(f", tensor<{BW[p]}xf32>" for p in BIAS)
+    QSC = np.float32(cfg.get("q_scale") or 1.0)   # g_qk_rope_store scales the queries by q_scale (gen_llm Q_SCALE)
+    qe = rope(norm(q + bq, qn) if cfg["qk_norm"] else q + bq) * QSC
+    info = np.zeros((t, 4), np.int32); info[:, 1] = pos
+    for n, a in [("r_q", q.reshape(t, -1)), ("r_k", k.reshape(t, -1)), ("r_v", v.reshape(t, -1)), ("r_qn", qn.astype(np.float32)), ("r_kn", kn.astype(np.float32)), ("r_qe", qe.reshape(t, -1).astype(np.float32)), ("r_info", info), ("r_orig", np.zeros(64, np.int32))]: save(n, a)
+    cases.append(f"""check.case public @qk_rope {{
   %t = check.literal value({t}) : index
   %layer = check.literal value(0) : index
   %rope = check.literal value(1) : i32
@@ -566,14 +715,15 @@ cases.append(f"""check.case public @qk_rope {{
   check.return
 }}
 """)
-# 3'. sliding layers with their own rotary dims / base at the same head_dim (gen_llm SWA_ROPE): g_qk_rope_store_swa
-RD_SWA, TH_SWA = cfg.get("rope_dims_swa") or RD, cfg.get("rope_theta_swa") or cfg["rope_theta"]
-if cfg.get("sliding_layers") and (cfg.get("head_dim_swa") or D) == D and ((RD_SWA, TH_SWA) != (RD, cfg["rope_theta"]) or
-        bool(cfg.get("rope_scaling")) and cfg.get("rope_scaling_swa") == "none"):
-    qs = rope(norm(q + bq, qn) if cfg["qk_norm"] else q + bq, RD_SWA, TH_SWA, None, None) * QSC   # no frequency factors, no YaRN
-    save("r_qs", qs.reshape(t, -1).astype(np.float32))
-    cases.append(cases[-1].replace("@qk_rope {", "@qk_rope_swa {").replace("@g_qk_rope_store[", "@g_qk_rope_store_swa[")
-                 .replace('path("r_qe.npy")', 'path("r_qs.npy")'))
+    # 3'. sliding layers with their own rotary dims / base at the same head_dim (gen_llm SWA_ROPE): g_qk_rope_store_swa
+    RD_SWA, TH_SWA = cfg.get("rope_dims_swa") or RD, cfg.get("rope_theta_swa") or cfg["rope_theta"]
+    if cfg.get("sliding_layers") and (cfg.get("head_dim_swa") or D) == D and ((RD_SWA, TH_SWA) != (RD, cfg["rope_theta"]) or
+            bool(cfg.get("rope_scaling")) and cfg.get("rope_scaling_swa") == "none"):
+        qs = rope(norm(q + bq, qn) if cfg["qk_norm"] else q + bq, RD_SWA, TH_SWA, None, None) * QSC   # no frequency factors, no YaRN
+        save("r_qs", qs.reshape(t, -1).astype(np.float32))
+        cases.append(cases[-1].replace("@qk_rope {", "@qk_rope_swa {").replace("@g_qk_rope_store[", "@g_qk_rope_store_swa[")
+                     .replace('path("r_qe.npy")', 'path("r_qs.npy")'))
+
 # 3a. output head (argmax over the vocabulary) for one selected span of 3 tokens
 t = 3
 head_name = "output.weight" if "output.weight" in T else "token_embd.weight"
@@ -712,52 +862,141 @@ if HEAD_Q8 or VHEAD:   # VHEAD: over the load-time Q8_0 copy (g_prep_bf16r_q8_0)
 """ + (VQ_PREP.replace("{hwt}", hwt) if VHEAD else "") + hl("g_head_mv_q8", "1") + "".join(hl(k, tag) for k, tag in variants) + "".join(
             f"  check.expect.close actual(%l{tag}) expected(%l1) atol(0.0) rtol(0.0) nan(different) : tensor<{S * CH * 128}xf32>\n"
             f"  check.expect.equal actual(%p{tag}) expected(%p1) : tensor<{S * CH * 2}xi32>\n" for _, tag in variants) + "  check.return\n}\n")
-# 3b. attention chain: [q/gate split] -> qk norm + rope + paged KV store -> split-K attention -> combine (gate)
-t, ctx = 4, 64
-pos = np.arange(t)
-gate_kind = cfg.get("attn_gate", False)
-q = rng.standard_normal((t, QH, D)).astype(np.float32); k = rng.standard_normal((t, KVH, D)).astype(np.float32)
-v = rng.standard_normal((t, KVH, D)).astype(np.float32); gate = rng.standard_normal((t, QH, D)).astype(np.float32)
-qr = rope(norm(q + bq, qn) if cfg["qk_norm"] else q + bq) * QSC; kr = rope(norm(k + bk, kn) if cfg["qk_norm"] else k + bk)
-# the paged KV cache holds F16 K and V: with large biases (k up to |130|) their rounding moves the output past atol
-kr, vs = (a.astype(np.float16).astype(np.float32) for a in (kr, v + bv))
-att = np.zeros((t, QH, D))
-sinks = deq(f"blk.{A0}.attn_sinks.weight") if cfg.get("attn_sinks") else np.zeros(QH, np.float32)
-for hh in range(QH):
-    kv = hh // (QH // KVH); sc = acap(qr[:, hh] @ kr[:, kv].T / np.sqrt(D)); sc[np.triu_indices(t, 1)] = -1e30
-    if cfg.get("attn_sinks"):
-        mx = np.maximum(sc.max(-1, keepdims=True), sinks[hh]); pr = np.exp(sc - mx); pr /= pr.sum(-1, keepdims=True) + np.exp(sinks[hh] - mx)
-    else:
-        pr = np.exp(sc - sc.max(-1, keepdims=True)); pr /= pr.sum(-1, keepdims=True)
-    att[:, hh] = pr @ vs[:, kv]
-gh = rng.standard_normal((t, QH)).astype(np.float32)   # per-head gate logits (attn_gate "per_head")
-if gate_kind == "per_head":
-    gate = np.repeat(gh[:, :, None], D, 2)
-if gate_kind:
-    att = att * gate_act(gate)
-blocks = (ctx + 15) // 16
-orig = np.zeros(10 + blocks, np.int32); orig[8] = 40; orig[10:] = np.arange(blocks)  # record: map origin 40; identity page map
-info = np.zeros((t, 4), np.int32); info[:, 1] = pos; info[:, 2] = 1
-S = 64
-for n, a in [("a_q", q.reshape(t, -1)), ("a_k", k.reshape(t, -1)), ("a_v", v.reshape(t, -1)), ("a_g", gate.reshape(t, -1)),
-             ("a_qg", np.stack([q, gate], 2).reshape(t, -1)), ("a_gh", gh), ("a_qkv", np.concatenate([q, k, v], 1).reshape(t, -1)), ("a_info", info), ("a_orig", orig), ("a_sinks", sinks.astype(np.float32)), ("a_o", att.reshape(t, -1).astype(np.float32))]:
-    save(n, a)
-QD = QH * D
-split_text = ""
-if gate_kind == "fused_q":
-    split_text = f"""  %qg = check.file.read.npy path("a_qg.npy") : tensor<{t}x{2 * QD}xf32>
+if KIT == "gemma4":
+    for D, A0 in sorted({ldim(li): li for li in range(cfg['layers'])}.items()):
+        KV = lkvh(D)   # this kind's KV heads (Gemma-4 12B/26B/31B: fewer on the global layers)
+        RD = (cfg.get('rope_dims') or D) if D == cfg['head_dim'] else (cfg.get('rope_dims_swa') or D)
+        THETA = cfg['rope_theta'] if D == cfg['head_dim'] else (cfg.get('rope_theta_swa') or cfg['rope_theta'])
+        CUT = cfg.get('rope_freq_cut') if D == cfg['head_dim'] else None
+        # 3b. attention chain: [q/gate split] -> qk norm + rope + paged KV store -> split-K attention -> combine (gate)
+        t, ctx = 4, 64
+        pos = np.arange(t)
+        gate_kind = cfg.get("attn_gate", False)
+        qn = deq(f"blk.{A0}.attn_q_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
+        kn = deq(f"blk.{A0}.attn_k_norm.weight") if cfg["qk_norm"] else np.ones(D, np.float32)
+        q = rng.standard_normal((t, QH, D)).astype(np.float32); k = rng.standard_normal((t, KV, D)).astype(np.float32)
+        v = rng.standard_normal((t, KV, D)).astype(np.float32); gate = rng.standard_normal((t, QH, D)).astype(np.float32)
+        qr = rope(norm(q, qn) if cfg["qk_norm"] else q); kr = rope(norm(k, kn) if cfg["qk_norm"] else k)
+        vn = norm(v, 1.0) if cfg.get('v_norm') else v
+        att = np.zeros((t, QH, D))
+        for hh in range(QH):
+            kv = hh // (QH // KV); sc = qr[:, hh] @ kr[:, kv].T * (cfg['attn_scale'] if cfg.get('attn_scale') is not None else 1 / np.sqrt(D)); sc[np.triu_indices(t, 1)] = -1e30
+            pr = np.exp(sc - sc.max(-1, keepdims=True)); pr /= pr.sum(-1, keepdims=True); att[:, hh] = pr @ vn[:, kv]
+        if gate_kind:
+            att = att / (1 + np.exp(-gate))
+        blocks = (ctx + 15) // 16
+        orig = np.zeros(10 + blocks, np.int32); orig[8] = 40; orig[10:] = np.arange(blocks)  # record: map origin 40; identity page map
+        info = np.zeros((t, 4), np.int32); info[:, 1] = pos; info[:, 2] = 1
+        S = 64
+        for n, a in [(f"a_q{D}", q.reshape(t, -1)), (f"a_k{D}", k.reshape(t, -1)), (f"a_v{D}", v.reshape(t, -1)), (f"a_g{D}", gate.reshape(t, -1)),
+                     (f"a_qg{D}", np.stack([q, gate], 2).reshape(t, -1)), (f"a_info{D}", info), (f"a_orig{D}", orig), (f"a_o{D}", att.reshape(t, -1).astype(np.float32))]:
+            save(n, a)
+        QD = QH * D
+        split_text = ""
+        if gate_kind == "fused_q":
+            split_text = f"""  %qg = check.file.read.npy path("a_qg{D}.npy") : tensor<{t}x{2 * QD}xf32>
+      kernel.launch @g_split_qgate[%t](%t, %qg, %q, %g) : [index](index, tensor<{t}x{2 * QD}xf32>, tensor<{t}x{QD}xf32>, tensor<{t}x{QD}xf32>)
+    """
+        cases.append(f"""check.case public @attention_chain_d{D} {{
+      %t = check.literal value({t}) : index
+      %layer = check.literal value(0) : index
+      %rope = check.literal value(1) : i32
+      %store = check.literal value(1) : i32
+      %sliding = check.literal value(0) : i32
+      %ctx = check.literal value({ctx}) : index
+      %pool = check.literal value({ctx}) : index
+      %q = {"check.generate.fill value(0.0)" if gate_kind == "fused_q" else f'check.file.read.npy path("a_q{D}.npy")'} : tensor<{t}x{QD}xf32>
+      %g = {"check.generate.fill value(0.0)" if gate_kind == "fused_q" else f'check.file.read.npy path("a_g{D}.npy")'} : tensor<{t}x{QD}xf32>
+      %k = check.file.read.npy path("a_k{D}.npy") : tensor<{t}x{KV * D}xf32>
+      %v = check.file.read.npy path("a_v{D}.npy") : tensor<{t}x{KV * D}xf32>
+      %qn = check.file.read.npy path("r{D}_qn.npy") : tensor<{D}xf32>
+      %kn = check.file.read.npy path("r{D}_kn.npy") : tensor<{D}xf32>
+      %info = check.file.read.npy path("a_info{D}.npy") : tensor<{t}x4xi32>
+      %orig = check.file.read.npy path("a_orig{D}.npy") : tensor<{10 + blocks}xi32>
+      %eo = check.file.read.npy path("a_o{D}.npy") : tensor<{t}x{QD}xf32>
+      %arena = check.generate.fill value(0.0) : tensor<{2 * ctx * KVW}xf16>
+      %pacc = check.generate.fill value(0.0) : tensor<{t * QH * S * D}xf32>
+      %pml = check.generate.fill value(0.0) : tensor<{t * QH * S * 2}xf32>
+      %o = check.generate.fill value(0.0) : tensor<{t}x{QD}xf32>
+    {split_text}  kernel.launch @g_qk_rope_store_d{D}[%t](%t, %layer, %rope, %store, %ctx, %pool, %q, %k, %v, %qn, %kn, %info, %orig, %arena) : [index](index, index, i32, i32, index, index, tensor<{t}x{QD}xf32>, tensor<{t}x{KV * D}xf32>, tensor<{t}x{KV * D}xf32>, tensor<{D}xf32>, tensor<{D}xf32>, tensor<{t}x4xi32>, tensor<{10 + blocks}xi32>, tensor<{2 * ctx * KVW}xf16>)
+      kernel.launch @gd{D}_attention_split[%t](%t, %layer, %sliding, %ctx, %pool, %q, %info, %orig, %arena, %pacc, %pml) : [index](index, index, i32, index, index, tensor<{t}x{QD}xf32>, tensor<{t}x4xi32>, tensor<{10 + blocks}xi32>, tensor<{2 * ctx * KVW}xf16>, tensor<{t * QH * S * D}xf32>, tensor<{t * QH * S * 2}xf32>)
+      kernel.launch @gd{D}_attention_combine[%t](%t, %sliding, %info, %pacc, %pml, {"%g" if gate_kind else "%q"}, %o) : [index](index, i32, tensor<{t}x4xi32>, tensor<{t * QH * S * D}xf32>, tensor<{t * QH * S * 2}xf32>, tensor<{t}x{QD}xf32>, tensor<{t}x{QD}xf32>)
+      check.expect.close actual(%o) expected(%eo) atol(3.0e-3) rtol(3.0e-3) nan(different) : tensor<{t}x{QD}xf32>
+      check.return
+    }}
+    """)
+
+    # 3c. per-layer embeddings prep (Gemma-4)
+    if cfg.get("ple"):
+        P = cfg["ple"]; NL = cfg["layers"]; t = 3
+        ids = np.array([5, cfg["vocab"] - 1, 12345], np.int32)
+        tabn = "per_layer_token_embd.weight"
+        sel = deq(tabn)[ids].reshape(t, NL, 256)
+        pp = rng.standard_normal((t, NL * 256)).astype(np.float32) * 20
+        pw = deq("per_layer_proj_norm.weight").astype(np.float32)
+        ps = pp.reshape(t, NL, 256) * P["proj_scale"]
+        expect = (ps / np.sqrt((ps * ps).mean(-1, keepdims=True) + eps) * pw + sel * P["embd_scale"]) * P["combine_scale"]
+        for n, a in [("p_ids", ids), ("p_tab", raw(tabn)), ("p_pp", pp), ("p_w", pw), ("p_e", expect.reshape(t, -1).astype(np.float32))]: save(n, a)
+        cases.append(f"""check.case public @ple_prep {{
+  %t = check.literal value({t}) : index
+  %ids = check.file.read.npy path("p_ids.npy") : tensor<{t}xi32>
+  %tab = check.file.read.npy path("p_tab.npy") : {ty(raw(tabn))}
+  %pp = check.file.read.npy path("p_pp.npy") : tensor<{t}x{NL * 256}xf32>
+  %w = check.file.read.npy path("p_w.npy") : tensor<256xf32>
+  %e = check.file.read.npy path("p_e.npy") : tensor<{t}x{NL * 256}xf32>
+  %o = check.generate.fill value(0.0) : tensor<{t}x{NL * 256}xf32>{"\n  %meta = check.generate.fill value(0) : tensor<4xi32>" if VIS else ""}
+  kernel.launch @g_ple_prep[%t](%t, %ids{", %meta" if VIS else ""}, %tab, %pp, %w, %o) : [index](index, tensor<{t}xi32>{", tensor<4xi32>" if VIS else ""}, {ty(raw(tabn))}, tensor<{t}x{NL * 256}xf32>, tensor<256xf32>, tensor<{t}x{NL * 256}xf32>)
+  check.expect.close actual(%o) expected(%e) atol(2.0e-3) rtol(2.0e-3) nan(different) : tensor<{t}x{NL * 256}xf32>
+  check.return
+}}
+""")
+else:
+    # 3b. attention chain: [q/gate split] -> qk norm + rope + paged KV store -> split-K attention -> combine (gate)
+    t, ctx = 4, 64
+    pos = np.arange(t)
+    gate_kind = cfg.get("attn_gate", False)
+    q = rng.standard_normal((t, QH, D)).astype(np.float32); k = rng.standard_normal((t, KVH, D)).astype(np.float32)
+    v = rng.standard_normal((t, KVH, D)).astype(np.float32); gate = rng.standard_normal((t, QH, D)).astype(np.float32)
+    qr = rope(norm(q + bq, qn) if cfg["qk_norm"] else q + bq) * QSC; kr = rope(norm(k + bk, kn) if cfg["qk_norm"] else k + bk)
+    # the paged KV cache holds F16 K and V: with large biases (k up to |130|) their rounding moves the output past atol
+    kr, vs = (a.astype(np.float16).astype(np.float32) for a in (kr, v + bv))
+    att = np.zeros((t, QH, D))
+    sinks = deq(f"blk.{A0}.attn_sinks.weight") if cfg.get("attn_sinks") else np.zeros(QH, np.float32)
+    for hh in range(QH):
+        kv = hh // (QH // KVH); sc = acap(qr[:, hh] @ kr[:, kv].T / np.sqrt(D)); sc[np.triu_indices(t, 1)] = -1e30
+        if cfg.get("attn_sinks"):
+            mx = np.maximum(sc.max(-1, keepdims=True), sinks[hh]); pr = np.exp(sc - mx); pr /= pr.sum(-1, keepdims=True) + np.exp(sinks[hh] - mx)
+        else:
+            pr = np.exp(sc - sc.max(-1, keepdims=True)); pr /= pr.sum(-1, keepdims=True)
+        att[:, hh] = pr @ vs[:, kv]
+    gh = rng.standard_normal((t, QH)).astype(np.float32)   # per-head gate logits (attn_gate "per_head")
+    if gate_kind == "per_head":
+        gate = np.repeat(gh[:, :, None], D, 2)
+    if gate_kind:
+        att = att * gate_act(gate)
+    blocks = (ctx + 15) // 16
+    orig = np.zeros(10 + blocks, np.int32); orig[8] = 40; orig[10:] = np.arange(blocks)  # record: map origin 40; identity page map
+    info = np.zeros((t, 4), np.int32); info[:, 1] = pos; info[:, 2] = 1
+    S = 64
+    for n, a in [("a_q", q.reshape(t, -1)), ("a_k", k.reshape(t, -1)), ("a_v", v.reshape(t, -1)), ("a_g", gate.reshape(t, -1)),
+                 ("a_qg", np.stack([q, gate], 2).reshape(t, -1)), ("a_gh", gh), ("a_qkv", np.concatenate([q, k, v], 1).reshape(t, -1)), ("a_info", info), ("a_orig", orig), ("a_sinks", sinks.astype(np.float32)), ("a_o", att.reshape(t, -1).astype(np.float32))]:
+        save(n, a)
+    QD = QH * D
+    split_text = ""
+    if gate_kind == "fused_q":
+        split_text = f"""  %qg = check.file.read.npy path("a_qg.npy") : tensor<{t}x{2 * QD}xf32>
   kernel.launch @g_split_qgate[%t](%t, %qg, %q, %g) : [index](index, tensor<{t}x{2 * QD}xf32>, tensor<{t}x{QD}xf32>, tensor<{t}x{QD}xf32>)
 """
-if gate_kind == "per_head":   # g_gate_heads broadcasts each head's logit over its D dims
-    split_text += f"""  %gh = check.file.read.npy path("a_gh.npy") : tensor<{t}x{QH}xf32>
+    if gate_kind == "per_head":   # g_gate_heads broadcasts each head's logit over its D dims
+        split_text += f"""  %gh = check.file.read.npy path("a_gh.npy") : tensor<{t}x{QH}xf32>
   kernel.launch @g_gate_heads[%t](%t, %gh, %g) : [index](index, tensor<{t}x{QH}xf32>, tensor<{t}x{QD}xf32>)
 """
-QKV = cfg.get("attn_qkv", False)
-if QKV:   # one fused [q | k | v] projection row per token: g_split_qkv fills q, k and v
-    split_text += f"""  %qkv = check.file.read.npy path("a_qkv.npy") : tensor<{t}x{QD + 2 * KVH * D}xf32>
+    QKV = cfg.get("attn_qkv", False)
+    if QKV:   # one fused [q | k | v] projection row per token: g_split_qkv fills q, k and v
+        split_text += f"""  %qkv = check.file.read.npy path("a_qkv.npy") : tensor<{t}x{QD + 2 * KVH * D}xf32>
   kernel.launch @g_split_qkv[%t](%t, %qkv, %q, %k, %v) : [index](index, tensor<{t}x{QD + 2 * KVH * D}xf32>, tensor<{t}x{QD}xf32>, tensor<{t}x{KVH * D}xf32>, tensor<{t}x{KVH * D}xf32>)
 """
-cases.append(f"""check.case public @attention_chain {{
+    cases.append(f"""check.case public @attention_chain {{
   %t = check.literal value({t}) : index
   %layer = check.literal value(0) : index
   %rope = check.literal value(1) : i32
@@ -913,7 +1152,7 @@ from gen_gdn import single_form  # noqa: E402  the recurrence form gen_llm.py bu
 single_form(_draft.get("kind"))
 _seg = bool(_draft.get("kind") and D in (64, 128) and KVH <= 2)   # gen_llm.seg_tokens(): drafting builds with few KV heads take the segment path
 _gqa = attn_rules.gqa(bool(_draft.get("kind")), _seg, D) and attn_rules.paged(attn_rules.UNROLL) and attn_rules.butterfly(attn_rules.UNROLL)
-if _gqa and D == 128 and os.environ.get("PREFILL_CONT", "1") != "0":
+if _gqa and D == 128 and os.environ.get("PREFILL_CONT", "1") != "0" and KIT != "inkling2":   # inkling2: its own flash2 arguments (see flash_cases)
     prefill_cont_case(A0, attn_rules.ATTN_GQA_FROM + 200, 16, 0, "pc_gqa")
 if cfg.get("attn_sinks") and os.environ.get("PREFILL_CONT", "1") != "0":
     _sl = cfg.get("sliding_layers") or []
@@ -990,7 +1229,6 @@ if cfg.get("draft") and not cfg.get("attn_gate") and not cfg.get("attn_sinks"): 
     seg_case([i for i in range(cfg["layers"]) if i not in set(cfg.get("sliding_layers") or []) | set(cfg.get("recurrent_layers", []))][0])
 # 4. gated delta-net chain on one 5-token span at position 3 that continues the reader slot
 if cfg.get("recurrent_layers"):
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from gen_gdn import gdn_geometry
     G = gdn_geometry(cfg); HK, HV, DK, DV, K, C, VD = (G[k] for k in ("HK", "HV", "DK", "DV", "K", "C", "VD"))
     li = cfg["recurrent_layers"][0]; b = f"blk.{li}."
@@ -2357,7 +2595,6 @@ if _PH:
 # is prepared from its own source rows of the BF16 head (g_prep_bf16r_<fmt> at the piece's offsets, the ranges its policy entry stages) and
 # its _pc<LC> kernels write the whole head's chunks: logits and partials bit-identical to the whole copy's kernel (1 and 4 spans).
 for _pfx, _rows, _P, _n, _fmt, _suf, _root in HEAD_PIECE_SETS:
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "draft"))
     import prep_weights as _pw
     V_ = cfg["vocab"]
     _N, _base = (_PH[0], _PH[0] + _PH[1]) if (_root == "%w_phead" and _PH) else (V_, V_)
@@ -2582,7 +2819,6 @@ def dflash_attention_case():
     dg = (cfg.get("drafter") or {}).get("gguf")
     if (cfg.get("drafter") or {}).get("kind") != "dflash" or not dg or not os.path.exists(dg):
         return
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "draft"))
     import gen_dflash
     F = gen_dflash.config(dg)
     if not gen_dflash.split_enabled(F):
@@ -2685,7 +2921,18 @@ def flash_cases(kern, D, KVH, width, scale, WIN, tag=""):
     t, ctx = 64, 1024
     P0 = ctx - t; blocks = ctx // 16; pool = ctx
     kk = rng.standard_normal((ctx, KVH, D)).astype(np.float16); vv = rng.standard_normal((ctx, KVH, D)).astype(np.float16)
-    arena = np.zeros((2, pool, width), np.float16); arena[0, :, :KVH * D], arena[1, :, :KVH * D] = kk.reshape(ctx, -1), vv.reshape(ctx, -1)
+    if KIT == "gemma4":
+        # a narrow layer kind packs the 16 positions of a page densely at its own width inside the page's 16 x WIDTH block
+        # (gen_llm.py g_kv_offset_<bytes>); a kind as wide as the widest is the plain position-major layout
+        U = KVH * D
+        dense = U < width and D == cfg["head_dim"]   # only the global kind packs densely (gen_llm.py kv_fn_name); the sliding kind stays position-major
+        arena = np.zeros((2, pool // 16, 16 * width), np.float16)
+        if dense:
+            arena[0, :, :16 * U], arena[1, :, :16 * U] = kk.reshape(pool // 16, 16 * U), vv.reshape(pool // 16, 16 * U)
+        else:
+            arena = np.zeros((2, pool, width), np.float16); arena[0, :, :U], arena[1, :, :U] = kk.reshape(ctx, -1), vv.reshape(ctx, -1)
+    else:
+        arena = np.zeros((2, pool, width), np.float16); arena[0, :, :KVH * D], arena[1, :, :KVH * D] = kk.reshape(ctx, -1), vv.reshape(ctx, -1)
     qq = (rng.standard_normal((t, QH, D)) * 2.5).astype(np.float32); gg = rng.standard_normal((t, QH, D)).astype(np.float32)
     orig = np.zeros(10 + blocks, np.int32); orig[8] = 40; orig[10:] = np.arange(blocks)
     info = np.zeros((t, 4), np.int32); info[:, 1] = P0 + np.arange(t); info[:, 2] = 1
@@ -2704,7 +2951,13 @@ def flash_cases(kern, D, KVH, width, scale, WIN, tag=""):
     # 960-1008 of row 0 (tokens 48-111), whichever tiles share its workgroups (gen_flash2.py TS), and leave the
     # heads (tokens 0-7, 40-47: the listed fallback's) untouched.
     tm = 112; k2 = rng.standard_normal((2, ctx, KVH, D)).astype(np.float16)
-    arena_m = np.zeros((2, 2 * pool, width), np.float16); arena_m[:, :pool] = arena; arena_m[:, pool:, :KVH * D] = k2.reshape(2, ctx, -1)
+    if KIT == "gemma4":
+        if dense:
+            arena_m = np.zeros((2, 2 * pool // 16, 16 * width), np.float16); arena_m[:, :pool // 16] = arena; arena_m[:, pool // 16:, :16 * U] = k2.reshape(2, pool // 16, 16 * U)
+        else:
+            arena_m = np.zeros((2, 2 * pool, width), np.float16); arena_m[:, :pool] = arena; arena_m[:, pool:, :U] = k2.reshape(2, ctx, -1)
+    else:
+        arena_m = np.zeros((2, 2 * pool, width), np.float16); arena_m[:, :pool] = arena; arena_m[:, pool:, :KVH * D] = k2.reshape(2, ctx, -1)
     orig_m = np.zeros(20 + 2 * blocks, np.int32); orig_m[8] = 80; orig_m[18] = 80 + 4 * blocks
     orig_m[20:] = np.arange(2 * blocks)
     row = (np.arange(tm) < 40).astype(np.int32)
@@ -2723,10 +2976,16 @@ def flash_cases(kern, D, KVH, width, scale, WIN, tag=""):
     if ow is not None:
         cases.append(cases[-1].replace(f"@flash_prefill{tag} {{", f"@flash_prefill_window{tag} {{").replace("%sliding = check.literal value(0)", "%sliding = check.literal value(1)")
                      .replace(f'path("f_o{tag}.npy")', f'path("f_ow{tag}.npy")'))
+    if KIT == "gemma4" and dense:   # negative control: the same keys in the old position-major layout must NOT match the dense-page kernel
+        old_arena = np.zeros((2, pool, width), np.float16); old_arena[0, :, :U], old_arena[1, :, :U] = kk.reshape(ctx, -1), vv.reshape(ctx, -1)
+        save("f_arena_old" + tag, old_arena.reshape(-1))
+        cases.append(flash_case(f"flash_prefill{tag}", "", t, pool, len(orig)).replace(f'path("f_arena{tag}.npy")', f'path("f_arena_old{tag}.npy")')
+                     .replace(f"@flash_prefill{tag} {{", f"@flash_prefill{tag}_negcontrol {{", 1))
 
 
 DEEP_CASES = []
-if os.environ.get("FLASH_TESTS", "1") == "1" and not cfg.get("attn_sinks") and (not WIN or not cfg.get("head_dim_swa")):
+# inkling2's flash2 takes its relative bias, per-token sinks and output gate (gen_inkling2.flash2_env): these cases launch the plain kernel
+if os.environ.get("FLASH_TESTS", "1") == "1" and not cfg.get("attn_sinks") and (not WIN or not cfg.get("head_dim_swa")) and KIT != "inkling2":
     flash_cases("g_attention_flash2", D, KVH, KVH * D, D ** -0.5, WIN)
     DEEP = flash2_deep_from(cfg)
     # Epochs of several rows at chosen positions, over 3 rows' aliased 1024-key arenas (page b of a row maps to its
@@ -3074,15 +3333,130 @@ kernel.def export("test_copy_rows") @test_copy_rows(%rows: index) {
                             ("g_attention_flash2", "g_attention_flash2_partial")).replace("f_arena_a.npy", "f_arena_nan.npy"))
     cases += [invariance_case(s, st) for s in ((0, 1) if WIN else (0,)) for st in (5, 0, 'zero')]
     cases += [order_case(s) for s in ((0, 1) if WIN else (0,))]
+if KIT == "gemma4" and os.environ.get("FLASH_TESTS", "1") == "1" and cfg["head_dim"] == 512 and DSWA != 512:   # global layers (gen_flash2s.py)
+    flash_cases("g_attention_flash2_d512", 512, KVG, KVW, cfg.get("attn_scale") or 512 ** -0.5, 0, "_d512")
+if KIT == "gemma4" and os.environ.get("FLASH_TESTS", "1") == "1" and cfg.get("head_dim_swa") and WIN and not cfg.get("attn_sinks"):
+    # sliding layers of a two-kind model (g_attention_flash2 at head_dim_swa): a kind narrower than the widest (Bolt-E4B: 2 KV heads x 256
+    # next to 2 x 512) packs its pages densely, and this kernel must read them so (it once did not: its negative control must fail)
+    flash_cases("g_attention_flash2", DSWA, KVH, KVW, cfg.get("attn_scale") or DSWA ** -0.5, WIN, "_swa")
 
+if KIT == "lfm2moe":
+    # 5. LFM2 short-conv chain: a 5-token span at position 3 continuing the reader slot's conv history
+    if cfg.get("shortconv_layers"):
+        from gen_sconv import sconv_geometry
+        G = sconv_geometry(cfg); K, LB = G["K"], G["layer_bytes"]
+        li = cfg["shortconv_layers"][0]; b = f"blk.{li}."
+        conv_w = deq(b + "shortconv.conv.weight").reshape(H, K).astype(np.float32)
+        t, p0 = 5, 3
+        bcx = rng.standard_normal((t, 3, H)).astype(np.float32); hist0 = rng.standard_normal((K - 1, H)).astype(np.float32)
+        bx = bcx[:, 0] * bcx[:, 2]
+        full = np.concatenate([hist0, bx], 0)
+        conv = np.stack([(full[i:i + K] * conv_w.T).sum(0) for i in range(t)])
+        y = bcx[:, 1] * conv; hist1 = full[-(K - 1):]
+        arena = np.zeros(2 * LB // 4, np.float32); arena[:(K - 1) * H] = hist0.reshape(-1)
+        expect = arena.copy(); expect[LB // 4:LB // 4 + (K - 1) * H] = hist1.reshape(-1)
+        meta = np.zeros(4 + 9, np.int32); meta[0] = 1; meta[4 + 0] = t; meta[4 + 1] = p0
+        origins = np.zeros(5, np.int64); origins[0] = 0; origins[1] = LB; origins[3] = p0
+        info = np.zeros((t, 4), np.int32); info[:, 1] = p0 + np.arange(t); info[:, 2] = 1
+        for n, a in [("s_meta", meta), ("s_orig", origins.view(np.int32)), ("s_info", info), ("s_arena", arena), ("s_expect", expect),
+                     ("s_bcx", bcx.reshape(t, 3 * H)), ("s_w", conv_w.reshape(-1)), ("s_y", y.astype(np.float32))]:
+            save(n, a)
+        AT = f"tensor<{2 * LB // 4}xf32>"
+        cases.append(f"""check.case public @shortconv_chain {{
+  %t = check.literal value({t}) : index
+  %spans = check.literal value(1) : index
+  %layer = check.literal value(0) : index
+  %meta = check.file.read.npy path("s_meta.npy") : tensor<13xi32>
+  %orig = check.file.read.npy path("s_orig.npy") : tensor<10xi32>
+  %info = check.file.read.npy path("s_info.npy") : tensor<{t}x4xi32>
+  %arena = check.file.read.npy path("s_arena.npy") : {AT}
+  %expect = check.file.read.npy path("s_expect.npy") : {AT}
+  %bcx = check.file.read.npy path("s_bcx.npy") : tensor<{t}x{3 * H}xf32>
+  %w = check.file.read.npy path("s_w.npy") : tensor<{H * K}xf32>
+  %ey = check.file.read.npy path("s_y.npy") : tensor<{t}x{H}xf32>
+  %y = check.generate.fill value(0.0) : tensor<{t}x{H}xf32>
+  kernel.launch @g_sc_conv[%t](%t, %spans, %layer, %meta, %info, %orig, %arena, %bcx, %w, %y) : [index](index, index, index, tensor<13xi32>, tensor<{t}x4xi32>, tensor<10xi32>, {AT}, tensor<{t}x{3 * H}xf32>, tensor<{H * K}xf32>, tensor<{t}x{H}xf32>)
+  kernel.launch @g_sc_commit[%spans](%t, %spans, %layer, %meta, %orig, %arena, %bcx) : [index](index, index, index, tensor<13xi32>, tensor<10xi32>, {AT}, tensor<{t}x{3 * H}xf32>)
+  check.expect.close actual(%y) expected(%ey) atol(1.0e-4) rtol(1.0e-3) nan(different) : tensor<{t}x{H}xf32>
+  check.expect.close actual(%arena) expected(%expect) atol(1.0e-5) rtol(1.0e-4) nan(different) : {AT}
+  check.return
+}}
+""")
+    # 6. MoE chain on real tensors (one Q4_K-down and one Q6_K-down layer): router -> top-k -> gate/up -> down -> combine
+    if cfg.get("moe"):
+        M = cfg["moe"]; E_, KU, FE = M["experts"], M["used"], M["ffn"]; R = int(os.environ.get("MOE_R", "8"))
+        def deq3(name):
+            tt = T[name]; return dequantize(np.asarray(tt.data), tt.tensor_type).reshape(E_, int(tt.shape[1]), int(tt.shape[0]))
+        done = set()
+        for li in range(M["leading_dense"], PHYS):
+            b = f"blk.{li}."; fd = T[b + "ffn_down_exps.weight"].tensor_type.name.lower(); fg = T[b + "ffn_gate_exps.weight"].tensor_type.name.lower()
+            if fd in done: continue
+            done.add(fd)
+            t = 3
+            hx = rng.standard_normal((t, H)).astype(np.float32)
+            Wr = np.asarray(T[b + "ffn_gate_inp.weight"].data, np.float32).reshape(E_, H); bias = np.asarray(T[b + "exp_probs_b.bias"].data, np.float32)
+            logit = hx.astype(np.float64) @ Wr.T.astype(np.float64); prob = 1 / (1 + np.exp(-logit)); sel = prob + bias
+            ids = np.argsort(-sel, -1, kind="stable")[:, :KU].astype(np.int32)
+            wts = np.take_along_axis(prob, ids, -1); wts = wts / np.maximum(wts.sum(-1, keepdims=True), 6.103515625e-05)
+            Wg, Wu, Wd = deq3(b + "ffn_gate_exps.weight"), deq3(b + "ffn_up_exps.weight"), deq3(b + "ffn_down_exps.weight")
+            yref = np.zeros((t, H))
+            for i in range(t):
+                for k in range(KU):
+                    e = ids[i, k]; g = Wg[e] @ hx[i]; u = Wu[e] @ hx[i]; a = g / (1 + np.exp(-g)) * u
+                    yref[i] += wts[i, k] * (Wd[e] @ a)
+            tag = f"m{li}"
+            for n, a in [(tag + "_h", hx), (tag + "_wr", Wr.reshape(-1)), (tag + "_b", bias), (tag + "_ids", ids), (tag + "_wts", wts.astype(np.float32)),
+                         (tag + "_wg", raw(b + "ffn_gate_exps.weight")), (tag + "_wu", raw(b + "ffn_up_exps.weight")), (tag + "_wd", raw(b + "ffn_down_exps.weight")),
+                         (tag + "_y", yref.astype(np.float32))]:
+                save(n, a)
+            print(f"moe test layer {li}: ids", ids.tolist(), "min score gap k/k+1", float(np.min(np.sort(sel, -1)[:, ::-1][:, KU - 1] - np.sort(sel, -1)[:, ::-1][:, KU])))
+            gt, dt_ = ty(raw(b + "ffn_gate_exps.weight")), ty(raw(b + "ffn_down_exps.weight"))
+            cases.append(f"""check.case public @moe_chain_{li} {{
+  %t = check.literal value({t}) : index
+  %ta = check.literal value({t * KU}) : index
+  %nFE = check.literal value({FE}) : index
+  %nH = check.literal value({H}) : index
+  %h = check.file.read.npy path("{tag}_h.npy") : tensor<{t}x{H}xf32>
+  %wr = check.file.read.npy path("{tag}_wr.npy") : tensor<{E_ * H}xf32>
+  %b = check.file.read.npy path("{tag}_b.npy") : tensor<{E_}xf32>
+  %eids = check.file.read.npy path("{tag}_ids.npy") : tensor<{t}x{KU}xi32>
+  %ewts = check.file.read.npy path("{tag}_wts.npy") : tensor<{t}x{KU}xf32>
+  %wg = check.file.read.npy path("{tag}_wg.npy") : {gt}
+  %wu = check.file.read.npy path("{tag}_wu.npy") : {gt}
+  %wd = check.file.read.npy path("{tag}_wd.npy") : {dt_}
+  %ey = check.file.read.npy path("{tag}_y.npy") : tensor<{t}x{H}xf32>
+  %ids = check.generate.fill value(0) : tensor<{t}x{KU}xi32>
+  %wts = check.generate.fill value(0.0) : tensor<{t}x{KU}xf32>
+  %act = check.generate.fill value(0.0) : tensor<{t * KU}x{FE}xf32>
+  %ys = check.generate.fill value(0.0) : tensor<{t * KU}x{H}xf32>
+  %y = check.generate.fill value(0.0) : tensor<{t}x{H}xf32>
+  kernel.launch @g_moe_route[%t](%t, %h, %wr, %b, %ids, %wts) : [index](index, tensor<{t}x{H}xf32>, tensor<{E_ * H}xf32>, tensor<{E_}xf32>, tensor<{t}x{KU}xi32>, tensor<{t}x{KU}xf32>)
+  kernel.launch @g_moe_gu_{fg}_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, %h, %wg, %wu, %act) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t}x{H}xf32>, {gt}, {gt}, tensor<{t * KU}x{FE}xf32>)
+  kernel.launch @g_moe_dn_{fd}_k{FE}_r{R}[%nH, %ta](%nH, %ta, %ids, %act, %wd, %ys) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t * KU}x{FE}xf32>, {dt_}, tensor<{t * KU}x{H}xf32>)
+  kernel.launch @g_moe_combine[%t](%t, %ys, %wts, %y) : [index](index, tensor<{t * KU}x{H}xf32>, tensor<{t}x{KU}xf32>, tensor<{t}x{H}xf32>)
+  check.expect.equal actual(%ids) expected(%eids) : tensor<{t}x{KU}xi32>
+  check.expect.close actual(%wts) expected(%ewts) atol(1.0e-5) rtol(1.0e-4) nan(different) : tensor<{t}x{KU}xf32>
+  check.expect.close actual(%y) expected(%ey) atol(2.0e-3) rtol(2.0e-3) nan(different) : tensor<{t}x{H}xf32>
+  check.return
+}}
+""")
 # 6. MoE (gen_moe.py) on real tensors, one layer per expert-down format: the decode chain (router -> top-k ->
 # gate/up -> down -> combine, plus the prefill router with padding tokens) and the prefill chain (prefill router ->
 # bucket by expert -> grouped WMMA gate/up GEMM -> tile row scale -> grouped down GEMM -> combine of the sorted rows),
 # both with the shared experts' output already in y (scaled by the Qwen shared-expert gate when the model has one).
-if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
+elif cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
     M = cfg["moe"]; E_, KU, FE = M["experts"], M["used"], M["ffn"]; R = int(os.environ["MOE_R"]) if os.environ.get("MOE_R") else 8   # gen_llm._moe_rows_per_workgroup's rule:
     while not os.environ.get("MOE_R") and R > 2 and KU * FE // R < 3000 and FE % (R // 2) == 0 and H % (R // 2) == 0:
         R //= 2
+    # gen_llm.py's MoE defaults: the down projection's rows (MOE_R_DN), the prefill expert tile (MOE_TILE; 128: the gate/up
+    # GEMM writes f16 activations with unit scales, no g_row_scale_f16_tiles), decode routing as router logits + g_moe_topk
+    # (MOE_ROUTE_SPLIT) and NVFP4 experts on int8 activations (MOE_NVFP4_Q8)
+    R_DN = int(os.environ.get("MOE_R_DN") or (4 if KIT == "inkling2" else R))
+    MTILE = int(os.environ.get("MOE_TILE") or (128 if KIT == "inkling2" else 64))
+    BIG = MTILE == 128
+    DN16 = BIG and (os.environ.get("MOE_DN_F16O") or "1") == "1"   # gen_llm.MOE_DN_F16O: f16 expert rows, combine_sorted_f16
+    ROUTE_SPLIT = (os.environ.get("MOE_ROUTE_SPLIT") or ("1" if KIT == "inkling2" else "0")) == "1"
+    MOE_IQ = set(IQ_FMTS) | ({"nvfp4"} if os.environ.get("MOE_NVFP4_Q8", "1") == "1" else set())
     SHG, ACC = bool(M.get("shared_gate")), bool(M.get("shared_ffn"))
     # Gemma 4: gate and up fused in one tensor (each expert's gate rows, then its up rows), GEGLU, and a per-expert
     # output scale folded into the combine weights (g_moe_wscale, gemma4 example)
@@ -3116,7 +3490,8 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
         return ids, wts, rel
     def clear_tokens(t):
         """t random rows whose k-th and (k+1)-th scores differ by > 0.2 %: f32 kernels pick the same experts as the
-        f64 reference (softmax over 256 experts leaves near-ties in many random rows)."""
+        f64 reference (softmax over 256 experts leaves near-ties in many random rows). Rows of a smaller scale when
+        none does (inkling2: unit-normal rows saturate the sigmoid router, every score 1 + bias)."""
         hx = rng.standard_normal((40 * t, H)).astype(np.float32)
         _, _, rel = route_ref(hx, Wr, bias)
         keep = np.flatnonzero(rel > 2e-3)[:t]
@@ -3126,13 +3501,19 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
             hx = (hx / (hx.astype(np.float64) @ Wr.T.astype(np.float64)).std()).astype(np.float32)
             _, _, rel = route_ref(hx, Wr, bias, float(np.mean(bias)))
             keep = np.flatnonzero(rel > 2e-3)[:t]
+        for s in (0.1, 0.03):
+            if len(keep) == t:
+                break
+            hx = (rng.standard_normal((40 * t, H)) * s).astype(np.float32)
+            _, _, rel = route_ref(hx, Wr, bias)
+            keep = np.flatnonzero(rel > 2e-3)[:t]
         assert len(keep) == t, f"only {len(keep)} of {40 * t} random rows have a clear top-{KU}"
         return hx[keep]
-    EB = bool(M.get("expert_bias")); OAI = M.get("act") == "swiglu_oai"
+    EB = bool(M.get("expert_bias")); OAI = M.get("act") == "swiglu_oai"; SITU = M.get("act") == "situ"
     def f16_rows(x):   # g_row_scale_f16: each row scaled by a power of two into F16 range, rounded to F16, scaled back
         e = np.clip(np.frexp(np.abs(x).max(-1, keepdims=True))[1] - 1 - 13, 0, 100).astype(np.float64)
         return (x * 2.0 ** -e).astype(np.float16).astype(np.float64) * 2.0 ** e
-    def experts_ref(hx, ids, wts, Wg, Wu, Wd, bg=None, bu=None, bd=None, f16=False, q8=False):
+    def experts_ref(hx, ids, wts, Wg, Wu, Wd, bg=None, bu=None, bd=None, f16=False, q8=False, gsc=None):
         """f16: the prefill GEMMs' activation precision (hidden rows and expert activations rounded to F16 by the row
         scale kernels), so the reference differs from the kernels only by summation order, not by the rounding the
         design chooses (a cancelling sum of large expert outputs otherwise shows that rounding as an error)."""
@@ -3143,11 +3524,15 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
             for k in range(KU):
                 e = ids[i, k]; g = Wg[e] @ hx[i]; u = Wu[e] @ hx[i]
                 if EB: g, u = g + bg[e], u + bu[e]
+                if gsc is not None: g, u = g * gsc[e], u * gsc[e]   # inkling2: the per-expert gate_up scale
                 if OAI:   # ggml_swiglu_oai: x = min(g, limit), y = clamp(u, -limit, limit), x sigmoid(alpha x) (y + 1)
                     lim, al = M.get("swiglu_limit", 7.0), M.get("swiglu_alpha", 1.702)
                     xg = np.minimum(g, lim); a = xg / (1 + np.exp(-al * xg)) * (np.clip(u, -lim, lim) + 1)
                 elif UPO:
                     a = np.maximum(u, 0) ** 2
+                elif SITU:   # LLM_FFN_SITU: beta tanh(g / beta) sigmoid(g) * lb tanh(u / lb)
+                    be, lb = M["situ_beta"], M["situ_linear_beta"]
+                    a = be * np.tanh(g / be) / (1 + np.exp(-g)) * lb * np.tanh(u / lb)
                 else:
                     a = ffn_act(g) * u
                 if f16: a = f16_rows(a)
@@ -3155,16 +3540,23 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
                 y[i] += wts[i, k] * (Wd[e] @ a + (bd[e] if EB else 0))
         return y
     done = set()
-    for li in range(M["leading_dense"], cfg["layers"]):
+    for li in range(M["leading_dense"], PHYS):
         if f"blk.{li}.ffn_down_exps.weight" not in T:   # a block without an FFN (no_ffn_layers)
             continue
         b = f"blk.{li}."; fd = T[b + "ffn_down_exps.weight"].tensor_type.name.lower(); fg = T[b + GN].tensor_type.name.lower()
         fu = T[b + UN].tensor_type.name.lower(); gun = (fg if fg == fu else f"{fg}_{fu}") + ("_fused" if FUSED else "")   # gate+up formats (gen_moe)
+        GS = FUSED and b + "ffn_gate_up_exps.scale" in T   # inkling2: per-expert gate_up scales (gen_moe gscale, only some layers)
+        gun += "_gs" if GS else ""
+        DSC = bool(M.get("down_scale")) and b + "ffn_down_exps.scale" in T
         if (fd, gun) in done: continue
         done.add((fd, gun))
-        MQ = (ACT_Q8 and os.environ.get("MOE_Q8", "1") == "1" and fg == fu and fg in IQ_FMTS and fd in IQ_FMTS
+        MQ = (ACT_Q8 and os.environ.get("MOE_Q8", "1") == "1" and fg == fu and fg in MOE_IQ and fd in MOE_IQ
               and H // 32 <= 1024 and FE // 32 <= 1024 and not EB)   # gen_llm.moe_iq
         Wr, wr_raw = f32w(b + "ffn_gate_inp.weight"); Wr = Wr.reshape(E_, H)
+        if KIT == "inkling2" and os.environ.get("BF16_EXACT", "1") == "1" and T[b + "ffn_gate_inp.weight"].tensor_type.name == "F32":
+            u32 = np.ascontiguousarray(Wr, np.float32).view(np.uint32).reshape(-1)   # gen_llm.BF16_EXACT: the router read as its bf16 copy
+            if not (u32 & 0xFFFF).any():
+                wr_raw = (u32 >> 16).astype(np.uint16).view(np.int8)
         bias = (np.asarray(T[b + "exp_probs_b.bias"].data, np.float32) if M["probs_bias"] else
                 np.asarray(T[b + "ffn_gate_inp.bias"].data, np.float32) if M.get("router_bias") else np.zeros(E_, np.float32))
         ebias = {p: np.asarray(T[f"{b}ffn_{p}_exps.bias"].data, np.float32).reshape(E_, -1) for p in ("gate", "up", "down")} if EB else {}
@@ -3172,12 +3564,14 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
         if FUSED:
             Wg, Wu = Wg[:, :FE], Wu[:, FE:]
         dsc = np.asarray(T[b + "ffn_down_exps.scale"].data, np.float32).reshape(-1) if DSC else np.ones(E_, np.float32)
+        gsc = np.asarray(T[b + "ffn_gate_up_exps.scale"].data, np.float32).reshape(-1) if GS else None
         if SHG:
             Wsg, wsg_raw = f32w(b + "ffn_gate_inp_shexp.weight"); sty = T[b + "ffn_gate_inp_shexp.weight"].tensor_type.name.lower()
         tag = f"m{li}"
         for n, a in ([(tag + "_wr", wr_raw), (tag + "_b", bias), (tag + "_wg", raw(b + GN)),
                       (tag + "_wu", raw(b + UN)), (tag + "_wd", raw(b + "ffn_down_exps.weight"))] + ([(tag + "_wsg", wsg_raw)] if SHG else [])
-                     + ([(tag + "_dsc", dsc)] if DSC else []) + [(f"{tag}_b{p[0]}", v.reshape(-1)) for p, v in ebias.items()]):
+                     + ([(tag + "_dsc", dsc)] if DSC else []) + ([(tag + "_gsc", gsc)] if GS else [])
+                     + [(f"{tag}_b{p[0]}", v.reshape(-1)) for p, v in ebias.items()]):
             save(n, a)
         routed_scale = {}   # sfx -> mean |expected y| of the chain
         def chain(t, sfx):
@@ -3191,9 +3585,10 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
             y0 = (rng.standard_normal((t, H)) * 0.1).astype(np.float32) if ACC and sfx != "_p" else np.zeros((t, H), np.float32)
             sgv = 1 / (1 + np.exp(-(hx.astype(np.float64) @ Wsg.astype(np.float64)))) if SHG else np.ones(t)
             wts_s = wts * dsc[ids]   # the combine weights after g_moe_wscale (DSC)
-            yref = sgv[:, None] * y0 + experts_ref(hx, ids, wts_s, Wg, Wu, Wd, ebias.get("gate"), ebias.get("up"), ebias.get("down"), f16=sfx == "_p", q8=MQ and sfx == "")
+            yref = sgv[:, None] * y0 + experts_ref(hx, ids, wts_s, Wg, Wu, Wd, ebias.get("gate"), ebias.get("up"), ebias.get("down"), f16=sfx == "_p", q8=MQ and sfx == "", gsc=gsc)
+            lg = (hx.astype(np.float64) @ Wr.T.astype(np.float64)).astype(np.float32)   # the router logits g_moe_topk reads (ROUTE_SPLIT)
             for n, a in [("_h", hx), ("_y0", y0), ("_ids", ids), ("_wts", wts.astype(np.float32)), ("_y", yref.astype(np.float32)),
-                         ("_sg", sgv.astype(np.float32))] + ([("_wts_s", wts_s.astype(np.float32))] if DSC else []):
+                         ("_sg", sgv.astype(np.float32)), ("_lg", lg)] + ([("_wts_s", wts_s.astype(np.float32))] if DSC else []):
                 save(tag + sfx + n, a)
             routed_scale[sfx] = float(np.abs(yref).mean())
             print(f"moe test layer {li}{sfx}: t={t} ids[0] {ids[0].tolist()} min relative score gap k/k+1 {rel.min():.3g}")
@@ -3210,15 +3605,15 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
         def gudn(t):
             """The decode expert matvecs of the chain: f32 activations, or (MQ) g_quant_q8 then the int8 kernels."""
             if not MQ:
-                return f"""  kernel.launch @g_moe_{MV}_{gun}_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, %h, {GW}{GUB}, %act) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t}x{H}xf32>, {GWT}{GUBT}, tensor<{t * KU}x{FE}xf32>)
-  kernel.launch @g_moe_dn_{fd}_k{FE}_r{R}[%nH, %ta](%nH, %ta, %ids, %act, %wd{DNB}, %ys) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t * KU}x{FE}xf32>, {dt_}{DNBT}, tensor<{t * KU}x{H}xf32>)
+                return f"""  kernel.launch @g_moe_{MV}_{gun}_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, %h, {GW}{GUB}{GSA}, %act) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t}x{H}xf32>, {GWT}{GUBT}{GSAT}, tensor<{t * KU}x{FE}xf32>)
+  kernel.launch @g_moe_dn_{fd}_k{FE}_r{R_DN}[%nH, %ta](%nH, %ta, %ids, %act, %wd{DNB}, %ys) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t * KU}x{FE}xf32>, {dt_}{DNBT}, tensor<{t * KU}x{H}xf32>)
 """
             return f"""  %hq = check.generate.fill value(0) : tensor<{t}x{2 * H}xi8>
   kernel.launch @g_quant_q8[%t, %nH](%t, %nH, %h, %hq) : [index, index](index, index, tensor<{t}x{H}xf32>, tensor<{t}x{2 * H}xi8>)
-  kernel.launch @g_moe_{MV}_{gun}_q8_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, %hq, {GW}, %act) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t}x{2 * H}xi8>, {GWT}, tensor<{t * KU}x{FE}xf32>)
+  kernel.launch @g_moe_{MV}_{gun}_q8_k{H}_r{R}[%nFE, %ta](%nFE, %ta, %ids, %hq, {GW}{GSA}, %act) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t}x{2 * H}xi8>, {GWT}{GSAT}, tensor<{t * KU}x{FE}xf32>)
   %actq = check.generate.fill value(0) : tensor<{t * KU}x{2 * FE}xi8>
   kernel.launch @g_quant_q8[%ta, %nFE](%ta, %nFE, %act, %actq) : [index, index](index, index, tensor<{t * KU}x{FE}xf32>, tensor<{t * KU}x{2 * FE}xi8>)
-  kernel.launch @g_moe_dn_{fd}_q8_k{FE}_r{R}[%nH, %ta](%nH, %ta, %ids, %actq, %wd, %ys) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t * KU}x{2 * FE}xi8>, {dt_}, tensor<{t * KU}x{H}xf32>)
+  kernel.launch @g_moe_dn_{fd}_q8_k{FE}_r{R_DN}[%nH, %ta](%nH, %ta, %ids, %actq, %wd, %ys) : [index, index](index, index, tensor<{t}x{KU}xi32>, tensor<{t * KU}x{2 * FE}xi8>, {dt_}, tensor<{t * KU}x{H}xf32>)
 """
         def common(t, sfx):
             return f"""  %t = check.literal value({t}) : index
@@ -3232,7 +3627,8 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
   %ewts = check.file.read.npy path("{tag}{sfx}_wts.npy") : tensor<{t}x{KU}xf32>
 """ + (f"""  %ewts_s = check.file.read.npy path("{tag}{sfx}_wts_s.npy") : tensor<{t}x{KU}xf32>
   %dsc = check.file.read.npy path("{tag}_dsc.npy") : tensor<{E_}xf32>
-""" if DSC else "") + f"""  %wg = check.file.read.npy path("{tag}_wg.npy") : {gt}
+""" if DSC else "") + (f"""  %gs = check.file.read.npy path("{tag}_gsc.npy") : tensor<{E_}xf32>
+""" if GS else "") + f"""  %wg = check.file.read.npy path("{tag}_wg.npy") : {gt}
   %wu = check.file.read.npy path("{tag}_wu.npy") : {ut}
   %wd = check.file.read.npy path("{tag}_wd.npy") : {dt_}
   %ey = check.file.read.npy path("{tag}{sfx}_y.npy") : tensor<{t}x{H}xf32>
@@ -3249,6 +3645,7 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
         SGA, SGT = ("%sg, ", f"tensor<{t}xf32>, ") if SHG else ("", "")
         GUB, GUBT = (", %bg, %bu", f", tensor<{E_ * FE}xf32>, tensor<{E_ * FE}xf32>") if EB else ("", "")
         DNB, DNBT = (", %bd", f", tensor<{E_ * H}xf32>") if EB else ("", "")
+        GSA, GSAT = (", %gs", f", tensor<{E_}xf32>") if GS else ("", "")
         # decode chain: 6 tokens (> the prefill router's tokens per workgroup: a full group plus a partial one)
         t = 6; ids, wts = chain(t, "")
         SGT = f"tensor<{t}xf32>, " if SHG else ""
@@ -3258,10 +3655,14 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
         dead = np.array([not info_l[r // TR_ * TR_:(r // TR_ + 1) * TR_, 2].any() for r in range(t)])[:, None]
         save(tag + "_info", info_l); save(tag + "_ids_l", np.where(dead, 0, ids).astype(np.int32))
         save(tag + "_wts_l", np.where(dead, 0, wts).astype(np.float32))
+        route = (f"""  %lg = check.file.read.npy path("{tag}_lg.npy") : tensor<{t}x{E_}xf32>
+  kernel.launch @g_moe_topk{'_ws' if DSC else ''}[%t](%t, %lg, %b, %ids, %wts{', %dsc' if DSC else ''}) : [index](index, tensor<{t}x{E_}xf32>, tensor<{E_}xf32>, tensor<{t}x{KU}xi32>, tensor<{t}x{KU}xf32>{f', tensor<{E_}xf32>' if DSC else ''})
+""" if ROUTE_SPLIT else f"""  kernel.launch @g_moe_route[%t](%t, %h, %wr, %b, %ids, %wts) : [index](index, tensor<{t}x{H}xf32>, {wr_t}, tensor<{E_}xf32>, tensor<{t}x{KU}xi32>, tensor<{t}x{KU}xf32>)
+""")
         cases.append(f"""check.case public @moe_chain_{li} {{
 {common(t, "")}  %act = check.generate.fill value(0.0) : tensor<{t * KU}x{FE}xf32>
   %ys = check.generate.fill value(0.0) : tensor<{t * KU}x{H}xf32>
-  kernel.launch @g_moe_route[%t](%t, %h, %wr, %b, %ids, %wts) : [index](index, tensor<{t}x{H}xf32>, {wr_t}, tensor<{E_}xf32>, tensor<{t}x{KU}xi32>, tensor<{t}x{KU}xf32>)
+{route.rstrip(chr(10))}
   %ids_tr = check.generate.fill value(0) : tensor<{t}x{KU}xi32>
   %wts_tr = check.generate.fill value(0.0) : tensor<{t}x{KU}xf32>
   kernel.launch @g_moe_route_tr[%t](%t, %h, %wr, %b, %ids_tr, %wts_tr) : [index](index, tensor<{t}x{H}xf32>, {wr_t}, tensor<{E_}xf32>, tensor<{t}x{KU}xi32>, tensor<{t}x{KU}xf32>)
@@ -3273,7 +3674,7 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
   kernel.launch @g_moe_route_tr_live[%t](%t, %h, %wr, %b, %ids_l, %wts_l, %info_l) : [index](index, tensor<{t}x{H}xf32>, {wr_t}, tensor<{E_}xf32>, tensor<{t}x{KU}xi32>, tensor<{t}x{KU}xf32>, tensor<{t}x4xi32>)
   check.expect.equal actual(%ids_l) expected(%eids_l) : tensor<{t}x{KU}xi32>
   check.expect.close actual(%wts_l) expected(%ewts_l) atol(1.0e-5) rtol(1.0e-4) nan(different) : tensor<{t}x{KU}xf32>
-{wsc(t)}{gudn(t)}
+{'' if ROUTE_SPLIT else wsc(t)}{gudn(t)}
   kernel.launch @g_moe_combine[%t](%t, %ys, %wts, {SGA}%y) : [index](index, tensor<{t * KU}x{H}xf32>, tensor<{t}x{KU}xf32>, {SGT}tensor<{t}x{H}xf32>)
   check.expect.equal actual(%ids) expected(%eids) : tensor<{t}x{KU}xi32>
   check.expect.equal actual(%ids_tr) expected(%eids) : tensor<{t}x{KU}xi32>
@@ -3286,8 +3687,16 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
         # prefill chain: 70 live tokens (two 64-row GEMM tiles' worth of rows per busy expert, partial tiles)
         t = 70; chain(t, "_p")
         SGT = f"tensor<{t}xf32>, " if SHG else ""
-        ta = t * KU; mt = ta // 64 + E_; mr = mt * 64
+        ta = t * KU; mt = ta // MTILE + E_; mr = mt * MTILE
         save(tag + "_p_info", np.tile(np.array([0, 0, 1, 0], np.int32), (t, 1)))
+        MS = "" if MTILE == 64 else f"_m{MTILE}"
+        YS = "f16" if DN16 else "f32"
+        DSG = DN16 and DSC   # gen_llm dn_sc: the down GEMM applies the down scales, the combine weights stay unscaled
+        PEW, pwsc = ("%ewts", lambda t: "") if DSG else (EW, wsc)
+        GDS, GDST = (", %dsc", f", tensor<{E_}xf32>") if DSG else ("", "")
+        GGU_OUT, GGU_OUTT = ("%act16, %s_rows", f"tensor<{mr}x{FE}xf16>, tensor<{mr}x2xf32>") if BIG else ("%act_sorted", f"tensor<{mr}x{FE}xf32>")
+        RST = "" if BIG else f"""  kernel.launch @g_row_scale_f16_tiles[%max_rows](%max_rows, %nFE, %act_sorted, %s_rows, %act16, %tile_info) : [index](index, index, tensor<{mr}x{FE}xf32>, tensor<{mr}x2xf32>, tensor<{mr}x{FE}xf16>, tensor<{mt}x2xi32>)
+"""
         cases.append(f"""check.case public @moe_prefill_{li} {{
 {common(t, "_p")}  %info = check.file.read.npy path("{tag}_p_info.npy") : tensor<{t}x4xi32>
   %max_tiles = check.literal value({mt}) : index
@@ -3300,16 +3709,15 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
   %act_sorted = check.generate.fill value(0.0) : tensor<{mr}x{FE}xf32>
   %s_rows = check.generate.fill value(0.0) : tensor<{mr}x2xf32>
   %act16 = check.generate.fill value(0.0) : tensor<{mr}x{FE}xf16>
-  %ys_sorted = check.generate.fill value(0.0) : tensor<{mr}x{H}xf32>
+  %ys_sorted = check.generate.fill value(0.0) : tensor<{mr}x{H}x{YS}>
   kernel.launch @g_row_scale_f16[%t](%t, %nH, %h, %s_h, %h16) : [index](index, index, tensor<{t}x{H}xf32>, tensor<{t}x2xf32>, tensor<{t}x{H}xf16>)
   kernel.launch @g_moe_route_tr_live[%t](%t, %h, %wr, %b, %ids, %wts, %info) : [index](index, tensor<{t}x{H}xf32>, {wr_t}, tensor<{E_}xf32>, tensor<{t}x{KU}xi32>, tensor<{t}x{KU}xf32>, tensor<{t}x4xi32>)
-{wsc(t)}  kernel.launch @g_moe_bucket[%t](%t, %max_tiles, %info, %ids, %tile_info, %rowmap, %pos) : [index](index, index, tensor<{t}x4xi32>, tensor<{t}x{KU}xi32>, tensor<{mt}x2xi32>, tensor<{mr}xi32>, tensor<{ta}xi32>)
-  kernel.launch @g_moe_g{"up" if UPO else "gu"}_{gun}_k{H}[%max_rows, %nFE](%max_rows, %nH, %nFE, %t, %tile_info, %rowmap, %h16, %s_h, {GW}{GUB}, %act_sorted) : [index, index](index, index, index, index, tensor<{mt}x2xi32>, tensor<{mr}xi32>, tensor<{t}x{H}xf16>, tensor<{t}x2xf32>, {GWT}{GUBT}, tensor<{mr}x{FE}xf32>)
-  kernel.launch @g_row_scale_f16_tiles[%max_rows](%max_rows, %nFE, %act_sorted, %s_rows, %act16, %tile_info) : [index](index, index, tensor<{mr}x{FE}xf32>, tensor<{mr}x2xf32>, tensor<{mr}x{FE}xf16>, tensor<{mt}x2xi32>)
-  kernel.launch @g_moe_gdn_{fd}_k{FE}[%max_rows, %nH](%max_rows, %nFE, %nH, %max_rows, %tile_info, %rowmap, %act16, %s_rows, %wd{DNB}, %ys_sorted) : [index, index](index, index, index, index, tensor<{mt}x2xi32>, tensor<{mr}xi32>, tensor<{mr}x{FE}xf16>, tensor<{mr}x2xf32>, {dt_}{DNBT}, tensor<{mr}x{H}xf32>)
-  kernel.launch @g_moe_combine_sorted[%t](%t, %max_rows, %ys_sorted, %pos, %wts, {SGA}%y) : [index](index, index, tensor<{mr}x{H}xf32>, tensor<{ta}xi32>, tensor<{t}x{KU}xf32>, {SGT}tensor<{t}x{H}xf32>)
+{pwsc(t)}  kernel.launch @g_moe_bucket{'' if MTILE == 64 else f'_t{MTILE}'}[%t](%t, %max_tiles, %info, %ids, %tile_info, %rowmap, %pos) : [index](index, index, tensor<{t}x4xi32>, tensor<{t}x{KU}xi32>, tensor<{mt}x2xi32>, tensor<{mr}xi32>, tensor<{ta}xi32>)
+  kernel.launch @g_moe_g{"up" if UPO else "gu"}_{gun}{'_f16o' if BIG else ''}_k{H}{MS}[%max_rows, %nFE](%max_rows, %nH, %nFE, %t, %tile_info, %rowmap, %h16, %s_h, {GW}{GUB}{GSA}, {GGU_OUT}) : [index, index](index, index, index, index, tensor<{mt}x2xi32>, tensor<{mr}xi32>, tensor<{t}x{H}xf16>, tensor<{t}x2xf32>, {GWT}{GUBT}{GSAT}, {GGU_OUTT})
+{RST}  kernel.launch @g_moe_gdn_{fd}{'_gs' if DSG else ''}{'_f16o' if DN16 else ''}_k{FE}{MS}[%max_rows, %nH](%max_rows, %nFE, %nH, %max_rows, %tile_info, %rowmap, %act16, %s_rows, %wd{DNB}{GDS}, %ys_sorted) : [index, index](index, index, index, index, tensor<{mt}x2xi32>, tensor<{mr}xi32>, tensor<{mr}x{FE}xf16>, tensor<{mr}x2xf32>, {dt_}{DNBT}{GDST}, tensor<{mr}x{H}x{YS}>)
+  kernel.launch @g_moe_combine_sorted{'_f16' if DN16 else ''}[%t](%t, %max_rows, %ys_sorted, %pos, %wts, {SGA}%y) : [index](index, index, tensor<{mr}x{H}x{YS}>, tensor<{ta}xi32>, tensor<{t}x{KU}xf32>, {SGT}tensor<{t}x{H}xf32>)
   check.expect.equal actual(%ids) expected(%eids) : tensor<{t}x{KU}xi32>
-  check.expect.close actual(%wts) expected({EW}) atol(1.0e-5) rtol(1.0e-4) nan(different) : tensor<{t}x{KU}xf32>
+  check.expect.close actual(%wts) expected({PEW}) atol(1.0e-5) rtol(1.0e-4) nan(different) : tensor<{t}x{KU}xf32>
   check.expect.close actual(%y) expected(%ey) atol({0.05 * routed_scale["_p"]:.3g}) rtol(5.0e-2) nan(different) : tensor<{t}x{H}xf32>
   check.return
 }}
@@ -3359,6 +3767,326 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1":
   check.return
 }}
 """)
+    if DN16:   # the same sums over f16 rows (exact f16 inputs: the f32 tolerance)
+        c_h = c_ys.astype(np.float16)
+        c_e16 = (c_w[..., None] * np.where(c_pos[..., None] >= 0, c_h.astype(np.float32)[np.maximum(c_pos, 0)], 0.0)).sum(1)
+        c_e16 += ((c_sg[:, None] if SHG else 1) * c_y0) if ACC else 0
+        save("cs_ys16", c_h); save("cs_e16", c_e16.astype(np.float32))
+        cases.append(f"""check.case public @moe_combine_sorted_f16 {{
+  %t = check.literal value({t}) : index
+  %rows = check.literal value({cr}) : index
+  %pos = check.file.read.npy path("cs_pos.npy") : tensor<{t * KU}xi32>
+  %wts = check.file.read.npy path("cs_w.npy") : tensor<{t}x{KU}xf32>
+  %sg = check.file.read.npy path("cs_sg.npy") : tensor<{t}xf32>
+  %ys = check.file.read.npy path("cs_ys16.npy") : tensor<{cr}x{H}xf16>
+  %e = check.file.read.npy path("cs_e16.npy") : {YT}
+  %y = {f'check.file.read.npy path("cs_y0.npy") : {YT}' if ACC else f"check.generate.fill value(3.0) : {YT}"}
+  kernel.launch @g_moe_combine_sorted_f16[%t](%t, %rows, %ys, %pos, %wts, {"%sg, " if SHG else ""}%y) : [index](index, index, tensor<{cr}x{H}xf16>, tensor<{t * KU}xi32>, tensor<{t}x{KU}xf32>, {f"tensor<{t}xf32>, " if SHG else ""}{YT})
+  check.expect.close actual(%y) expected(%e) atol(1.0e-4) rtol(1.0e-4) nan(different) : {YT}
+  check.return
+}}
+""")
+# Gemma 4 MoE layers (gen_llm.py gemma_moe_layer): the experts' and router's inputs from the residual, and the sum of
+# the normed dense and expert outputs, on a layer's real norm weights
+if KIT == "gemma4" and cfg.get("moe"):
+    li = cfg["moe"]["leading_dense"]; b = f"blk.{li}."; t = 5
+    pe = cfg.get("post_norm_eps", eps)
+    def rms(a, e): return a / np.sqrt((a.astype(np.float64) ** 2).mean(-1, keepdims=True) + e)
+    xg = (rng.standard_normal((t, H)) * 3).astype(np.float32)
+    ya, yb = rng.standard_normal((t, H)).astype(np.float32), (rng.standard_normal((t, H)) * 0.1).astype(np.float32)
+    wp, wgs = deq(b + "pre_ffw_norm_2.weight").astype(np.float32), deq(b + "ffn_gate_inp.scale").astype(np.float32)
+    w1, w2 = deq(b + "post_ffw_norm_1.weight").astype(np.float32), deq(b + "post_ffw_norm_2.weight").astype(np.float32)
+    for n, a in [("gm_x", xg), ("gm_wp", wp), ("gm_wgs", wgs), ("gm_h2", (rms(xg, eps) * wp).astype(np.float32)),
+                 ("gm_hr", (rms(xg, eps) * wgs / np.sqrt(H)).astype(np.float32)), ("gm_ya", ya), ("gm_yb", yb), ("gm_w1", w1),
+                 ("gm_w2", w2), ("gm_sum", (rms(ya, pe) * w1 + rms(yb, pe) * w2).astype(np.float32))]:
+        save(n, a)
+    tt, hv = f"tensor<{t}x{H}xf32>", f"tensor<{H}xf32>"
+    cases.append(f"""check.case public @gemma_moe_norms {{
+  %t = check.literal value({t}) : index
+  %x = check.file.read.npy path("gm_x.npy") : {tt}
+  %wp = check.file.read.npy path("gm_wp.npy") : {hv}
+  %wgs = check.file.read.npy path("gm_wgs.npy") : {hv}
+  %eh2 = check.file.read.npy path("gm_h2.npy") : {tt}
+  %ehr = check.file.read.npy path("gm_hr.npy") : {tt}
+  %h2 = check.generate.fill value(0.0) : {tt}
+  %hr = check.generate.fill value(0.0) : {tt}
+  kernel.launch @g_moe_inputs[%t](%t, %x, %wp, %wgs, %h2, %hr) : [index](index, {tt}, {hv}, {hv}, {tt}, {tt})
+  check.expect.close actual(%h2) expected(%eh2) atol(1.0e-4) rtol(1.0e-3) nan(different) : {tt}
+  check.expect.close actual(%hr) expected(%ehr) atol(1.0e-5) rtol(1.0e-3) nan(different) : {tt}
+  %y = check.file.read.npy path("gm_ya.npy") : {tt}
+  %ym = check.file.read.npy path("gm_yb.npy") : {tt}
+  %w1 = check.file.read.npy path("gm_w1.npy") : {hv}
+  %w2 = check.file.read.npy path("gm_w2.npy") : {hv}
+  %esum = check.file.read.npy path("gm_sum.npy") : {tt}
+  kernel.launch @g_add_two_norms[%t](%t, %y, %w1, %ym, %w2) : [index](index, {tt}, {hv}, {tt}, {hv})
+  check.expect.close actual(%y) expected(%esum) atol(1.0e-4) rtol(1.0e-3) nan(different) : {tt}
+  check.return
+}}
+""")
+# inkling2 (gen_inkling2.py): the depth mix, the input / output norms, the loop controller and the Q / R clips on the
+# real weights, against llama.cpp's inkling2 graph (mix(), control(), the clips and the log-position scale)
+if KIT == "inkling2":
+    IK = cfg["inkling2"]; t = 5; NR = IK["nrel"]
+    def rms(a, e=1e-6): a = a.astype(np.float64); return a / np.sqrt((a * a).mean(-1, keepdims=True) + e)
+    def mix_ref(states, qs):
+        S = np.stack([rms(s) for s in states], 0)
+        sc = np.einsum("nth,qh->qtn", S, qs.astype(np.float64)) / np.sqrt(H)
+        p = np.exp(sc - sc.max(-1, keepdims=True)); p /= p.sum(-1, keepdims=True)
+        return np.einsum("qtn,nth->qth", p, S)
+    rows = lambda s: (rng.standard_normal((t, H)) * np.array(s)[:, None]).astype(np.float32)
+    TT, HT = f"tensor<{t}x{H}xf32>", f"tensor<{H}xf32>"
+    w0 = deq("blk.0.attn_norm.weight").astype(np.float32)
+    x = rows([0.1, 1, 3, 10, 0.5])
+    for n, a in (("ik_x", x), ("ik_w0", w0), ("ik_xn", (rms(x, eps) * w0).astype(np.float32))):
+        save(n, a)
+    cases.append(f"""check.case public @ik_norm {{
+  %t = check.literal value({t}) : index
+  %x = check.file.read.npy path("ik_x.npy") : {TT}
+  %w = check.file.read.npy path("ik_w0.npy") : {HT}
+  %e = check.file.read.npy path("ik_xn.npy") : {TT}
+  %o = check.generate.fill value(0.0) : {TT}
+  kernel.launch @g_ik_norm[%t](%t, %x, %o, %w) : [index](index, {TT}, {TT}, {HT})
+  check.expect.close actual(%o) expected(%e) atol(1.0e-5) rtol(1.0e-4) nan(different) : {TT}
+  check.return
+}}
+""")
+    # depth mix with input norms: a full-attention layer's three queries over 3 states (2 blocks + the current one)
+    full = next(i for i in range(IK["physical_layers"]) if f"blk.{i}.attn_res_query.weight" in T
+                and len(T[f"blk.{i}.attn_res_query.weight"].shape) == 2)
+    qf = deq(f"blk.{full}.attn_res_query.weight").reshape(3, H).astype(np.float32)
+    ws = [deq(f"blk.{full}.attn_{p}_inp_norm.weight").astype(np.float32) for p in "qkv"]
+    st = [rows([1, 2, 0.3, 5, 1]), rows([4, 0.5, 1, 1, 8]), rows([0.2, 1, 6, 2, 1])]
+    mr = mix_ref(st, qf)
+    for n, a in ([(f"ik_s{i}", s) for i, s in enumerate(st)] + [("ik_qf", qf)] + [(f"ik_wq{j}", w) for j, w in enumerate(ws)]
+                 + [(f"ik_mx{j}", (rms(mr[j], eps) * ws[j]).astype(np.float32)) for j in range(3)]):
+        save(n, a)
+    QT = f"tensor<{t}x{2 * H}xi8>"
+    # the _q8 kernels' int8 copy of an output: bit-identical to g_quant_q8 of the f32 output
+    q8_out = lambda o: (f"  %{o}q = check.generate.fill value(0) : {QT}\n", f"""  %{o}r = check.generate.fill value(0) : {QT}
+  kernel.launch @g_quant_q8[%t, %nH](%t, %nH, %{o}, %{o}r) : [index, index](index, index, {TT}, {QT})
+  check.expect.equal actual(%{o}q) expected(%{o}r) : {QT}
+""")
+    cases.append(f"""check.case public @ik_mix_n3_q3_w_q8 {{
+  %t = check.literal value({t}) : index
+  %nH = check.literal value({H}) : index
+  %q0 = check.literal value(0) : index
+""" + "".join(f'  %s{i} = check.file.read.npy path("ik_s{i}.npy") : {TT}\n' for i in range(3)) + f"""  %qf = check.file.read.npy path("ik_qf.npy") : tensor<3x{H}xf32>
+""" + "".join(f'  %w{j} = check.file.read.npy path("ik_wq{j}.npy") : {HT}\n  %e{j} = check.file.read.npy path("ik_mx{j}.npy") : {TT}\n'
+              f"  %o{j} = check.generate.fill value(0.0) : {TT}\n" + q8_out(f"o{j}")[0] for j in range(3)) + f"""  kernel.launch @g_ik_mix_n3_q3_w_q8[%t](%t, %q0, %s0, %s1, %s2, %qf, %o0, %o1, %o2, %w0, %w1, %w2, %o0q, %o1q, %o2q) : [index](index, index, {TT}, {TT}, {TT}, tensor<3x{H}xf32>, {TT}, {TT}, {TT}, {HT}, {HT}, {HT}, {QT}, {QT}, {QT})
+""" + "".join(f"  check.expect.close actual(%o{j}) expected(%e{j}) atol(1.0e-5) rtol(1.0e-4) nan(different) : {TT}\n" + q8_out(f"o{j}")[1]
+              for j in range(3)) + """  check.return
+}
+""")
+    # the loop messages: two rows of loop_res_query from row 4 (the second core layer) and the same rows of a second query
+    # tensor (the kv-res queries; here loop_res_query reversed), over 2 states, no norm, as one paired launch
+    lq = deq("loop_res_query.weight").reshape(-1, H).astype(np.float32); nq = len(lq); lq2 = np.ascontiguousarray(lq[::-1])
+    ml = mix_ref(st[:2], np.concatenate([lq[4:6], lq2[4:6]]))
+    for n, a in [("ik_lq", lq), ("ik_lq2", lq2)] + [(f"ik_ml{j}", ml[j].astype(np.float32)) for j in range(4)]:
+        save(n, a)
+    cases.append(f"""check.case public @ik_mix_n2_q4_s2 {{
+  %t = check.literal value({t}) : index
+  %q4 = check.literal value(4) : index
+  %s0 = check.file.read.npy path("ik_s0.npy") : {TT}
+  %s1 = check.file.read.npy path("ik_s1.npy") : {TT}
+  %lq = check.file.read.npy path("ik_lq.npy") : tensor<{nq}x{H}xf32>
+  %lq2 = check.file.read.npy path("ik_lq2.npy") : tensor<{nq}x{H}xf32>
+""" + "".join(f'  %e{j} = check.file.read.npy path("ik_ml{j}.npy") : {TT}\n  %o{j} = check.generate.fill value(0.0) : {TT}\n' for j in range(4)) + f"""  kernel.launch @g_ik_mix_n2_q4_s2[%t](%t, %q4, %s0, %s1, %lq, %lq2, %o0, %o1, %o2, %o3) : [index](index, index, {TT}, {TT}, tensor<{nq}x{H}xf32>, tensor<{nq}x{H}xf32>, {TT}, {TT}, {TT}, {TT})
+""" + "".join(f"  check.expect.close actual(%o{j}) expected(%e{j}) atol(1.0e-5) rtol(1.0e-4) nan(different) : {TT}\n" for j in range(4)) + """  check.return
+}
+""")
+    # the loop controller: its input [rms(a); rms(m)], then rmsnorm((1 - tanh f) a + tanh(g) m) * w
+    a_, m_ = st[0], st[2]
+    gn, fg = rows([1, 2, 0.5, 1, 3]), rows([1, 0.2, 2, 1, 1])
+    cv = (1 - np.tanh(fg.astype(np.float64))) * a_ + np.tanh(gn.astype(np.float64)) * m_
+    for n, a in (("ik_gn", gn), ("ik_fg", fg), ("ik_cat", np.concatenate([rms(a_), rms(m_)], -1).astype(np.float32)),
+                 ("ik_ctrl", (rms(cv, eps) * w0).astype(np.float32))):
+        save(n, a)
+    cases.append(f"""check.case public @ik_controller {{
+  %t = check.literal value({t}) : index
+  %nH = check.literal value({H}) : index
+  %a = check.file.read.npy path("ik_s0.npy") : {TT}
+  %m = check.file.read.npy path("ik_s2.npy") : {TT}
+  %gn = check.file.read.npy path("ik_gn.npy") : {TT}
+  %fg = check.file.read.npy path("ik_fg.npy") : {TT}
+  %w = check.file.read.npy path("ik_w0.npy") : {HT}
+  %ecat = check.file.read.npy path("ik_cat.npy") : tensor<{t}x{2 * H}xf32>
+  %e = check.file.read.npy path("ik_ctrl.npy") : {TT}
+  %cat = check.generate.fill value(0.0) : tensor<{t}x{2 * H}xf32>
+  %o = check.generate.fill value(0.0) : {TT}
+{q8_out("o")[0]}  kernel.launch @g_ik_cat[%t](%t, %a, %m, %cat) : [index](index, {TT}, {TT}, tensor<{t}x{2 * H}xf32>)
+  kernel.launch @g_ik_ctrl_q8[%t](%t, %a, %m, %gn, %fg, %w, %o, %oq) : [index](index, {TT}, {TT}, {TT}, {TT}, {HT}, {TT}, {QT})
+  check.expect.close actual(%cat) expected(%ecat) atol(1.0e-5) rtol(1.0e-4) nan(different) : tensor<{t}x{2 * H}xf32>
+  check.expect.close actual(%o) expected(%e) atol(1.0e-5) rtol(1.0e-4) nan(different) : {TT}
+{q8_out("o")[1]}  check.return
+}}
+""")
+    # IK_F16_FUSE (prefill): the same kernels also writing their GEMM operand, g_row_scale_f16's f16 row and [scale, inverse]
+    def f16_row(x):
+        e = np.clip(np.frexp(np.abs(x).max(-1))[1] - 1 - 13, 0, 100)
+        return (x * (2.0 ** -e)[:, None]).astype(np.float16), np.stack([2.0 ** -e, 2.0 ** e], 1).astype(np.float32)
+    CT2 = f"tensor<{t}x{2 * H}xf32>"
+    for n, x_ in (("ik_cat", np.concatenate([rms(a_), rms(m_)], -1).astype(np.float32)), ("ik_ctrl", (rms(cv, eps) * w0).astype(np.float32))):
+        h_, s_ = f16_row(x_); save(n + "16", h_); save(n + "_s", s_)
+    cases.append(f"""check.case public @ik_controller_f16 {{
+  %t = check.literal value({t}) : index
+  %nH = check.literal value({H}) : index
+  %a = check.file.read.npy path("ik_s0.npy") : {TT}
+  %m = check.file.read.npy path("ik_s2.npy") : {TT}
+  %gn = check.file.read.npy path("ik_gn.npy") : {TT}
+  %fg = check.file.read.npy path("ik_fg.npy") : {TT}
+  %w = check.file.read.npy path("ik_w0.npy") : {HT}
+  %e = check.file.read.npy path("ik_ctrl.npy") : {TT}
+  %ec16 = check.file.read.npy path("ik_cat16.npy") : tensor<{t}x{2 * H}xf16>
+  %ecs = check.file.read.npy path("ik_cat_s.npy") : tensor<{t}x2xf32>
+  %eo16 = check.file.read.npy path("ik_ctrl16.npy") : tensor<{t}x{H}xf16>
+  %eos = check.file.read.npy path("ik_ctrl_s.npy") : tensor<{t}x2xf32>
+  %c16 = check.generate.fill value(0.0) : tensor<{t}x{2 * H}xf16>
+  %cs = check.generate.fill value(0.0) : tensor<{t}x2xf32>
+  %o = check.generate.fill value(0.0) : {TT}
+  %o16 = check.generate.fill value(0.0) : tensor<{t}x{H}xf16>
+  %os = check.generate.fill value(0.0) : tensor<{t}x2xf32>
+{q8_out("o")[0]}  kernel.launch @g_ik_cat_f16[%t](%t, %a, %m, %c16, %cs) : [index](index, {TT}, {TT}, tensor<{t}x{2 * H}xf16>, tensor<{t}x2xf32>)
+  kernel.launch @g_ik_ctrl_q8_f16[%t](%t, %a, %m, %gn, %fg, %w, %o, %oq, %o16, %os) : [index](index, {TT}, {TT}, {TT}, {TT}, {HT}, {TT}, {QT}, tensor<{t}x{H}xf16>, tensor<{t}x2xf32>)
+  check.expect.close actual(%cs) expected(%ecs) atol(0.0) rtol(0.0) nan(different) : tensor<{t}x2xf32>
+  check.expect.close actual(%c16) expected(%ec16) atol(1.0e-3) rtol(2.0e-3) nan(different) : tensor<{t}x{2 * H}xf16>
+  check.expect.close actual(%o) expected(%e) atol(1.0e-5) rtol(1.0e-4) nan(different) : {TT}
+  check.expect.close actual(%os) expected(%eos) atol(0.0) rtol(0.0) nan(different) : tensor<{t}x2xf32>
+  check.expect.close actual(%o16) expected(%eo16) atol(1.0e-3) rtol(2.0e-3) nan(different) : tensor<{t}x{H}xf16>
+{q8_out("o")[1]}  check.return
+}}
+""")
+    # the controller's input alone (IK_CTRL_UP builds emit no g_ik_ctrl*, so the cases above are skipped there)
+    cases.append(f"""check.case public @ik_cat {{
+  %t = check.literal value({t}) : index
+  %a = check.file.read.npy path("ik_s0.npy") : {TT}
+  %m = check.file.read.npy path("ik_s2.npy") : {TT}
+  %ecat = check.file.read.npy path("ik_cat.npy") : {CT2}
+  %ec16 = check.file.read.npy path("ik_cat16.npy") : tensor<{t}x{2 * H}xf16>
+  %ecs = check.file.read.npy path("ik_cat_s.npy") : tensor<{t}x2xf32>
+  %cat = check.generate.fill value(0.0) : {CT2}
+  %c16 = check.generate.fill value(0.0) : tensor<{t}x{2 * H}xf16>
+  %cs = check.generate.fill value(0.0) : tensor<{t}x2xf32>
+  kernel.launch @g_ik_cat[%t](%t, %a, %m, %cat) : [index](index, {TT}, {TT}, {CT2})
+  kernel.launch @g_ik_cat_f16[%t](%t, %a, %m, %c16, %cs) : [index](index, {TT}, {TT}, tensor<{t}x{2 * H}xf16>, tensor<{t}x2xf32>)
+  check.expect.close actual(%cat) expected(%ecat) atol(1.0e-5) rtol(1.0e-4) nan(different) : {CT2}
+  check.expect.close actual(%cs) expected(%ecs) atol(0.0) rtol(0.0) nan(different) : tensor<{t}x2xf32>
+  check.expect.close actual(%c16) expected(%ec16) atol(1.0e-3) rtol(2.0e-3) nan(different) : tensor<{t}x{2 * H}xf16>
+  check.return
+}}
+""")
+    # IK_CTRL_UP (prefill): g_ik_ctrl_up's WMMA up-projections and apply on a real controller's gain / forget weights (the
+    # bf16-exact f32 tensors as bf16), 77 tokens (a partial second tile), then g_ik_norm_q8_f16; the reference rounds hd
+    # and the weights to f16 as the kernel does
+    gw = next((f"blk.{i}.loop_attn_gain.weight" for i in range(IK["physical_layers"]) if f"blk.{i}.loop_attn_gain.weight" in T), None)
+    if gw:
+        tu = 77
+        Wg_, Wf_ = deq(gw).astype(np.float32), deq(gw.replace("gain", "forget")).astype(np.float32)
+        R_ = Wg_.shape[1]
+        bf = lambda v: (np.ascontiguousarray(v).view(np.uint32) >> 16).astype(np.uint16).view(np.int8).reshape(-1)
+        hd_ = (rng.standard_normal((tu, R_)) * rng.choice([0.3, 1.0, 3.0], (tu, 1))).astype(np.float32)
+        au_ = (rng.standard_normal((tu, H)) * rng.choice([0.5, 1.0, 4.0], (tu, 1))).astype(np.float32)
+        mu_ = (rng.standard_normal((tu, H)) * rng.choice([0.5, 1.0, 4.0], (tu, 1))).astype(np.float32)
+        h16 = hd_.astype(np.float16).astype(np.float64)
+        gu = np.tanh(h16 @ Wg_.astype(np.float16).astype(np.float64).T)
+        fu = np.tanh(h16 @ Wf_.astype(np.float16).astype(np.float64).T)
+        cu = (1 - fu) * au_ + gu * mu_
+        yu = (rms(cu, eps) * w0).astype(np.float32)
+        yh, ys = f16_row(yu)
+        for n, a in (("ik_uhd", hd_), ("ik_ua", au_), ("ik_um", mu_), ("ik_uwg", bf(Wg_)), ("ik_uwf", bf(Wf_)),
+                     ("ik_uc", cu.astype(np.float32)), ("ik_uy", yu), ("ik_uy16", yh), ("ik_uys", ys),
+                     ("ik_uinfo", np.ones((tu, 4), np.int32))):
+            save(n, a)
+        UT, UQ = f"tensor<{tu}x{H}xf32>", f"tensor<{tu}x{2 * H}xi8>"
+        cases.append(f"""check.case public @ik_ctrl_up {{
+  %t = check.literal value({tu}) : index
+  %nH = check.literal value({H}) : index
+  %hd = check.file.read.npy path("ik_uhd.npy") : tensor<{tu}x{R_}xf32>
+  %a = check.file.read.npy path("ik_ua.npy") : {UT}
+  %m = check.file.read.npy path("ik_um.npy") : {UT}
+  %wg = check.file.read.npy path("ik_uwg.npy") : tensor<{H * R_ * 2}xi8>
+  %wf = check.file.read.npy path("ik_uwf.npy") : tensor<{H * R_ * 2}xi8>
+  %w = check.file.read.npy path("ik_w0.npy") : {HT}
+  %ec = check.file.read.npy path("ik_uc.npy") : {UT}
+  %ey = check.file.read.npy path("ik_uy.npy") : {UT}
+  %ey16 = check.file.read.npy path("ik_uy16.npy") : tensor<{tu}x{H}xf16>
+  %eys = check.file.read.npy path("ik_uys.npy") : tensor<{tu}x2xf32>
+  %c = check.generate.fill value(7.0) : {UT}
+  %y = check.generate.fill value(0.0) : {UT}
+  %yq = check.generate.fill value(0) : {UQ}
+  %y16 = check.generate.fill value(0.0) : tensor<{tu}x{H}xf16>
+  %ys = check.generate.fill value(0.0) : tensor<{tu}x2xf32>
+  %info = check.file.read.npy path("ik_uinfo.npy") : tensor<{tu}x4xi32>
+  kernel.launch @g_ik_ctrl_up[%t](%t, %info, %a, %m, %hd, %wg, %wf, %c) : [index](index, tensor<{tu}x4xi32>, {UT}, {UT}, tensor<{tu}x{R_}xf32>, tensor<{H * R_ * 2}xi8>, tensor<{H * R_ * 2}xi8>, {UT})
+  check.expect.close actual(%c) expected(%ec) atol(2.0e-3) rtol(2.0e-3) nan(different) : {UT}
+  kernel.launch @g_ik_norm_q8_f16[%t](%t, %c, %y, %w, %yq, %y16, %ys) : [index](index, {UT}, {UT}, {HT}, {UQ}, tensor<{tu}x{H}xf16>, tensor<{tu}x2xf32>)
+  check.expect.close actual(%y) expected(%ey) atol(2.0e-3) rtol(2.0e-3) nan(different) : {UT}
+  check.expect.close actual(%ys) expected(%eys) atol(0.0) rtol(0.0) nan(different) : tensor<{tu}x2xf32>
+  check.expect.close actual(%y16) expected(%ey16) atol(2.0e-3) rtol(4.0e-3) nan(different) : tensor<{tu}x{H}xf16>
+  %yr = check.generate.fill value(0) : {UQ}
+  kernel.launch @g_quant_q8[%t, %nH](%t, %nH, %y, %yr) : [index, index](index, index, {UT}, {UQ})
+  check.expect.equal actual(%yq) expected(%yr) : {UQ}
+  check.return
+}}
+""")
+    # g_ik_proj (prefill's narrow bf16 projections, on x's f16 GEMM operand): 77 tokens (a partial second tile), a real
+    # attn_sink_proj; the reference is the same f16 operands (W as f16) in f64
+    sp = next((f"blk.{i}.attn_sink_proj.weight" for i in range(IK["physical_layers"]) if f"blk.{i}.attn_sink_proj.weight" in T
+               and T[f"blk.{i}.attn_sink_proj.weight"].tensor_type.name == "BF16"), None)
+    if sp:
+        tp, Np = 77, int(T[sp].shape[1])
+        px = (rng.standard_normal((tp, H)) * rng.choice([0.1, 1.0, 5.0], (tp, 1))).astype(np.float32)
+        ph, ps = f16_row(px)
+        pw = deq(sp).astype(np.float16).astype(np.float64)
+        save("ik_ph", ph); save("ik_ps", ps); save("ik_pw", raw(sp)); save("ik_pinfo", np.ones((tp, 4), np.int32))
+        save("ik_py", (ph.astype(np.float64) @ pw.T * ps[:, 1:].astype(np.float64)).astype(np.float32))
+        cases.append(f"""check.case public @ik_proj {{
+  %t = check.literal value({tp}) : index
+  %x = check.file.read.npy path("ik_ph.npy") : tensor<{tp}x{H}xf16>
+  %s = check.file.read.npy path("ik_ps.npy") : tensor<{tp}x2xf32>
+  %w = check.file.read.npy path("ik_pw.npy") : tensor<{Np * H * 2}xi8>
+  %e = check.file.read.npy path("ik_py.npy") : tensor<{tp}x{Np}xf32>
+  %y = check.generate.fill value(7.0) : tensor<{tp}x{Np}xf32>
+  %info = check.file.read.npy path("ik_pinfo.npy") : tensor<{tp}x4xi32>
+  kernel.launch @g_ik_proj_bf16_k{H}_n{Np}[%t](%t, %info, %x, %s, %w, %y) : [index](index, tensor<{tp}x4xi32>, tensor<{tp}x{H}xf16>, tensor<{tp}x2xf32>, tensor<{Np * H * 2}xi8>, tensor<{tp}x{Np}xf32>)
+  check.expect.close actual(%y) expected(%e) atol(1.0e-3) rtol(1.0e-3) nan(different) : tensor<{tp}x{Np}xf32>
+  check.return
+}}
+""")
+    # Q / R clips (per-channel scale, then L2 <= qk_clip / relative_clip per head), and on full-attention layers the
+    # log-position scale tau = 1 + alpha ln(max(1, (pos + 1) / floor)); heads both under and over the threshold
+    qc = deq(f"blk.{full}.attn_q_clip.weight").reshape(QH, D).astype(np.float64)
+    rc = deq(f"blk.{full}.attn_rel_clip.weight").reshape(QH, NR).astype(np.float64)
+    sq = np.array([0.5, 1, 4, 2, 8])[:, None, None] * rng.choice([0.3, 1.0, 3.0], (t, QH, 1))
+    qx = (rng.standard_normal((t, QH, D)) * sq).astype(np.float32)
+    rx = (rng.standard_normal((t, QH, NR)) * sq).astype(np.float32)
+    pos = np.array([0, 100, 9000, 50000, 200000], np.int32)
+    info = np.zeros((t, 4), np.int32); info[:, 1] = pos; info[:, 2] = 1
+    def clip(x, s, thr):
+        y = x.astype(np.float64) * s; n = np.sqrt((y * y).sum(-1, keepdims=True)) + 1e-6
+        return y * np.clip(thr / n, 0, 1)
+    tau = 1 + IK["log_alpha"] * np.log(np.maximum(1.0, (pos + 1) / IK["log_floor"]))
+    qe, re_ = clip(qx, qc, IK["qk_clip"]), clip(rx, rc, IK["rel_clip"])
+    for n, a in (("ik_qx", qx), ("ik_rx", rx), ("ik_info", info), ("ik_qc", qc.astype(np.float32)), ("ik_rc", rc.astype(np.float32)),
+                 ("ik_qe", qe.astype(np.float32)), ("ik_re", re_.astype(np.float32)),
+                 ("ik_qet", (qe * tau[:, None, None]).astype(np.float32)), ("ik_ret", (re_ * tau[:, None, None]).astype(np.float32))):
+        save(n, a)
+    QT, RT = f"tensor<{t}x{QH}x{D}xf32>", f"tensor<{t}x{QH}x{NR}xf32>"
+    for name, sfx in (("g_ik_qr", ""), ("g_ik_qr_tau", "t")):
+        cases.append(f"""check.case public @ik_{name[5:]} {{
+  %t = check.literal value({t}) : index
+  %info = check.file.read.npy path("ik_info.npy") : tensor<{t}x4xi32>
+  %q = check.file.read.npy path("ik_qx.npy") : {QT}
+  %r = check.file.read.npy path("ik_rx.npy") : {RT}
+  %qc = check.file.read.npy path("ik_qc.npy") : tensor<{QH}x{D}xf32>
+  %rc = check.file.read.npy path("ik_rc.npy") : tensor<{QH}x{NR}xf32>
+  %eq = check.file.read.npy path("ik_qe{sfx}.npy") : {QT}
+  %er = check.file.read.npy path("ik_re{sfx}.npy") : {RT}
+  kernel.launch @{name}[%t](%t, %info, %q, %r, %qc, %rc) : [index](index, tensor<{t}x4xi32>, {QT}, {RT}, tensor<{QH}x{D}xf32>, tensor<{QH}x{NR}xf32>)
+  check.expect.close actual(%q) expected(%eq) atol(1.0e-5) rtol(1.0e-4) nan(different) : {QT}
+  check.expect.close actual(%r) expected(%er) atol(1.0e-5) rtol(1.0e-4) nan(different) : {RT}
+  check.return
+}}
+""")
 import re
 def add_partial(c):   # gen_llm.py launches the partial tiles' kernel after every flash launch (the flash_prefill* cases pick their kernels)
     if re.match(r"\s*check\.case public @flash_prefill", c):
@@ -3377,7 +4105,7 @@ if cfg.get("moe") and os.environ.get("MOE_TESTS", "1") == "1" and os.environ.get
     def exp_deq(name, e):
         tt = T[name]; return dequantize(np.asarray(tt.data)[e], tt.tensor_type).reshape(int(tt.shape[1]), int(tt.shape[0])).astype(np.float64)
     seen7 = set()
-    for li in range(M7["leading_dense"], cfg["layers"]):
+    for li in range(M7["leading_dense"], PHYS):
         if f"blk.{li}.ffn_down_exps.weight" not in T:
             continue
         b = f"blk.{li}."; fd = T[b + "ffn_down_exps.weight"].tensor_type.name.lower()

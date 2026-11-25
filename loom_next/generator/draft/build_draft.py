@@ -27,17 +27,29 @@ PROPOSE_FIRST, PROPOSE_LEVELS, DRAFT_KIND = 1664, 1668, 1672
 # the shape index + 1 at GATE_FLAG; GATE_TABLE[s] holds the index + 1 of the packing shape with s tokens in s spans.
 GATE_FLAG, GATE_TABLE, GATE_SLOTS = 1676, 1700, 32
 OCC_MIN, CTX_MAX = 2, 0
+# Adaptive depth (single stream, draft_depth >= 2): a per-row EMA of the per-draft acceptance (1/1024 units, 8-trial window)
+# switches a speculative span between depth 1 (anchor + 1 draft: width-2 propose, 2-token verify and warm stages) and the
+# full depth, with hysteresis. ADAPT_HDR: {enabled, propose_d1, verify_d1, warm_d1, this epoch is d1}; ADAPT_ROWS: per
+# row slot (row & 15) {ema, mode (1 = full depth), next position (0 = none; another position restarts at d1)}.
+ADAPT_HDR, ADAPT_ROWS = 1828, 1848
+ADAPT = None
+ADAPT_DEFAULT = {"up": 640, "dn": 560, "long_ctx": 16384, "up_long": 850, "dn_long": 770}
 
 
 def set_gates(cfg):
     """The two gates, each an env switch (SPEC_OCC_MIN, SPEC_CTX_MAX) that wins over cfg["drafter"] ("occ_min", "ctx_max",
     the tuned drafting config) and defaults to occupancy 2 / no context limit. 0 turns a gate off. Occupancy: epochs with >= occ_min
     streams verify anchors only. Context: an epoch with any span at causal position >= ctx_max does too (long-context
-    verification costs depth + 1 attention passes per span, which low acceptance does not repay)."""
-    global OCC_MIN, CTX_MAX
+    verification costs depth + 1 attention passes per span, which low acceptance does not repay).
+    Adaptive depth: cfg["drafter"]["adapt"] (true or a dict overriding ADAPT_DEFAULT's EMA thresholds), SPEC_ADAPT=0/1 wins."""
+    global OCC_MIN, CTX_MAX, ADAPT
     d = cfg.get("drafter") or {}
     OCC_MIN = int(os.environ["SPEC_OCC_MIN"] or 0) if "SPEC_OCC_MIN" in os.environ else int(d.get("occ_min", 2) or 0)
     CTX_MAX = int(os.environ["SPEC_CTX_MAX"] or 0) if "SPEC_CTX_MAX" in os.environ else int(d.get("ctx_max", 0) or 0)
+    a = d.get("adapt") or False
+    if "SPEC_ADAPT" in os.environ:
+        a = a or True if os.environ["SPEC_ADAPT"] == "1" else False
+    ADAPT = dict(ADAPT_DEFAULT, **(a if isinstance(a, dict) else {})) if a else None
 
 
 def _sub(text, old, new, count=1):
@@ -64,9 +76,11 @@ def root_sources(cfg, draft):
         return ["model", "draft"], []
     # "phead": the target's head once more, through its load-time Q4_0 policy (head_weights.loom, prep_weights.py)
     # With "phead" the proposals never read the head root, so an untied head is not bound (gen_dflash.py: same rule).
+    # DSpark: propose = [embedding, (head), drafter]; warm = [its fuse / context tensors] (disjoint drafter tensors)
+    ds = draft.get("dspark")
     if draft.get("head_policy") or draft.get("phead") == "main":
-        return ["model", "draft", "draft", "phead"], ["draft", "draft"]
-    return ["model"] + head + ["draft", "draft"], ["draft", "draft"]
+        return (["model", "draft", "phead"], ["draft"]) if ds else (["model", "draft", "draft", "phead"], ["draft", "draft"])
+    return (["model"] + head + ["draft"], ["draft"]) if ds else (["model"] + head + ["draft", "draft"], ["draft", "draft"])
 
 
 def _bind(stage, sources, draft_policy=False, head_policy=True):
@@ -115,6 +129,46 @@ def patch_prepare(text, draft, cfg):
     propose_root = {"mtp": "llm_mtp_propose", "dflash": "llm_dflash_propose", "ngram": "llm_ngram_propose",
                     "assist": "llm_as_propose"}[kind]
     block = draft.get("block_size", 1) if kind == "dflash" else 1
+    adapt_fill = ""
+    if ADAPT:   # depth-1 stages: a width-2 proposal for one span, 2-token verify and warm of one span
+        adapt_fill = f"""    %c1_ad = scalar.constant 1 : i32
+    %adapt_ok = scalar.cmpi ugt, %draft_depth, %c1_ad : i32
+    scf.if %adapt_ok {{
+      %c1_a64 = scalar.constant 1 : i64
+      %c2_a64 = scalar.constant 2 : i64
+      %ptag_d1 = scalar.constant 16 : i64
+      %pstage_d1 = func.call @stage(%propose_root, %ptag_d1) : (buffer, i64) -> (i32)
+      func.call @config_i64(%pstage_d1, %context_key, %context) : (i32, buffer, i64)
+      func.call @config_i64(%pstage_d1, %pool_key, %pool) : (i32, buffer, i64)
+      %block_d1 = scalar.constant {min(block, 2)} : i64
+      func.call @config_i64(%pstage_d1, %tokens_key, %block_d1) : (i32, buffer, i64)
+      func.call @config_i64(%pstage_d1, %spans_key, %c1_a64) : (i32, buffer, i64)
+      func.call @config_i64(%pstage_d1, %width_key, %c2_a64) : (i32, buffer, i64)
+      func.call @config_i64(%pstage_d1, %epoch_spans_key, %span_capacity) : (i32, buffer, i64)
+      func.call @config_i64(%pstage_d1, %epoch_tokens_key, %maximum) : (i32, buffer, i64)
+{_bind("pstage_d1", psrc, bool(draft.get("policy")), bool(draft.get("head_policy")))}      %vtag_d1 = scalar.constant 512 : i64
+      %vstage_d1 = func.call @stage(%verify_root, %vtag_d1) : (buffer, i64) -> (i32)
+      func.call @config_i64(%vstage_d1, %context_key, %context) : (i32, buffer, i64)
+      func.call @config_i64(%vstage_d1, %pool_key, %pool) : (i32, buffer, i64)
+      func.call @config_i64(%vstage_d1, %tokens_key, %c2_a64) : (i32, buffer, i64)
+      func.call @config_i64(%vstage_d1, %spans_key, %c1_a64) : (i32, buffer, i64)
+      func.call @config_i64(%vstage_d1, %width_key, %c2_a64) : (i32, buffer, i64)
+      func.call @config_i64(%vstage_d1, %gated_key, %gated_off) : (i32, buffer, i64)
+      func.call @parameter(%vstage_d1, %c0_i32, %c0_source, %checkpoint, %policy) : (i32, i32, i32, i32, buffer)
+      %wstage_d1 = func.call @stage(%warm_root, %vtag_d1) : (buffer, i64) -> (i32)
+      func.call @config_i64(%wstage_d1, %context_key, %context) : (i32, buffer, i64)
+      func.call @config_i64(%wstage_d1, %pool_key, %pool) : (i32, buffer, i64)
+      func.call @config_i64(%wstage_d1, %tokens_key, %c2_a64) : (i32, buffer, i64)
+      func.call @config_i64(%wstage_d1, %spans_key, %c1_a64) : (i32, buffer, i64)
+{_bind("wstage_d1", wsrc, bool(draft.get("policy")), bool(draft.get("head_policy")))}      %adapt_at = index.constant {ADAPT_HDR} : offset
+      %adapt_view = buffer.view %state[%adapt_at] : buffer -> view<5xi32>
+      view.store %c1_ad, %adapt_view[0] : i32, view<5xi32>
+      view.store %pstage_d1, %adapt_view[1] : i32, view<5xi32>
+      view.store %vstage_d1, %adapt_view[2] : i32, view<5xi32>
+      view.store %wstage_d1, %adapt_view[3] : i32, view<5xi32>
+      view.store %c0_i32, %adapt_view[4] : i32, view<5xi32>
+    }}
+"""
     text = _sub(text, '''// "weights.loom"''', f'''// "llm_verify", "{warm_root}", "{propose_root}", "llm.width", "llm.gated", "llm.epoch_spans", "llm.epoch_tokens"
 global.rodata.def @verify_root = bytes("{hx("llm_verify")}")
 
@@ -228,7 +282,7 @@ global.rodata.def @draft_scope = bytes("{hx("draft")}")
     view.store %levels32, %draft_view[1] : i32, view<3xi32>
     %kind32 = scalar.constant {dict(mtp=1, dflash=2, ngram=3, assist=4)[kind]} : i32
     view.store %kind32, %draft_view[2] : i32, view<3xi32>
-  }}
+{adapt_fill}  }}
   %smaller = scalar.cmpi ult, %maximum, %prefill : i64
 """)
     decl = "func.decl @llm_storage(%maximum: i64, %span_capacity: i64, %context: i64, %pool: i64, %rows: i64, %pins: i64) -> (buffer, buffer, buffer, buffer, buffer)"
@@ -248,8 +302,8 @@ def patch_storage(text, cfg, draft):
         pos_bytes, planes, rows_per_token, carry_stride = 4, 1, 1, 0
     elif draft["kind"] == "assist":  # the target's hidden per row (carry); a 4-byte placeholder draft plane
         pos_bytes, planes, rows_per_token, carry_stride = 4, 1, 1, 4 * H
-    else:   # DFlash: features of every tap per token, no carry, two planes per draft layer
-        pos_bytes, planes, rows_per_token, carry_stride = draft["kv_heads"] * draft["head_dim"] * 2, 2 * draft["layers"], draft["taps"], 0
+    else:   # DFlash: features of every tap per token, two planes per draft layer; DSpark carries its head's context vector
+        pos_bytes, planes, rows_per_token, carry_stride = draft["kv_heads"] * draft["head_dim"] * 2, 2 * draft["layers"], draft["taps"], 4 * H if draft.get("dspark") else 0
     sig_old = "func.def public @llm_storage(%maximum: i64, %span_capacity: i64, %context: i64, %pool: i64, %rows: i64, %pins: i64) -> (buffer, buffer, buffer, buffer, buffer) {\n"
     text = _sub(text, sig_old, sig_old.replace("%pins: i64)", "%pins: i64, %drafting: i64)") +
                 "  // drafting = 0 (draft_depth 0 at serve time): no drafter allocations, one cache region, no draft table.\n"
@@ -420,7 +474,157 @@ def patch_control(text, cfg, draft):
   %ungated = scalar.cmpi eq, %flag, %c0 : i32
   %propose_on = scalar.andi %propose, %ungated : i1
 """
-    dflash = draft["kind"] in ("dflash", "ngram")   # stage signatures: no MTP carry
+    credit_ir = ""
+    adapt_pre = adapt_pub = ""
+    pstage_pick, wstage_pick = "    %pstage = scalar.addi %propose_first, %chosen : i32\n", ""
+    if ADAPT:
+        gated_pre = "  %not_gate_pre = scalar.cmpi eq, %flag_value, %c0_i32 : i32\n" if gate_pre else "  %not_gate_pre = scalar.cmpi eq, %c0_i32, %c0_i32 : i32\n"
+        adapt_pre = gated_pre + f"""  // adaptive depth: a single speculative stream whose running acceptance is low proposes and verifies depth 1
+  %adapt_hdr_at = index.constant {ADAPT_HDR} : offset
+  %adapt_hdr = buffer.view %control_state[%adapt_hdr_at] : buffer -> view<5xi32>
+  %adapt_en = view.load %adapt_hdr[0] : view<5xi32> -> i32
+  %adapt_on = scalar.cmpi ne, %adapt_en, %c0_i32 : i32
+  %c1_ad_i32 = scalar.constant 1 : i32
+  %c2_ad_i32 = scalar.constant 2 : i32
+  %one_span_ad = scalar.cmpi eq, %first_count, %c1_ad_i32 : i32
+  %try_ad0 = scalar.andi %adapt_on, %one_span_ad : i1
+  %try_ad = scalar.andi %try_ad0, %not_gate_pre : i1
+  %adapt_d1_i32 = scf.if %try_ad -> (i32) {{
+    %sr0 = index.assume %c0 [lt(%c0, %plan_extent)] : index
+    %ad_len = view.load %requests[%sr0, 0] : view<[%plan_extent]x9xi32> -> i32
+    %ad_pos = view.load %requests[%sr0, 1] : view<[%plan_extent]x9xi32> -> i32
+    %ad_row = view.load %requests[%sr0, 3] : view<[%plan_extent]x9xi32> -> i32
+    %ad_cred = view.load %requests[%sr0, 7] : view<[%plan_extent]x9xi32> -> i32
+    %deep_c = scalar.cmpi uge, %ad_cred, %c2_ad_i32 : i32
+    %deep_l = scalar.cmpi ugt, %ad_len, %c2_ad_i32 : i32
+    %is_deep = scalar.andi %deep_c, %deep_l : i1
+    %sel_d1 = scf.if %is_deep -> (i32) {{
+      %rmask = scalar.constant 15 : i32
+      %rslot32 = scalar.andi %ad_row, %rmask : i32
+      %rslot_b = scalar.assume %rslot32 [range(%rslot32, 0, 15)] : i32
+      %rslot = index.cast %rslot_b : i32 to index
+      %ar_at = index.constant {ADAPT_ROWS} : offset
+      %ar_v = buffer.view %control_state[%ar_at] : buffer -> view<16x3xi32>
+      %cur_mode = view.load %ar_v[%rslot, 1] : view<16x3xi32> -> i32
+      %last_pos = view.load %ar_v[%rslot, 2] : view<16x3xi32> -> i32
+      %no_prev = scalar.cmpi eq, %last_pos, %c0_i32 : i32
+      %rewound = scalar.cmpi ne, %ad_pos, %last_pos : i32
+      %is_new = scalar.ori %no_prev, %rewound : i1
+      %eff_mode = scf.select %is_new, %c0_i32, %cur_mode : i32
+      %auto_d1 = scalar.cmpi eq, %eff_mode, %c0_i32 : i32
+      %w32 = scalar.extui %auto_d1 : i1 to i32
+      scf.yield %w32 : i32
+    }} else {{
+      scf.yield %c0_i32 : i32
+    }}
+    scf.yield %sel_d1 : i32
+  }} else {{
+    scf.yield %c0_i32 : i32
+  }}
+  view.store %adapt_d1_i32, %adapt_hdr[4] : i32, view<5xi32>
+  %adapt_d1 = scalar.cmpi ne, %adapt_d1_i32, %c0_i32 : i32
+"""
+        # the span's length and output credit at depth 1: anchor + one draft
+        for name in ("length", "length32"):
+            old = L1 if name == "length" else L2
+            host = f"    %{name}_host = view.load %requests[%sr, 0] : view<[%plan_extent]x9xi32> -> i32\n"
+            sel = (f"    %{name}_g = scf.select %gate, %c1_i32, %{name}_host : i32\n" if gate_pre else
+                   f"    %{name}_g = scalar.addi %{name}_host, %c0_i32 : i32\n")
+            new = host + sel + f"    %{name} = scf.select %adapt_d1, %c2_ad_i32, %{name}_g : i32\n"
+            if name == "length":
+                ov = "%ov_len"
+                if gate_pre:
+                    new += "    %ov_len = scalar.ori %gate, %adapt_d1 : i1\n"
+                else:
+                    ov = "%adapt_d1"
+                new += f"    scf.if {ov} {{\n      view.store %length, %device[%s, 0] : i32, view<[%spans]x9xi32>\n    }}\n"
+                L1 = new
+            else:
+                L2 = new
+        credit_ir = ("    %ad_c2_min = scalar.minui %credit, %c2_ad_i32 : i32\n"
+                     "    %eff_credit = scf.select %adapt_d1, %ad_c2_min, %credit : i32\n")
+        th = ADAPT
+        adapt_pub = f"""      // adaptive depth: the stream's per-draft acceptance EMA and mode (single stream, full-depth credit)
+      %ad_hdr_at = index.constant {ADAPT_HDR} : offset
+      %ad_hdr = buffer.view %control_state[%ad_hdr_at] : buffer -> view<5xi32>
+      %ad_en = view.load %ad_hdr[0] : view<5xi32> -> i32
+      %ad_on0 = scalar.cmpi ne, %ad_en, %c0_i32 : i32
+      %ad_one = scalar.cmpi eq, %count, %c1_i32 : i32
+      %ad_c2 = scalar.constant 2 : i32
+      %ad_deep = scalar.cmpi ugt, %credit, %ad_c2 : i32
+      %ad_u0 = scalar.andi %ad_on0, %ad_one : i1
+      %ad_u1 = scalar.andi %ad_u0, %ad_deep : i1
+      scf.if %ad_u1 {{
+        %ad_act = view.load %ad_hdr[4] : view<5xi32> -> i32
+        %ad_was_d1 = scalar.cmpi ne, %ad_act, %c0_i32 : i32
+        %ad_len_h = view.load %requests[%ir, 0] : view<[%plan_extent]x9xi32> -> i32
+        %ad_cap = scalar.minui %ad_len_h, %credit : i32
+        %ad_full_d = scalar.subi %ad_cap, %c1_i32 : i32
+        %ad_used = scf.select %ad_was_d1, %c1_i32, %ad_full_d : i32
+        %ad_pos = view.load %requests[%ir, 1] : view<[%plan_extent]x9xi32> -> i32
+        %ad_row = view.load %requests[%ir, 3] : view<[%plan_extent]x9xi32> -> i32
+        %ad_rmask = scalar.constant 15 : i32
+        %ad_rs32 = scalar.andi %ad_row, %ad_rmask : i32
+        %ad_rsb = scalar.assume %ad_rs32 [range(%ad_rs32, 0, 15)] : i32
+        %ad_rs = index.cast %ad_rsb : i32 to index
+        %ad_rat = index.constant {ADAPT_ROWS} : offset
+        %ad_rv = buffer.view %control_state[%ad_rat] : buffer -> view<16x3xi32>
+        %old_ema = view.load %ad_rv[%ad_rs, 0] : view<16x3xi32> -> i32
+        %old_mode = view.load %ad_rv[%ad_rs, 1] : view<16x3xi32> -> i32
+        %old_pos = view.load %ad_rv[%ad_rs, 2] : view<16x3xi32> -> i32
+        %no_p = scalar.cmpi eq, %old_pos, %c0_i32 : i32
+        %rew = scalar.cmpi ne, %ad_pos, %old_pos : i32
+        %rst = scalar.ori %no_p, %rew : i1
+        %c512 = scalar.constant 512 : i32
+        %base_ema = scf.select %rst, %c512, %old_ema : i32
+        %base_mode = scf.select %rst, %c0_i32, %old_mode : i32
+        // trials = min(consumed, drafts verified), successes = accepted drafts (consumed - 1); each trial weighs 1/8
+        %c_gt0 = scalar.cmpi ugt, %consumed, %c0_i32 : i32
+        %c_sub1 = scalar.subi %consumed, %c1_i32 : i32
+        %succ = scf.select %c_gt0, %c_sub1, %c0_i32 : i32
+        %tr0 = scalar.minui %consumed, %ad_used : i32
+        %c7_ad = scalar.constant 7 : i32
+        %tr = scalar.minui %tr0, %c7_ad : i32
+        %c8_ad = scalar.constant 8 : i32
+        %keep = scalar.subi %c8_ad, %tr : i32
+        %c1024 = scalar.constant 1024 : i32
+        %c3_sh = scalar.constant 3 : i32
+        %term_old = scalar.muli %keep, %base_ema : i32
+        %term_new = scalar.muli %succ, %c1024 : i32
+        %ema_sum = scalar.addi %term_old, %term_new : i32
+        %new_ema = scalar.shrui %ema_sum, %c3_sh : i32
+        // hysteresis (stricter at long context: each extra draft costs more attention there)
+        %c_ctx_th = scalar.constant {th["long_ctx"]} : i32
+        %is_lctx = scalar.cmpi uge, %ad_pos, %c_ctx_th : i32
+        %up_s = scalar.constant {th["up"]} : i32
+        %dn_s = scalar.constant {th["dn"]} : i32
+        %up_l = scalar.constant {th["up_long"]} : i32
+        %dn_l = scalar.constant {th["dn_long"]} : i32
+        %th_up = scf.select %is_lctx, %up_l, %up_s : i32
+        %th_dn = scf.select %is_lctx, %dn_l, %dn_s : i32
+        %go_up = scalar.cmpi uge, %new_ema, %th_up : i32
+        %go_dn = scalar.cmpi ult, %new_ema, %th_dn : i32
+        %m_up = scf.select %go_up, %c1_i32, %base_mode : i32
+        %new_mode = scf.select %go_dn, %c0_i32, %m_up : i32
+        %end_pos = scalar.addi %ad_pos, %consumed : i32
+        view.store %new_ema, %ad_rv[%ad_rs, 0] : i32, view<16x3xi32>
+        view.store %new_mode, %ad_rv[%ad_rs, 1] : i32, view<16x3xi32>
+        view.store %end_pos, %ad_rv[%ad_rs, 2] : i32, view<16x3xi32>
+      }}
+"""
+        gate_epoch += f"""  %ad_hdr_at = index.constant {ADAPT_HDR} : offset
+  %ad_hdr = buffer.view %control_state[%ad_hdr_at] : buffer -> view<5xi32>
+  %ad_pstage_d1 = view.load %ad_hdr[1] : view<5xi32> -> i32
+  %ad_vstage_d1 = view.load %ad_hdr[2] : view<5xi32> -> i32
+  %ad_wstage_d1 = view.load %ad_hdr[3] : view<5xi32> -> i32
+  %ad_act = view.load %ad_hdr[4] : view<5xi32> -> i32
+  %ad_d1 = scalar.cmpi ne, %ad_act, %c0 : i32
+"""
+        pstage_pick = ("    %pstage_raw = scalar.addi %propose_first, %chosen : i32\n"
+                       "    %pstage = scf.select %ad_d1, %ad_pstage_d1, %pstage_raw : i32\n")
+        vstage_pick += "\n    %vstage = scf.select %ad_d1, %ad_vstage_d1, %vstage_g : i32"
+        wstage_pick = "    %wstage = scf.select %ad_d1, %ad_wstage_d1, %wstage_raw : i32\n"
+    dflash = draft["kind"] in ("dflash", "ngram") and not draft.get("dspark")   # stage signatures: no MTP carry (DSpark carries its head context)
     mrope = bool((cfg.get("vision") or {}).get("mrope"))
     source_step = 1 if mrope else 2   # text-only ports advance the opaque source position by 2 per input
     # sampling records move behind the larger control header
@@ -479,13 +683,13 @@ func.def public @encode_epoch(%control_state: buffer, %plan: buffer, %inputs: bu
   %four = index.constant 4 : index
   %words = index.div %token_words, %four : index
   %flat = buffer.view %tokens[%origin] : buffer -> view<[%words]xi32>
-{gate_pre}  // cursors, flags and the total packed length
+{gate_pre}{adapt_pre}  // cursors, flags and the total packed length
   %total = scf.for %s = [%c0 to %spans step %c1](%cursor = %c0_i32 : i32) -> (i32) {{
     %sr = index.assume %s [lt(%s, %plan_extent)] : index
 {L1}    %flags = view.load %requests[%sr, 6] : view<[%plan_extent]x9xi32> -> i32
     %credit = view.load %requests[%sr, 7] : view<[%plan_extent]x9xi32> -> i32
     %speculative = scalar.cmpi ne, %credit, %c0_i32 : i32
-{mark_ir}    %credit_bits = scalar.shli %credit, %c8_i32 : i32
+{mark_ir}{credit_ir}    %credit_bits = scalar.shli %{"eff_credit" if ADAPT else "credit"}, %c8_i32 : i32
     %spec_bits = scalar.ori %credit_bits, %c4_i32 : i32
     %marked = scalar.ori %flags, %spec_bits : i32
     %device_flags = scf.select %mark_spec, %marked, %flags : i32
@@ -609,7 +813,7 @@ func.def public @publish_epoch(%control_state: buffer, %plan: buffer, %media_pla
         %next_source = scalar.addi %source, %advance : i32
         view.store %next_source, %published[%i, 4] : i32, view<[%length]x21xi32>
       }}
-      %bounded_outputs = scalar.assume %outputs [range(%outputs, 0, 8)] : i32
+{adapt_pub}      %bounded_outputs = scalar.assume %outputs [range(%outputs, 0, 8)] : i32
       %output_extent = index.cast %bounded_outputs : i32 to index
       %c2 = index.constant 2 : index
       %c5 = index.constant 5 : index
@@ -655,12 +859,11 @@ func.def public @epoch(%control_state: buffer, %shape: i32, %proposes: i32, %ver
     %level = scalar.subi %bits, %leading : i32
     %last = scalar.subi %levels, %c1 : i32
     %chosen = scalar.minui %level, %last : i32
-    %pstage = scalar.addi %propose_first, %chosen : i32
-{"    %proposal = func.call @execute_4(%pstage, %metadata, %tokens, %draft_origins, %draft_cache) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)" if dflash else ("    %proposal = func.call @execute_5(%pstage, %metadata, %tokens, %origins, %state, %carry) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)" if draft["kind"] == "assist" else "    %proposal = func.call @execute_5(%pstage, %metadata, %tokens, %draft_origins, %draft_cache, %carry) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)")}
+{pstage_pick}{"    %proposal = func.call @execute_4(%pstage, %metadata, %tokens, %draft_origins, %draft_cache) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)" if dflash else ("    %proposal = func.call @execute_5(%pstage, %metadata, %tokens, %origins, %state, %carry) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)" if draft["kind"] == "assist" else "    %proposal = func.call @execute_5(%pstage, %metadata, %tokens, %draft_origins, %draft_cache, %carry) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)")}
   }}
   %target = scf.if %verify -> (i64) {{
     %vstage_table = view.load %verify_view[%{eff}] : view<128xi32> -> i32
-    %vstage = {vstage_pick}
+    %vstage{"_g" if ADAPT else ""} = {vstage_pick}
     %completion = func.call @execute_7(%vstage, %residual, %metadata, %origins, %state, %tokens, %committed, %results) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)
     %count64 = scalar.extui %span_count : i32 to i64
     %record = scalar.constant 40 : i64
@@ -682,8 +885,8 @@ func.def public @epoch(%control_state: buffer, %shape: i32, %proposes: i32, %ver
     }} else {{
       scf.yield %metadata : hal.buffer
     }}
-    %wstage = view.load %warm_view[%{eff}] : view<128xi32> -> i32
-{"    %warm = func.call @execute_5(%wstage, %residual, %accepted, %draft_origins, %draft_cache, %tokens) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)" if dflash else "    %warm = func.call @execute_6(%wstage, %residual, %accepted, %draft_origins, %draft_cache, %carry, %tokens) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)"}
+    %wstage{"_raw" if ADAPT else ""} = view.load %warm_view[%{eff}] : view<128xi32> -> i32
+{wstage_pick}{"    %warm = func.call @execute_5(%wstage, %residual, %accepted, %draft_origins, %draft_cache, %tokens) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)" if dflash else "    %warm = func.call @execute_6(%wstage, %residual, %accepted, %draft_origins, %draft_cache, %carry, %tokens) : (i32, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer, hal.buffer) -> (i64)"}
     scf.yield %warm : i64
   }} else {{
     scf.yield %target : i64

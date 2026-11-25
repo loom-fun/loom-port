@@ -160,11 +160,12 @@ def pmv(text, prologue_mode="q8", mats=1, G=0, groups=None, eps=None, count=None
     (n, n2.., tokens, accumulate, x, [u | nw], w, ws, w2, ws2, .., y, y2, ..). hout (norm prologue): workgroup 0 also
     stores the normalized f32 rows to a last argument %hout (the f32-activation projections of the layer read them)."""
     name = re.search(r'kernel\.def export\("([^"]+)"\) @', text).group(1)
-    m = re.match(r"g_mv_(\w+?)_k(\d+)_t(\d+)_q8_r(\d+)$", name)
+    m = re.match(r"g_mv_(\w+?)_k(\d+)(?:_t(\d+))?_q8_r(\d+)$", name)   # the 1-token kernel's name has no _t1
     assert m, f"gen_pstep: {name} is not an int8 token-group matvec"
-    fmt, K, TG, R = m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))
+    fmt, K, TG, R = m.group(1), int(m.group(2)), int(m.group(3) or 1), int(m.group(4))
     groups = groups or K // 32
     assert "%nch = index.constant" not in text and "%w2: buffer" not in text, f"{name}: chunked / two-weight kernels are not handled"
+    split = "%w: buffer, %ws: buffer, %y: buffer)" in text   # a weight plane + scale plane (mxfp4s); else one weight buffer
     assert not hout or prologue_mode == "norm"
     new = (f"g_pmv_{fmt}_k{K}_t{TG}_{prologue_mode}_r{R}" + (f"_m{mats}" if mats > 1 else "") + ("_h" if hout else "")
            + (f"_p{G}" if G else ""))
@@ -188,7 +189,10 @@ def pmv(text, prologue_mode="q8", mats=1, G=0, groups=None, eps=None, count=None
     text = _one(text, cfg_old, cfg_new, "config row groups")
     if mats > 1:
         text = _one(text, "launch(%n_arg: index, %tokens_arg: index,", "launch(" + "".join(f"%n{s}_arg: index, " for s in sfx) + "%tokens_arg: index,", "launch signature")
-        text = _one(text, "%w: buffer, %ws: buffer, %y: buffer)", "".join(f"%w{s}: buffer, %ws{s}: buffer, " for s in sfx) + ", ".join(f"%y{s}: buffer" for s in sfx) + ")", "weights")
+        if split:
+            text = _one(text, "%w: buffer, %ws: buffer, %y: buffer)", "".join(f"%w{s}: buffer, %ws{s}: buffer, " for s in sfx) + ", ".join(f"%y{s}: buffer" for s in sfx) + ")", "weights")
+        else:
+            text = _one(text, "%w: buffer, %y: buffer)", "".join(f"%w{s}: buffer, " for s in sfx) + ", ".join(f"%y{s}: buffer" for s in sfx) + ")", "weights")
         nas = re.search(r"  %n = index\.assume %n_arg \[([^\n]*)\] : index\n", text)
         text = text.replace(nas.group(0), nas.group(0) + "".join(f"  %n{s} = index.assume %n{s}_arg [" + nas.group(1).replace("%n_arg", f"%n{s}_arg") + "] : index\n" for s in sfx[1:]), 1)
     if hout:
@@ -211,7 +215,8 @@ def pmv(text, prologue_mode="q8", mats=1, G=0, groups=None, eps=None, count=None
         s = sfx[i]
         b = body
         if s:
-            for a, c in (("@g_mxfp4s_icodes(%w, %ws, ", f"@g_mxfp4s_icodes(%w{s}, %ws{s}, "), ("[lt(%row_value, %n)]", f"[lt(%row_value, %n{s})]"),
+            icodes = ("@g_mxfp4s_icodes(%w, %ws, ", f"@g_mxfp4s_icodes(%w{s}, %ws{s}, ") if split else (f"@g_{fmt}_icodes(%w, ", f"@g_{fmt}_icodes(%w{s}, ")
+            for a, c in (icodes, ("[lt(%row_value, %n)]", f"[lt(%row_value, %n{s})]"),
                          ("func.call @g_store_row(%y, %tokens, %n, ", f"func.call @g_store_row(%y{s}, %tokens, %n{s}, ")):
                 assert b.count(a) == 1, f"{name}: matrix {i + 1} anchor {a}"
                 b = b.replace(a, c)

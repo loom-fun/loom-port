@@ -12,20 +12,17 @@ import sys
 
 import jinja2
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import catalog  # noqa: E402
 import chat_probe  # noqa: E402
 import formats  # noqa: E402
 import gguf_file  # noqa: E402
+import kits  # noqa: E402
 
-# A workspace with a catalog package (overlays/qwen4exp) serves hand-written programs: the generator's kernel coverage
-# warnings (architecture, head_dim, formats) don't apply to it.
-CATALOG = catalog.find() is not None
-# Architectures whose RoPE type and layout the generator was checked against (llama.cpp src/models/<arch>.cpp); an
-# overlay adds its own.
+# Architectures whose RoPE type and layout the generator was checked against (llama.cpp src/models/<arch>.cpp).
 KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3", "qwen3moe",
                "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3",
-               "glm4", "gemma2", "smollm3", "granitemoe", "nemotron_h", "nemotron_h_moe", "deepseek2"}
+               "flint", "lfm2", "lfm2moe", "lfm3", "inkling2", "glm4", "gemma2", "smollm3", "granitemoe", "nemotron_h", "nemotron_h_moe",
+               "deepseek2"}
 
 path, out = sys.argv[1], sys.argv[2]
 r = gguf_file.read(path)
@@ -39,6 +36,10 @@ field = r.get
 
 
 arch = field("general.architecture")
+KIT = kits.of(arch)
+# An architecture with a catalog package (catalogs/qwen4exp) serves hand-written programs: the generator's kernel coverage
+# warnings (architecture, head_dim, formats) don't apply to it.
+CATALOG = catalog.find(arch) is not None
 A = lambda k, d=None: field(f"{arch}.{k}", d)
 tensors = {}
 for t in ALL_TENSORS:
@@ -134,7 +135,7 @@ elif cfg["sliding_window"] and arch in SWA_PERIOD:
 elif cfg["sliding_window"]:
     print(f"WARNING: sliding_window {cfg['sliding_window']} but no per-layer pattern in the GGUF: fill "
           "sliding_layers (and nope_layers) by hand from llama.cpp's src/models/<arch>.cpp or llama_trace.py")
-# muse-glimmer (overlays/glimmer): a weightless RMS norm on the token embeddings, and the full-attention
+# muse-glimmer (glimmer kit): a weightless RMS norm on the token embeddings, and the full-attention
 # layers (every 4th, from the sliding pattern) use no rope.
 # SmolLM3 (src/models/smollm3.cpp): every 4th layer (il + 1) % 4 == 0 rotates nothing.
 if arch == "smollm3":
@@ -233,7 +234,7 @@ if ("blk.0.ffn_norm.weight" not in tensors and "blk.0.post_attention_norm.weight
         and "blk.0.post_ffw_norm.weight" not in tensors and not A("ssm.inner_size")):
     cfg["post_norms"] = False
     cfg["ffn_norm_tensor"] = "post_attention_norm"
-# Gemma 3n/4 geometry (overlays/gemma4's gen_llm.py keys), from this GGUF: a reference package of another size
+# Gemma 3n/4 geometry (gen_llm.py's KIT == "gemma4" keys), from this GGUF: a reference package of another size
 # (find_reference.py apply fills keys inspect leaves out) has other KV-sharing, per-layer-embedding and rope values.
 if arch == "gemma4":
     import math
@@ -469,6 +470,11 @@ if _other or len(set(_qkv.values())) > 1 or (any(_qkv.values()) and cfg["attn_ga
 elif _attn and _qkv[_attn[0]]:
     cfg["attn_bias"] = list(_qkv[_attn[0]])
     print(f"attention biases: {cfg['attn_bias']} (added by g_qk_rope_store)")
+# Per-layer RoPE pattern (flint: false = NoPE on the full-attention layers).
+if KIT == "flint":
+    rpat = A("attention.rope_pattern", A("rope_pattern"))
+    if isinstance(rpat, list) and len(rpat) == L:
+        cfg["nope_layers"] = [i for i, r in enumerate(rpat) if not r]
 # Attention sinks (one learned logit per query head, added to the softmax denominator).
 cfg["attn_sinks"] = "blk.0.attn_sinks.weight" in tensors
 # MoE FFN (gen_moe.py) after the leading dense layers: router (f32/bf16), top-k, optional selection bias, shared
@@ -483,8 +489,48 @@ MOE_DEFAULTS = {"qwen3moe": {"gating": 1, "norm_weights": True}, "qwen35moe": {"
                 # nemotron_h_moe: sigmoid (+ exp_probs_b selection bias), up-only experts with LLM_FFN_RELU_SQR
                 "nemotron_h_moe": {"gating": 2, "norm_weights": True, "act": "relu2"},
                 # deepseek2 GGUFs without expert_gating_func: softmax (sigmoid for GLM-4.7 Lite), unnormalized weights
-                "deepseek2": {"gating": 2 if BLOCKS in (47, 48) and vocab == 154880 else 1, "norm_weights": False}}
-if A("expert_count"):
+                "deepseek2": {"gating": 2 if BLOCKS in (47, 48) and vocab == 154880 else 1, "norm_weights": False},
+                # inkling2: sigmoid router with selection bias, normalized weights, LLM_FFN_SITU (betas from the GGUF below)
+                "inkling2": {"gating": 2, "norm_weights": True, "act": "situ"}}
+if KIT == "inkling2":
+    # llama.cpp src/models/inkling2.cpp: block_count counts layer visits (the looped core unrolled), each with its own KV
+    # and conv state; the embedding and head are padded past the vocabulary; no RoPE (relative-position bias instead)
+    _phys = 1 + max(int(n.split(".")[1]) for n in tensors if n.startswith("blk."))
+    cfg["inkling2"] = {"physical_layers": _phys, "loops": A("num_loops", 1), "core_start": A("loop.core_start", 0),
+                       "core_end": A("loop.core_end", 0), "gate_rank": A("loop.gate_rank", 0), "block": A("attn_res.block_size"),
+                       "conv": A("shortconv.l_cache"), "nrel": A("attention.relative_length"), "extent": A("attention.relative_extent"),
+                       "window": A("attention.sliding_window"), "qk_clip": A("attention.qk_clip"), "rel_clip": A("attention.relative_clip"),
+                       "log_floor": A("attention.log_scale_floor"), "log_alpha": A("attention.log_scale_alpha"),
+                       "swa_pattern": [bool(x) for x in A("attention.sliding_window_pattern")]}
+    cfg["vocab"] = A("vocab_size_unpadded") or cfg["vocab"]
+    cfg["logit_softcap"] = A("final_logit_softcapping")
+    cfg["kv_layers"] = L
+    cfg["attn_gate"] = False   # the kit's own attention kernels apply attn_gate, attn_sink_proj and the clips
+    cfg["qk_norm"] = False
+    print(f"inkling2: {L} visits of {_phys} layers (core [{cfg['inkling2']['core_start']}, {cfg['inkling2']['core_end']}) "
+          f"x {cfg['inkling2']['loops']}), vocab {cfg['vocab']} of {vocab} rows")
+if KIT == "lfm2moe":
+    # LFM2 / LFM2-MoE: short-conv layers (head_count_kv == 0) carry a conv history instead of KV;
+    # MoE FFN (sigmoid router + expert bias, normalized top-k weights, gen_moe_lfm.py) after the leading dense layers;
+    # the final norm is token_embd_norm.
+    cfg["shortconv_layers"] = [i for i in range(L) if isinstance(kv, list) and kv[i] == 0]
+    cfg["shortconv"] = {"l_cache": A("shortconv.l_cache", 3)}
+    cfg["kv_layers"] = L - len(cfg["shortconv_layers"])
+    if "token_embd_norm.weight" in tensors:
+        cfg["output_norm_tensor"] = "token_embd_norm.weight"
+    print(f"{arch}: {len(cfg['shortconv_layers'])} short-conv layers + {cfg['kv_layers']} attention layers")
+    # LFM3 (llama.cpp src/models/lfm3.cpp) over LFM2: a kernel-7 short conv (shortconv.l_cache) and sandwich norms
+    # (post_attention_norm, post_ffw_norm) at the model's rms eps; its per-head gate and sliding-layer rope base are the
+    # generator's (attn_gate "per_head", rope_theta_swa).
+    if arch == "lfm3" and cfg["post_norms"]:
+        cfg["post_norm_eps"] = cfg["rms_eps"]
+if A("expert_count") and KIT == "lfm2moe":
+    cfg["moe"] = {"experts": A("expert_count"), "used": A("expert_used_count"), "ffn": A("expert_feed_forward_length"),
+                  "leading_dense": A("leading_dense_block_count", 0), "gating": A("expert_gating_func", 1),
+                  "norm_weights": bool(A("expert_weights_norm", arch in ("lfm2moe",))),
+                  "probs_bias": any(k.endswith("exp_probs_b.bias") for k in tensors)}
+    print("moe:", cfg["moe"])
+if A("expert_count") and KIT != "lfm2moe":
     d = MOE_DEFAULTS.get(arch, {})
     # granitemoe has no expert_feed_forward_length: feed_forward_length is the expert width
     cfg["moe"] = {"experts": A("expert_count"), "used": A("expert_used_count"),
@@ -494,6 +540,8 @@ if A("expert_count"):
                   "scale": A("expert_weights_scale", 1.0) or 1.0,
                   "probs_bias": any(k.endswith("exp_probs_b.bias") for k in tensors)}
     cfg["moe"].update({k: v for k, v in d.items() if k in ("act", "swiglu_alpha", "swiglu_limit")})
+    if cfg["moe"].get("act") == "situ":   # beta tanh(g / beta) sigmoid(g) * linear_beta tanh(u / linear_beta)
+        cfg["moe"].update(situ_beta=A("activation.situ_beta"), situ_linear_beta=A("activation.situ_linear_beta"))
     _ld = cfg["moe"]["leading_dense"]
     if f"blk.{_ld}.ffn_gate_inp.bias" in tensors:   # the router's own bias, added to its logits (gen_moe gating 3)
         cfg["moe"]["router_bias"] = True
@@ -537,7 +585,17 @@ def generation_block(tpl):
     return tpl[i:i + 300] if i >= 0 else ""
 
 
-if template:
+# muse-glimmer's ATEM channel format is beyond derive(): the hand-written block (chat/atem.json), verified like a derived one.
+if KIT == "glimmer" and template:
+    _bos = tokens[field("tokenizer.ggml.bos_token_id")] if field("tokenizer.ggml.bos_token_id") is not None else ""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat", "atem.json"), encoding="utf-8") as _f:
+        cfg["chat"] = json.load(_f)
+    _results = chat_probe.verify(template, cfg["chat"], _bos)
+    for name, ok, detail in _results:
+        print("chat", "OK  " if ok else "SKIP" if ok is None else "FAIL", name, "-", detail)
+    if any(ok is False for _, ok, _ in _results):
+        print("WARNING: chat/atem.json does not reproduce the template (FAIL above); fix it by hand")
+elif template:
     try:
         bos_text = tokens[field("tokenizer.ggml.bos_token_id")] if field("tokenizer.ggml.bos_token_id") is not None else ""
         chat, notes = chat_probe.derive(template, bos_text, eos_text)
@@ -557,6 +615,9 @@ if template:
         for name, ok, detail in results:
             print("chat", "OK  " if ok else "SKIP" if ok is None else "FAIL", name, "-", detail)
         cfg["chat"] = chat
+        if chat["call_format"] == "harmony":   # generation also ends at <|call|> (llama.cpp's harmony EOG ids)
+            cfg["extra_eos_ids"] = sorted(set(cfg["extra_eos_ids"]) | {tokens.index(s) for s in ("<|call|>", "<|return|>")
+                                                                       if s in tokens and tokens.index(s) != eos})
         if chat["call_format"] == "json" and "<|python_tag|>" in tokens:
             # Llama 3.1 opens a call with <|python_tag|> (the template never prints it). Kept in the decoded text
             # (nonspecial) so complete_text stores the turn as generated: the KV row then matches the canonical
@@ -572,12 +633,26 @@ if template:
             print("WARNING: the derived chat block does not reproduce the template (FAIL above); fix it by hand")
     except (chat_probe.ProbeError, ValueError, KeyError, TypeError, jinja2.TemplateError) as e:
         print("WARNING: chat template not derivable automatically:", e)
+if KIT == "flint":
+    # End-of-generation ids from the GGUF (<|end_of_text|>, <|user|>, <|observation|>, <|developer|>).
+    eog = field("tokenizer.ggml.eog_token_ids")
+    if isinstance(eog, list):
+        cfg["extra_eos_ids"] = sorted(set(cfg["extra_eos_ids"]) | {int(i) for i in eog if int(i) != eos})
+    # Flint's turns have no closing token: a reply ends where the next turn opens (a GGUF without eog_token_ids leaves
+    # them out). After tool calls that is the tool-result opener, after an answer the user turn.
+    cfg["extra_eos_ids"] = sorted(set(cfg["extra_eos_ids"]) | {tokens.index(t) for t in ("<|user|>", "<|observation|>", "<|developer|>")
+                                                                 if t in tokens} - {eos})
+    if cfg["chat"] is not None:
+        cfg["chat"].update(stop_after_calls="<|observation|>", stop_after_answer="<|user|>")
+    # A chat format without a message suffix needs a terminal marker: the EOS token text.
+    if cfg["chat"] is not None and not cfg["chat"].get("terminal") and eos is not None:
+        cfg["chat"]["terminal"] = tokens[eos]
 fmts = sorted({v["type"] for k, v in tensors.items() if k.endswith(".weight") and len(v["shape"]) == 2})
 print(f"{cfg['name']}: arch={arch} L={L} H={H} heads={heads}/{cfg['kv_heads']} d={head_dim} ffn={cfg['ffn']} vocab={vocab} formats={fmts}")
 unsupported = [f for f in fmts if f not in formats.DECODES]   # what gen_llm.py decodes (formats.py)
 if unsupported and not CATALOG:
     print("WARNING: no kernels for", unsupported, "- add dequant helpers")
-# Gemma 4's global layers (head_dim 512) take overlays/gemma4's attention.
+# Gemma 4's global layers (head_dim 512) take gen_llm.py's gemma4 attention (gen_flash2s.py at head_dim 512).
 if (head_dim % 32 or head_dim > 256) and not (arch == "gemma4" and head_dim == 512) and not CATALOG:
     print("WARNING: head_dim", head_dim, "is not a multiple of 32 at most 256: the attention kernels support only those")
 if cfg["heads"] > 16 * cfg["kv_heads"] and not CATALOG:
@@ -588,5 +663,7 @@ if cfg["chat"] is None:
     print("WARNING: no chat block; fill it by hand from tokenizer.chat_template (fields: see chat_probe.py)")
 if CATALOG:
     print("NOTE: ported from a catalog package (catalog/): the generator's kernel coverage was not checked")
+import model_config  # noqa: E402
+model_config.check(cfg, out)
 json.dump(cfg, open(out, "w"), indent=1)
 print("wrote", out)

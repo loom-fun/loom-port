@@ -342,10 +342,11 @@ def main():
     out = a.output or a.out
     if not out:
         sys.exit("usage: inspect_safetensors.py SOURCE OUT.json (or -o OUT.json)")
+    import model_config
+    model_config.check(cfg, out)
     json.dump(cfg, open(out, "w"), indent=1)
     print("wrote", out)
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, HERE)
     main()

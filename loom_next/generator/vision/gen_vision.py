@@ -354,14 +354,16 @@ def gemm(fmt, K, N, mode="store"):
     if (K % 64 or N % 64) and mode == "store":
         return gemm_any(fmt, K, N)
     assert K % 64 == 0 and N % 64 == 0, (K, N)
-    base = f"{_gg.PREFIX}_gemm_{fmt}_{mode}"; name = f"v_gemm_{fmt}_{mode}_{K}x{N}"
-    s = _gg.gemm(fmt, mode).replace(base, name)
-    s = s.replace("range(%rows_arg, 64, 8192)", f"range(%rows_arg, 64, {MAXROWS})")
-    s = re.sub(r"%k = index.assume %k_arg \[[^\]]*\] : index", f"%k = index.constant {K} : index", s)
-    s = re.sub(r"%n = index.assume %n_arg \[[^\]]*\] : index", f"%n = index.constant {N} : index", s)
-    # the config region computes tiles from %n: make it constant too
-    s = s.replace("  %out_tiles = index.div %n, %c64 : index", f"  %n_const = index.constant {N} : index\n  %out_tiles = index.div %n_const, %c64 : index", 1)
-    return name, _rdna4.with_twins(s)
+    name = f"v_gemm_{fmt}_{mode}_{K}x{N}"
+
+    def emit(T):
+        s = _gg.gemm(fmt, mode, T=T, name=name)
+        s = s.replace("range(%rows_arg, 64, 8192)", f"range(%rows_arg, 64, {MAXROWS})")
+        s = re.sub(r"%k = index.assume %k_arg \[[^\]]*\] : index", f"%k = index.constant {K} : index", s)
+        s = re.sub(r"%n = index.assume %n_arg \[[^\]]*\] : index", f"%n = index.constant {N} : index", s)
+        # the config region computes tiles from %n: make it constant too
+        return s.replace("  %out_tiles = index.div %n, %c64 : index", f"  %n_const = index.constant {N} : index\n  %out_tiles = index.div %n_const, %c64 : index", 1)
+    return name, _rdna4.with_rdna4(emit)
 
 def row_scale(K=8):
     """Row-scaled F16 copy of rows K wide (K a multiple of 8; else a variant for multiples of 4)."""

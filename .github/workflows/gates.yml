@@ -1,0 +1,27 @@
+name: Regression gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install gguf numpy tokenizers requests jinja2 huggingface_hub pytest
+
+      - name: evaluate --use all, evaluate as port, the Quark safetensors package
+        run: python -m pytest tests -v
