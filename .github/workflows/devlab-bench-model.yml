@@ -51,8 +51,11 @@ jobs:
           --drafted "${{ inputs.drafted }}" --llama-spec "$LLAMA_SPEC" -o "$WORK/experiment.json"
       - name: devlab_perf.sh
         run: timeout 270m bash loom-skills/.github/scripts/devlab_perf.sh "$WORK/experiment.json" bench
-      - name: every step passed
-        run: python3 .github/scripts/devlab_bench.py check "$WORK/bench/out"
+      # step names read by devlab_bench.py schedule: a failed card step blocks the card, anything else is retried
+      - name: card steps passed
+        run: python3 .github/scripts/devlab_bench.py check "$WORK/bench/out" --steps card
+      - name: llama.cpp steps passed
+        run: python3 .github/scripts/devlab_bench.py check "$WORK/bench/out" --steps llama
       - uses: actions/upload-artifact@v4
         if: always()
         with:

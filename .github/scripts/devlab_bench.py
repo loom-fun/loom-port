@@ -6,7 +6,9 @@
       performance session (info.json devices.strix-halo.performance.sessions[].programs_sha256 against card_lib
       programs_sha256 of the repo's program/ files). A card updated on the Hub has new programs, so it needs a session
       again. Skipped: a card with a devlab-bench-model run queued or running, and a card whose current programs already
-      have a run whose bench job failed (a run that only failed in publish is started again, once: PUBLISH_RETRIES).
+      have a run that failed in a Loom step of the bench. A run that failed only in publish is started again once
+      (PUBLISH_RETRIES); one that failed elsewhere (runner lost, a download, llama.cpp) twice, each INFRA_WAIT after the
+      failure (INFRA_RETRIES).
       Reference set first, then target set, by name. Dispatches devlab-bench-model.yml for up to --max
       cards, fewer while earlier runs still wait for a runner (one runner per card: at most --max runs waiting and at
       most --limit runs not finished, so never more than --limit DevLab runners taken).
@@ -14,13 +16,14 @@
                   [--llama-spec matched|none|ARGS] -o EXP.json
       The devlab_perf.sh experiment of one card: loom-fleet reference/publish.md step 3, the standard card job. A card
       not in loom-skills' drafting classification gets its own drafting as llama.cpp arguments (llama_spec).
-  devlab_bench.py check OUT
-      Exit 1 unless every step of the job's summary.json passed.
+  devlab_bench.py check OUT [--steps card|llama]
+      Exit 1 unless every step of the job's summary.json passed (with --steps: only Loom's steps, or only llama.cpp's).
   devlab_bench.py ingest --skills DIR --repo ORG/NAME --revision SHA --out OUT --run ID --url URL --llamacpp BUILD
       make_info.py perf on the job's files, make_info.py build --from-info, render_card.py, and a card-only upload
       (README.md, info.json, REPORT.md) on top of SHA: refused if the repo moved since (its new programs get a new job).
 """
 import argparse
+import datetime
 import functools
 import glob
 import json
@@ -42,6 +45,10 @@ FAST_WEIGHTS = 2_500_000_000      # decode above ~100 tok/s on a Strix Halo: 6 s
 WAITING = ("queued", "waiting", "pending", "requested")
 FAILED = ("failure", "timed_out", "startup_failure")
 PUBLISH_RETRIES = 1   # runs started again after one that measured the card and failed only in publish
+INFRA_RETRIES = 2     # runs started again after ones that failed outside Loom's steps (failure_kind "infra")
+INFRA_WAIT = datetime.timedelta(hours=2)   # after an infra failure: an outage does not use up INFRA_RETRIES at once
+# devlab-bench-model.yml bench steps whose failure is the card's ("every step passed": the runs before the split)
+CARD_STEPS = {"card steps passed", "every step passed"}
 LOOM_NEXT_TEXT = re.compile(r"generated (on an .*? )?with the \[loom-skills\]\([^)]*\) workflow\.")
 LOOM_NEXT = ("generated with [loom-next](https://github.com/loom-fun/loom-next) (the generator alone, no LLM in "
              "the loop).")
@@ -86,24 +93,45 @@ def bench_runs():
         page += 1
 
 
-def failed_keys(runs):
-    """The (repo, programs[:16]) not started again: a failed run whose bench job failed (the card's failure), or more
-    than PUBLISH_RETRIES failed runs that measured the card and failed only in publish (the ingest's or the upload's
-    failure, retried in case it was fixed since)."""
-    out = set()
+def failure_kind(run):
+    """"card": a Loom step of the bench failed; "publish": the bench passed and the ingest or the upload failed;
+    "infra": anything else (the runner lost, devlab_perf.sh failed or timed out fetching or serving, llama.cpp's steps)."""
+    jobs = {j["name"]: j for j in gh(f"actions/runs/{run['id']}/jobs")["jobs"]}
+    bench = jobs.get("bench") or {}
+    if bench.get("conclusion") == "success":
+        return "publish"
+    failed = {s["name"] for s in bench.get("steps") or [] if s.get("conclusion") == "failure"}
+    return "card" if failed & CARD_STEPS else "infra"
+
+
+def failure_states(runs, now):
+    """{(repo, programs[:16]): (state, why)} of the cards whose current programs have failed runs. state "blocked": not
+    started again (a card failure, more than PUBLISH_RETRIES publish-only failures or more than INFRA_RETRIES infra
+    failures); "wait": an infra failure less than INFRA_WAIT ago; "retry": started again."""
+    out = {}
     for k, rs in runs.items():
-        publish_only = 0
-        for r in rs:
-            if r["conclusion"] not in FAILED:
-                continue
-            jobs = {j["name"]: j["conclusion"] for j in gh(f"actions/runs/{r['id']}/jobs")["jobs"]}
-            if jobs.get("bench") != "success":
-                out.add(k)
-                break
-            publish_only += 1
-        if publish_only > PUBLISH_RETRIES:
-            out.add(k)
+        fails = sorted((r for r in rs if r["conclusion"] in FAILED), key=lambda r: r["updated_at"])
+        if not fails:
+            continue
+        kinds = [failure_kind(r) for r in fails]
+        publish, infra = kinds.count("publish"), kinds.count("infra")
+        if "card" in kinds:
+            out[k] = ("blocked", "failed on these programs")
+        elif publish > PUBLISH_RETRIES:
+            out[k] = ("blocked", f"failed in publish {publish} times on these programs")
+        elif infra > INFRA_RETRIES:
+            out[k] = ("blocked", f"failed {infra} times on these programs (infra retries used up)")
+        elif kinds[-1] == "infra" and (after := iso(fails[-1]["updated_at"]) + INFRA_WAIT) > now:
+            out[k] = ("wait", f"infra failure {infra} of {INFRA_RETRIES}, retry after {after:%H:%M} UTC")
+        elif kinds[-1] == "infra":
+            out[k] = ("retry", f"retry {infra} of {INFRA_RETRIES}: the last run failed outside Loom's steps")
+        else:
+            out[k] = ("retry", f"retry {publish} of {PUBLISH_RETRIES}: the last run failed in publish only")
     return out
+
+
+def iso(s):
+    return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
 @functools.lru_cache(None)
@@ -193,22 +221,21 @@ def cmd_schedule(a):
     waiting = sum(r["status"] in WAITING for rs in runs.values() for r in rs)
     active = sum(r["status"] != "completed" for rs in runs.values() for r in rs)
     busy = {repo for repo, _ in in_flight}
-    failed = failed_keys(runs)
-    need, skipped, retried = [], [], []
+    states = failure_states(runs, datetime.datetime.now(datetime.timezone.utc))
+    need, skipped, retried = [], [], {}
     for repo, (rank, _) in sorted(cards.items(), key=lambda kv: (kv[1][0], kv[0].lower())):
         c = cache.get(repo)
         if not c or not c["programs"] or c["programs"] in c["measured"]:
             continue
-        key = (repo, c["programs"][:16])
+        state, why = states.get((repo, c["programs"][:16]), (None, None))
         if repo in busy:
             skipped.append((repo, "queued or running"))
-        elif key in failed:
-            skipped.append((repo, "failed on these programs"))
-        elif key in runs and any(r["conclusion"] in FAILED for r in runs[key]):
-            need.append(repo)
-            retried.append(repo)
+        elif state in ("blocked", "wait"):
+            skipped.append((repo, why))
         else:
             need.append(repo)
+            if state == "retry":
+                retried[repo] = why
     slots = max(0, min(a.max - waiting, a.limit - active))
     pick = need[:slots]
     nm, fallback = nightly(a.skills), llamacpp_fallback(a.skills)
@@ -221,7 +248,7 @@ def cmd_schedule(a):
                   "fast": str(int(c["weights"] < FAST_WEIGHTS)), "drafted": str(int(c["drafted"])),
                   "llama_spec": c["llama_spec"], "set": TAGS[cards[repo][0]]}
         lines.append(f"- {repo} ({inputs['set']}, programs {c['programs'][:12]}, llama.cpp {inputs['llamacpp']}, "
-                     f"llama_spec {c['llama_spec']})" + (" (retry: the last run failed in publish only)" if repo in retried else ""))
+                     f"llama_spec {c['llama_spec']})" + (f" ({retried[repo]})" if repo in retried else ""))
         if not a.dry_run:
             gh(f"actions/workflows/{WORKFLOW}/dispatches", "POST", {"ref": a.ref, "inputs": inputs})
     lines += [f"- skipped {repo}: {why}" for repo, why in skipped]
@@ -245,6 +272,8 @@ def cmd_experiment(a):
 
 def cmd_check(a):
     res = json.load(open(os.path.join(a.out, "summary.json")))["results"]
+    if a.steps:
+        res = {k: v for k, v in res.items() if k.startswith("llama") == (a.steps == "llama")}
     bad = {k: v for k, v in res.items() if re.match(r"(FAIL|ERROR|not supported)", str(v), re.I) or "FAIL" in str(v)[:40]}
     for k, v in res.items():
         print(f"{k}: {v}")
@@ -329,6 +358,7 @@ def main():
     e.add_argument("--llama-spec", default="matched", help='"matched", "none" or explicit llama.cpp drafting arguments')
     c = sub.add_parser("check")
     c.add_argument("out")
+    c.add_argument("--steps", choices=("card", "llama"), help="only Loom's steps or only llama.cpp's (default: all)")
     i = sub.add_parser("ingest")
     for k in ("--skills", "--repo", "--revision", "--out", "--run", "--url", "--llamacpp"):
         i.add_argument(k, required=True)
