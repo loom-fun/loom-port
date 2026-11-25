@@ -153,6 +153,6 @@
       [`${Math.round(C.wall_seconds / 60)} min`, `whole target set, ${C.jobs} at a time: one ported model every ${C.seconds.per_model_wall} s`],
     ]) + staleNote('coverage')
       + `<div class="panel chart-panel"><div class="panel-head"><span>port time per ported model · ${step} s bins</span><span>${s.length} models</span></div><div class="chart-body"><svg class="chart" viewBox="0 0 ${W} ${Hh}">${yt}${bars}<line class="med med-live" x1="${med}" x2="${med}" y1="${m.t}" y2="${Hh - m.b}"/><text class="hv-lab" x="${med + 6}" y="${m.t + 12}">median ${sec(C.seconds.median)}</text>${xt}</svg></div></div>`
-      + `<p class="fine">Runner: ${esc((C.machine || 'DevLab Strix Halo').split('\n').slice(-2).join(' · '))}. Rewriting the stack in C should cut this in half or more (report.md's estimate, not measured).</p>`;
+      + `<p class="fine">Runner: DevLab Strix Halo${C.machine ? ` (${esc(C.machine.split('\n').filter(l => /^(Model name|CPU\(s\)):/.test(l)).join(' · '))})` : ''}. Rewriting the stack in C should cut this in half or more (report.md's estimate, not measured).</p>`;
   }
 })();

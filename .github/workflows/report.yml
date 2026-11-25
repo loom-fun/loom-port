@@ -32,27 +32,33 @@ concurrency:
 
 jobs:
   reference:
+    # all: with every validated input (the regression check); port: exactly what port builds
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: all, use: all}
+          - {name: port, use: ""}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install gguf numpy tokenizers requests jinja2 huggingface_hub
-      - name: evaluate --use all (the regression check)
-        run: mkdir -p reference && python -m loom_next evaluate --use all --out "$RUNNER_TEMP/all" | tee reference/evaluate_all.txt
-      - name: evaluate (exactly what port builds)
-        run: python -m loom_next evaluate --out "$RUNNER_TEMP/port" | tee reference/evaluate_port.txt
+      - name: evaluate ${{ matrix.use && format('--use {0}', matrix.use) || '' }}
+        run: >-
+          mkdir -p reference && python -m loom_next evaluate --jobs "$(nproc)" ${{ matrix.use && format('--use {0}', matrix.use) || '' }}
+          --out "$RUNNER_TEMP/out" | tee reference/evaluate_${{ matrix.name }}.txt
       - name: collect
         run: |
-          cp "$RUNNER_TEMP/all/evaluate.json" reference/evaluate_all.json
-          cp "$RUNNER_TEMP/port/evaluate.json" reference/evaluate_port.json
+          cp "$RUNNER_TEMP/out/evaluate.json" reference/evaluate_${{ matrix.name }}.json
           cp loom_next/support.json reference/
-          { echo '```'; tail -n 8 reference/evaluate_all.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; tail -n 7 reference/evaluate_${{ matrix.name }}.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: report-reference
+          name: report-reference-${{ matrix.name }}
           path: reference
           retention-days: 30
 
@@ -85,7 +91,7 @@ jobs:
         run: |
           mkdir -p coverage
           cp "$WORK/coverage.json" coverage/
-          { nproc; uname -a; lscpu | grep -E 'Model name|^CPU\(s\)' || true; } > coverage/machine.txt
+          { lscpu | grep -E '^(Model name|CPU\(s\)):' | sed 's/  */ /g' || true; } > coverage/machine.txt
       - uses: actions/upload-artifact@v4
         with:
           name: report-coverage
@@ -119,7 +125,7 @@ jobs:
 
   publish:
     needs: [reference, coverage, hub]
-    if: always() && (github.event_name == 'schedule' || inputs.publish)
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'push' || inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

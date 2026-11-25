@@ -5,8 +5,8 @@ job failed (or didn't run) keeps its previous value and its previous run, so the
 
     python docs/build_data.py --artifacts DIR --run-url URL --commit SHA [--results reference=success,...]
 
-DIR holds the downloaded artifacts: report-reference/ (evaluate_all.json, evaluate_port.json, support.json),
-report-coverage/ (coverage.json, machine.txt) and report-hub/ (hub.json).
+DIR holds the downloaded artifacts: report-reference-all/ (evaluate_all.json, support.json), report-reference-port/
+(evaluate_port.json), report-coverage/ (coverage.json, machine.txt) and report-hub/ (hub.json).
 """
 import argparse
 import datetime
@@ -48,7 +48,8 @@ def evaluate_summary(results, support):
 
 
 def reference(d):
-    a, p, sup = (load(os.path.join(d, f)) for f in ("evaluate_all.json", "evaluate_port.json", "support.json"))
+    a, p = load(os.path.join(f"{d}-all", "evaluate_all.json")), load(os.path.join(f"{d}-port", "evaluate_port.json"))
+    sup = load(os.path.join(f"{d}-all", "support.json"))
     if a is None or p is None or sup is None:
         return None
     sup = sup["models"]
