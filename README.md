@@ -176,8 +176,10 @@ own DevLab Strix Halo runner. That run measures Loom and llama.cpp on the same m
 `devlab_perf.sh`, adds the numbers to the card with loom-skills' card tools, and uploads the card. No LLM is involved.
 No new run starts while 20 runs are queued or running, so it never takes more than 20 DevLab machines.
 
-A card is not started again while its run is queued or running, or after a run failed on the same programs. When a card
-is uploaded with new programs, it is measured again. A cancelled run doesn't count as a failure, so it is retried.
+A card is not started again while its run is queued or running, or after a run's measurement (its `bench` job) failed
+on the same programs. When a card is uploaded with new programs, it is measured again. A cancelled run doesn't count as
+a failure, so it is retried. Neither does a run that measured the card but failed to publish it (its `publish` job): the
+card is measured once more, in case the upload was fixed since, and skipped only if that run fails to publish too.
 `gh workflow run devlab-bench.yml -f dry_run=true` lists what would start.
 
 ### The report page

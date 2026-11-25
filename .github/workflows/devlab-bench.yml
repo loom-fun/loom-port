@@ -2,7 +2,8 @@ name: devlab-bench
 # Every 15 minutes: find the loom-draft cards whose current programs have no Strix Halo (gfx1151) performance session and
 # start devlab-bench-model.yml for up to 10 of them, one DevLab runner each, never more than 20 runs not finished
 # (.github/scripts/devlab_bench.py schedule:
-# reference set first, then target set; a card queued, running, or failed on its current programs is not started again).
+# reference set first, then target set; a card queued, running, or whose bench job failed on its current programs is not
+# started again; a card measured whose run failed only in publish is started again once).
 on:
   schedule:
     - cron: "*/15 * * * *"
