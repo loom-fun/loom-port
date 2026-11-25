@@ -61,8 +61,6 @@ def main():
     gr.add_argument("--ranks", default="", help="only these ranks of the list, comma-separated")
     gr.add_argument("--jobs", type=int, default=10)
     gr.add_argument("--timeout", type=int, default=900)
-    gq = gs.add_parser("quark", help="rebuild the published safetensors package (Quark MXFP4) and compare its kernels")
-    gq.add_argument("--out", default="out/quark-gate")
     gc = gs.add_parser("compare")
     gc.add_argument("base")
     gc.add_argument("new")

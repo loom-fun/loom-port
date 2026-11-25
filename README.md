@@ -32,9 +32,11 @@ minute. If not, it stops and lists exactly what an LLM or a human needs to do.
 
 loom-next talks about two groups of models. They do different jobs, so it helps to keep the names apart.
 
-* **The reference set: the 68 models in `corpus/`.** Every one of them was run on a GPU and passed the kernel tests
-  and the gates against llama.cpp: the 52 published on loom-fun and 16 that loom-next validated itself. They are listed
-  in `loom_next/support.json`. This is the set loom-next trusts, and the set to maintain. `port` builds a new model on
+* **The reference set: the 69 models in `corpus/`.** Every one of them was run on a GPU and passed the kernel tests
+  and the gates against llama.cpp: the 52 published on loom-fun and 17 that loom-next validated itself. The one
+  exception is Inkling-2-Mini. Its compare gate ran 22 of 24 prompts, because the server refused the two longest
+  documents for lack of memory on the shared test machine; its evidence in `loom_next/support.json` says so. They are
+  all listed in `loom_next/support.json`. This is the set loom-next trusts, and the set to maintain. `port` builds a new model on
   its own only when everything that model needs is already in a reference model, and `evaluate` checks that every
   reference model still builds exactly as validated.
 * **The target set: the popular Hugging Face models loom-next aims to cover** (a list of 500, 478 of them distinct).
@@ -196,7 +198,7 @@ folder `/docs`, which has to be enabled once in the repo settings.
 
 ```bash
 python -m loom_next evaluate              # each model built exactly as port would build it
-python -m loom_next evaluate --use all    # with every validated input: the regression check, 68/68
+python -m loom_next evaluate --use all    # with every validated input: the regression check, 69/69
 ```
 
 Both rebuild the reference set, every model of `loom_next/support.json`: the 52 published ones and the 16 ports
