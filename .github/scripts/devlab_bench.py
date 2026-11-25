@@ -6,7 +6,8 @@
       performance session (info.json devices.strix-halo.performance.sessions[].programs_sha256 against card_lib
       programs_sha256 of the repo's program/ files). A card updated on the Hub has new programs, so it needs a session
       again. Skipped: a card with a devlab-bench-model run queued or running, and a card whose current programs already
-      have a failed run. Reference set first, then target set, by name. Dispatches devlab-bench-model.yml for up to --max
+      have a run whose bench job failed (a run that only failed in publish is started again, once: PUBLISH_RETRIES).
+      Reference set first, then target set, by name. Dispatches devlab-bench-model.yml for up to --max
       cards, fewer while earlier runs still wait for a runner (one runner per card: at most --max runs waiting and at
       most --limit runs not finished, so never more than --limit DevLab runners taken).
   devlab_bench.py experiment --repo ORG/NAME --revision SHA --memory-bytes N --llamacpp BUILD --fast 0|1 --drafted 0|1
@@ -40,6 +41,7 @@ DEFAULT_MEMORY = 80_000_000_000   # port's packages are sized for 75 GiB (the St
 FAST_WEIGHTS = 2_500_000_000      # decode above ~100 tok/s on a Strix Halo: 6 sessions and --repeat-rows 3 (publish.md step 3)
 WAITING = ("queued", "waiting", "pending", "requested")
 FAILED = ("failure", "timed_out", "startup_failure")
+PUBLISH_RETRIES = 1   # runs started again after one that measured the card and failed only in publish
 LOOM_NEXT_TEXT = re.compile(r"generated (on an .*? )?with the \[loom-skills\]\([^)]*\) workflow\.")
 LOOM_NEXT = ("generated with [loom-next](https://github.com/loom-fun/loom-next) (the generator alone, no LLM in "
              "the loop).")
@@ -82,6 +84,26 @@ def bench_runs():
         if len(got) < 100:
             return runs
         page += 1
+
+
+def failed_keys(runs):
+    """The (repo, programs[:16]) not started again: a failed run whose bench job failed (the card's failure), or more
+    than PUBLISH_RETRIES failed runs that measured the card and failed only in publish (the ingest's or the upload's
+    failure, retried in case it was fixed since)."""
+    out = set()
+    for k, rs in runs.items():
+        publish_only = 0
+        for r in rs:
+            if r["conclusion"] not in FAILED:
+                continue
+            jobs = {j["name"]: j["conclusion"] for j in gh(f"actions/runs/{r['id']}/jobs")["jobs"]}
+            if jobs.get("bench") != "success":
+                out.add(k)
+                break
+            publish_only += 1
+        if publish_only > PUBLISH_RETRIES:
+            out.add(k)
+    return out
 
 
 @functools.lru_cache(None)
@@ -171,8 +193,8 @@ def cmd_schedule(a):
     waiting = sum(r["status"] in WAITING for rs in runs.values() for r in rs)
     active = sum(r["status"] != "completed" for rs in runs.values() for r in rs)
     busy = {repo for repo, _ in in_flight}
-    failed = {k for k, rs in runs.items() if any(r["conclusion"] in FAILED for r in rs)}
-    need, skipped = [], []
+    failed = failed_keys(runs)
+    need, skipped, retried = [], [], []
     for repo, (rank, _) in sorted(cards.items(), key=lambda kv: (kv[1][0], kv[0].lower())):
         c = cache.get(repo)
         if not c or not c["programs"] or c["programs"] in c["measured"]:
@@ -182,6 +204,9 @@ def cmd_schedule(a):
             skipped.append((repo, "queued or running"))
         elif key in failed:
             skipped.append((repo, "failed on these programs"))
+        elif key in runs and any(r["conclusion"] in FAILED for r in runs[key]):
+            need.append(repo)
+            retried.append(repo)
         else:
             need.append(repo)
     slots = max(0, min(a.max - waiting, a.limit - active))
@@ -196,7 +221,7 @@ def cmd_schedule(a):
                   "fast": str(int(c["weights"] < FAST_WEIGHTS)), "drafted": str(int(c["drafted"])),
                   "llama_spec": c["llama_spec"], "set": TAGS[cards[repo][0]]}
         lines.append(f"- {repo} ({inputs['set']}, programs {c['programs'][:12]}, llama.cpp {inputs['llamacpp']}, "
-                     f"llama_spec {c['llama_spec']})")
+                     f"llama_spec {c['llama_spec']})" + (" (retry: the last run failed in publish only)" if repo in retried else ""))
         if not a.dry_run:
             gh(f"actions/workflows/{WORKFLOW}/dispatches", "POST", {"ref": a.ref, "inputs": inputs})
     lines += [f"- skipped {repo}: {why}" for repo, why in skipped]
