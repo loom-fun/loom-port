@@ -37,7 +37,7 @@
     H && H.target && H.target.measured
       ? fig(times(H.target.speedup_median), 'vs llama.cpp', `median speedup over llama.cpp ROCm on a Strix Halo, across ${H.target.measured} measured models (faster on ${H.target.faster}).`)
       : fig('–', 'vs llama.cpp', 'awaiting DevLab measurements of the target models.', true),
-    C ? fig(sec(C.seconds.median), 'per model', `median port time on a Strix Halo, ${C.jobs} at a time. Slowest: ${sec(C.seconds.max)}.`)
+    C ? fig(sec(C.seconds.median), 'per model', `median time it takes to port a model end-to-end to loom.`)
       : fig('–', 'per model', 'awaiting the coverage run.', true),
   ].join('');
   const stamps = ['reference', 'coverage', 'hub'].map(k => !D[k] ? `${k} <span class="faint">not run yet</span>`
@@ -139,12 +139,17 @@
   if (!C || !C.seconds.all.length) {
     $('timeBody').innerHTML = awaiting('the coverage run');
   } else {
-    const s = C.seconds.all, step = 5, nb = Math.ceil((Math.max(...s) + 0.01) / step);
+    const NICE = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
+    const s = C.seconds.all, hiS = Math.max(...s) + 1e-6;
+    const step = NICE.find(w => hiS / w <= 40) || NICE[NICE.length - 1], nb = Math.ceil(hiS / step);
+    const fmt = v => `${+v.toFixed(2)}`;
     const bins = Array.from({ length: nb }, (_, i) => s.filter(v => v >= i * step && v < (i + 1) * step).length);
     const W = 1000, Hh = 220, m = { l: 36, r: 8, t: 10, b: 28 }, bw = (W - m.l - m.r) / nb, top = Math.max(...bins);
     const y = v => Hh - m.b - v / top * (Hh - m.t - m.b);
-    const bars = bins.map((n, i) => `<rect class="sc-loom" x="${m.l + i * bw + 1}" y="${y(n)}" width="${Math.max(1, bw - 2)}" height="${Hh - m.b - y(n)}"><title>${i * step}-${(i + 1) * step} s: ${n} models</title></rect>`).join('');
-    const xt = bins.map((_, i) => (i % Math.ceil(nb / 12) ? '' : `<text class="ax-t" x="${m.l + i * bw}" y="${Hh - 10}">${i * step}s</text>`)).join('');
+    const bars = bins.map((n, i) => `<rect class="sc-loom" x="${m.l + i * bw + 1}" y="${y(n)}" width="${Math.max(1, bw - 2)}" height="${Hh - m.b - y(n)}"><title>${fmt(i * step)}-${fmt((i + 1) * step)} s: ${n} models</title></rect>`).join('');
+    const tick = NICE.find(w => w >= step && nb * step / w <= 12) || nb * step;
+    const xt = Array.from({ length: Math.floor(nb * step / tick) + 1 }, (_, i) => i * tick)
+      .map(t => `<text class="ax-t" x="${m.l + t / step * bw}" y="${Hh - 10}" text-anchor="middle">${fmt(t)}s</text>`).join('');
     const med = m.l + C.seconds.median / step * bw;
     const yt = [0, Math.round(top / 2), top].map(v => `<line class="ax-grid" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text class="ax-t" x="${m.l - 6}" y="${y(v) + 3}" text-anchor="end">${v}</text>`).join('');
     $('timeBody').innerHTML = kv([
