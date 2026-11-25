@@ -782,7 +782,9 @@ def small_gemm(program, start=5):
                               "  %tp_b = index.div %tp_a, %c64_tp : index\n  %tp = index.mul %tp_b, %c64_tp : index\n"
                               "  %mm = index.cmp uge, %t, %c5_mm : index\n")
     program = program.replace("index.scale %t, ", "index.scale %tp, ")
-    program = _re.sub(r"scf\.if %gemm \{(\s*)kernel\.launch @g_row_scale_f16", r"scf.if %mm {\1kernel.launch @g_row_scale_f16", program)
+    # (a row scale whose int8 copy the producer writes carries gen_llm.Q8_PRODUCED as its first line)
+    program = _re.sub(r"scf\.if %gemm \{(\s*(?:// int8 copy written by its producer: %\w+\s*)?)kernel\.launch @g_row_scale_f16",
+                      r"scf.if %mm {\1kernel.launch @g_row_scale_f16", program)
     # decode-shaped MoE (gen_llm.moe_routed, int8 expert activations) runs below 64 tokens, but the row-scale site above makes
     # the int8 copy only below %mm: quantize the router input for the 17..63-token epochs too
     program = program.replace("    // moe-hq: %h16q beside the gemm-gap (see gen_draft.small_gemm)\n",
@@ -799,8 +801,11 @@ def first_binding():
 
 
 def _with_taps(program, g):
-    """DFlash: capture the residual stream after each target layer the drafter reads."""
+    """DFlash: capture the residual stream after each target layer the drafter reads (unless the kit's layer program
+    placed the taps itself: gen_inkling2's visits)."""
     import re as _re
+    if "kernel.launch @g_dfl_tap[" in program:
+        return program
     taps = g["dflash_taps"]
     for k, i in enumerate(taps):
         launch = (f"  %tap_slot_{k} = index.constant {k} : index\n"
@@ -966,7 +971,7 @@ def verify_program(program, g):
         body = body.replace(anchor, cap + anchor, 1)
         body = gdn_capture(body)
     # Generic recurrent replay (kits register it in gen_llm.MODEL_PARTS["replay"]; e.g. LFM2 short-conv,
-    # overlays/lfm2moe/gen_sconv.py): {"name", "match": prefix of the trunk launch that reads the
+    # gen_sconv.py): {"name", "match": prefix of the trunk launch that reads the
     # span's inputs, "buffers": [(ssa, f32 width per token)], "replay": f(layer) -> text}. The buffers are
     # captured before every matching launch; after acceptance they are restored and replay(layer) re-runs the
     # state update over the accepted inputs (the %replay packet). The kit's state commit must skip speculative
@@ -993,6 +998,12 @@ def verify_program(program, g):
             out.append(line)
         body = "\n".join(out)
         replays.append((spec, layers))
+    # Kit-owned verification hooks (MODEL_PARTS["verify_hooks"]: {"name", "body": f(text) -> text, "tail": text}): the kit
+    # captures the speculative inputs itself (e.g. inside its state commit, gen_inkling2.verify_hook) and its tail publishes
+    # the accepted ones after g_spec_accept, in the replay section.
+    hooks = (g.get("MODEL_PARTS") or {}).get("verify_hooks", [])
+    for hook in hooks:
+        body = hook["body"](body)
     head_name, hsize = g["head_name"], g["head_size"]
     tail = f"""  %head = command.parameter %weights, "{head_name}" : view<{hsize}xi8>
   %width = config.get @llm.width : index
@@ -1050,6 +1061,8 @@ def verify_program(program, g):
                 tail += (f"  %rl_{spec['name']}_{k}_{bi} = index.constant {k} : index\n"
                          f"  kernel.launch @g_spec_load_w{w}[%t](%t, %rl_{spec['name']}_{k}_{bi}, {buf}, %rc_{spec['name']}_{bi}) : [index](index, index, buffer, buffer)\n")
             tail += spec["replay"](layer)
+    for hook in hooks:
+        tail += hook["tail"]
     if len(tail) > replay_at:   # no replay at all in an anchor-only epoch
         tail = tail[:replay_at] + "  scf.if %not_gated {\n" + tail[replay_at:] + "  }\n"
     tail += "  command.return\n}\n"

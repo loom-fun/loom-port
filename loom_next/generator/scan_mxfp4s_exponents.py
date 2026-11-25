@@ -10,7 +10,6 @@ try:
     import numpy as np
 except ImportError:
     np = None
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_mxfp4s import MXFP4_F8_E_MIN, MXFP4_F8_E_MAX
 
 

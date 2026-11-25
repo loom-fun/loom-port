@@ -14,9 +14,9 @@ g_moe_combine      y[t, H]   = sg[t] * y[t, :] + sum_k wts[t, k] ys[t*KU + k, :]
 """
 import os
 import re
-FMT = {"q4_0": 18, "q4_k": 144, "q5_k": 176, "q6_k": 210, "q8_0": 34, "q5_0": 22, "mxfp4": 17}
+FMT = {"q4_0": 18, "q4_k": 144, "q5_k": 176, "q6_k": 210, "q8_0": 34, "q5_0": 22, "mxfp4": 17, "nvfp4": 36}
 ROUTE_TR = int(__import__("os").environ.get("ROUTE_TR", "0"))   # router tokens per workgroup (0: largest of 1/2/4/8 whose LDS fits 48 KiB)
-SB = {"q4_0": 32, "q4_k": 256, "q5_k": 256, "q6_k": 256, "q8_0": 32, "q5_0": 32, "mxfp4": 32}
+SB = {"q4_0": 32, "q4_k": 256, "q5_k": 256, "q6_k": 256, "q8_0": 32, "q5_0": 32, "mxfp4": 32, "nvfp4": 64}
 GATE_NAME = {1: "softmax(logits)", 2: "sigmoid(logit)", 3: "logit"}   # llama.cpp's expert_gating_func values
 # gating 3 (SOFTMAX_WEIGHT): `bias` is the router's own bias (ffn_gate_inp.bias, added to the logits before the top-k)
 # and the k weights are a softmax over the k picked logits.
@@ -25,10 +25,26 @@ GATE_NAME = {1: "softmax(logits)", 2: "sigmoid(logit)", 3: "logit"}   # llama.cp
 
 
 def act_scalar(act, g, u, out, pre):
-    """Loom lines computing %out = act(%g, %u) on f32 scalars (act: None/"silu" or ("swiglu_oai", alpha, limit))."""
+    """Loom lines computing %out = act(%g, %u) on f32 scalars (act: None/"silu", ("swiglu_oai", alpha, limit) or
+    ("situ", beta, linear_beta): beta tanh(g / beta) sigmoid(g) * lb tanh(u / lb), llama.cpp LLM_FFN_SITU)."""
     if not act or act == "silu":
         return f"""    %{pre}silu = scalar.siluf<afn> {g} : f32
     %{out} = scalar.mulf %{pre}silu, {u} : f32"""
+    if act[0] == "situ":
+        _, beta, lb = act
+        return f"""    %{pre}ib = scalar.constant {1.0 / float(beta)!r} : f32
+    %{pre}b = scalar.constant {float(beta)!r} : f32
+    %{pre}ilb = scalar.constant {1.0 / float(lb)!r} : f32
+    %{pre}lb = scalar.constant {float(lb)!r} : f32
+    %{pre}gs = scalar.mulf {g}, %{pre}ib : f32
+    %{pre}gt = scalar.tanhf<afn> %{pre}gs : f32
+    %{pre}gb = scalar.mulf %{pre}gt, %{pre}b : f32
+    %{pre}sg = scalar.logisticf<afn> {g} : f32
+    %{pre}ga = scalar.mulf %{pre}gb, %{pre}sg : f32
+    %{pre}us = scalar.mulf {u}, %{pre}ilb : f32
+    %{pre}ut = scalar.tanhf<afn> %{pre}us : f32
+    %{pre}ub = scalar.mulf %{pre}ut, %{pre}lb : f32
+    %{out} = scalar.mulf %{pre}ga, %{pre}ub : f32"""
     _, alpha, limit = act
     return f"""    %{pre}lim = scalar.constant {float(limit)!r} : f32
     %{pre}nlim = scalar.constant {-float(limit)!r} : f32
@@ -49,6 +65,21 @@ def act_vector(act, g, u, out, pre, n=8):
     if not act or act == "silu":
         return f"""  %{pre}sg = vector.siluf<afn> {g} : vector<{n}xf32>
   %{out} = vector.mulf %{pre}sg, {u} : vector<{n}xf32>"""
+    if act[0] == "situ":
+        _, beta, lb = act
+        return f"""  %{pre}ib = vector.splatf {1.0 / float(beta)!r} : vector<{n}xf32>
+  %{pre}b = vector.splatf {float(beta)!r} : vector<{n}xf32>
+  %{pre}ilb = vector.splatf {1.0 / float(lb)!r} : vector<{n}xf32>
+  %{pre}lb = vector.splatf {float(lb)!r} : vector<{n}xf32>
+  %{pre}gs = vector.mulf {g}, %{pre}ib : vector<{n}xf32>
+  %{pre}gt = vector.tanhf<afn> %{pre}gs : vector<{n}xf32>
+  %{pre}gb = vector.mulf %{pre}gt, %{pre}b : vector<{n}xf32>
+  %{pre}sg = vector.logisticf<afn> {g} : vector<{n}xf32>
+  %{pre}ga = vector.mulf %{pre}gb, %{pre}sg : vector<{n}xf32>
+  %{pre}us = vector.mulf {u}, %{pre}ilb : vector<{n}xf32>
+  %{pre}ut = vector.tanhf<afn> %{pre}us : vector<{n}xf32>
+  %{pre}ub = vector.mulf %{pre}ut, %{pre}lb : vector<{n}xf32>
+  %{out} = vector.mulf %{pre}ga, %{pre}ub : vector<{n}xf32>"""
     _, alpha, limit = act
     return f"""  %{pre}lim = vector.splatf {float(limit)!r} : vector<{n}xf32>
   %{pre}nlim = vector.splatf {-float(limit)!r} : vector<{n}xf32>
@@ -113,10 +144,12 @@ def scaled(v, ind, scale):
     return "" if scale == 1.0 else f"\n{ind}%{v}_k = scalar.constant {float(scale)!r} : f32\n{ind}%{v}s = scalar.mulf %{v}, %{v}_k : f32"
 
 
-def route_decode(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
+def route_decode(H, E, KU, gating, norm, bias, wty="f32", scale=1.0, logits=False):
     """Decode-shaped epochs (t < 64): one workgroup per token. Router logits (f32 or bf16 weights) into LDS, then a
     parallel top-k: one thread per expert, KU rounds of workgroup max/min-index reductions (flint_router_topk pattern).
-    Each lane reads 32-value chunks: few, wide loads in flight, which suits one latency-bound workgroup."""
+    Each lane reads 32-value chunks: few, wide loads in flight, which suits one latency-bound workgroup.
+    logits: g_moe_topk, the top-k alone over logits[t, E] a matvec wrote (the router matrix spread over E / R
+    workgroups instead of one: Inkling-2 (E 128, H 2304) 21 -> 4 + 4 us per decode layer)."""
     HG = H // 32
     assert E <= 256 and KU <= 8
     U = int(os.environ.get("MOE_ROUTE_U", "4"))   # experts per wave scored together: U independent weight loads in flight
@@ -131,7 +164,7 @@ def route_decode(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
     bias_load = f"""    %b_view = buffer.view %b[%zero] : buffer -> view<{E}xf32>
     %bias_v = view.load %b_view[%be] : view<{E}xf32> -> f32""" if bias else ""
     if gating == 3:   # the biased logit is both the selection score and the weight's logit
-        return _softmax_weight_decode(route_decode(H, E, KU, 2, False, bias, wty))
+        return _softmax_weight_decode(route_decode(H, E, KU, 2, False, bias, wty, logits=logits))
     norm_text = f"""  %min_sum = scalar.constant 6.103515625e-05 : f32
   %wsum = scalar.maxnumf %total, %min_sum : f32""" if norm else "  %wsum = scalar.constant 1.0 : f32"
     # softmax: thread e holds logit e (out of range: -3e38); probabilities over all E experts (workgroup max and
@@ -171,14 +204,30 @@ def route_decode(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
 """ for u in range(U)) + """    }
 """) + """  }
 """
+    scoring = f"""  %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x{HG}x32xf32>
+  %w_view = buffer.view %w[%zero] : buffer -> view<{E}x{HG}x32x{wty}>
+  %lg_bytes = index.constant {E * 4} : offset
+  %lg = buffer.alloca<workgroup> align(16) %lg_bytes : buffer
+  %lg_view = buffer.view %lg[%zero] : buffer -> view<{E}xf32>
+  %first = index.cmp eq, %lane, %c0 : index
+  %cEPW = index.constant {EPW} : index
+  %e0 = index.mul %wave, %cEPW : index
+{rloop}
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+"""
+    name, inputs, lg_load = "g_moe_route", "%x: buffer, %w: buffer, ", f"view.load %lg_view[%be] : view<{E}xf32> -> f32"
+    if logits:
+        scoring = f"  %lg_view = buffer.view %lgts[%zero] : buffer -> view<[%tokens]x{E}xf32>\n"
+        name, inputs, lg_load = "g_moe_topk", "%lgts: buffer, ", f"view.load %lg_view[%token, %be] : view<[%tokens]x{E}xf32> -> f32"
+    head = ("Top-k of the logits[t, E] a matvec wrote" if logits else f"Router: wave w scores experts w*{EPW}..") + "; then thread e holds expert e and"
     return f"""
-// Router: wave w scores experts w*{EPW}..; then thread e holds expert e and {KU} rounds of
+// {head} {KU} rounds of
 // workgroup reductions pick the top {KU} (ties: lowest index) of {GATE_NAME[gating]}{' + bias' if bias else ''}.
-kernel.def export("g_moe_route") @g_moe_route(%tokens: index) {{
+kernel.def export("{name}") @{name}(%tokens: index) {{
   %c1 = index.constant 1 : index
   %c256 = index.constant 256 : index
   kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
-}} launch(%tokens_arg: index, %x: buffer, %w: buffer, %b: buffer, %ids: buffer, %wts: buffer) {{
+}} launch(%tokens_arg: index, {inputs}%b: buffer, %ids: buffer, %wts: buffer) {{
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
   %token_id = kernel.workgroup.id<x> : index
   %token = index.assume %token_id [lt(%token_id, %tokens)] : index
@@ -193,24 +242,14 @@ kernel.def export("g_moe_route") @g_moe_route(%tokens: index) {{
 {"".join(f"  %c{u} = index.constant {u} : index" + chr(10) for u in range(2, U))}  %cHG = index.constant {HG} : index
   %cE = index.constant {E} : index
   %zero_f = scalar.constant 0.0 : f32
-  %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x{HG}x32xf32>
-  %w_view = buffer.view %w[%zero] : buffer -> view<{E}x{HG}x32x{wty}>
-  %lg_bytes = index.constant {E * 4} : offset
-  %lg = buffer.alloca<workgroup> align(16) %lg_bytes : buffer
-  %lg_view = buffer.view %lg[%zero] : buffer -> view<{E}xf32>
-  %first = index.cmp eq, %lane, %c0 : index
-  %cEPW = index.constant {EPW} : index
-  %e0 = index.mul %wave, %cEPW : index
-{rloop}
-  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
-  %t0 = kernel.workitem.id<x> : index
+{scoring}  %t0 = kernel.workitem.id<x> : index
   %tb = index.assume %t0 [range(%t0, 0, 255)] : index
   %in_range = index.cmp ult, %tb, %cE : index
   %removed = scalar.constant -3.0e38 : f32
   {pn}, {sn} = scf.if %in_range -> (f32, f32) {{
     %be = index.assume %tb [range(%tb, 0, {E - 1})] : index
-    %lgt = view.load %lg_view[%be] : view<{E}xf32> -> f32
-    %prob_v = {prob.replace('%lgt', '%lgt')}
+    %lgt = {lg_load}
+    %prob_v = {prob}
 {bias_load.replace('%prob', '%prob_v')}
     %score_v = {score.replace('%prob', '%prob_v')}
     scf.yield %prob_v, %score_v : f32, f32
@@ -538,34 +577,39 @@ def row_scale_tiles(row_scale):
     return "\n" + text
 
 
-def route(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
-    """Both routers: g_moe_route (decode epochs) and g_moe_route_tr (prefill epochs); same outputs."""
-    return route_decode(H, E, KU, gating, norm, bias, wty, scale) + route_prefill(H, E, KU, gating, norm, bias, wty, scale)
+def route(H, E, KU, gating, norm, bias, wty="f32", scale=1.0, split=False):
+    """Both routers: g_moe_route (decode epochs; split: g_moe_topk after a router matvec) and g_moe_route_tr
+    (prefill epochs); same outputs."""
+    return route_decode(H, E, KU, gating, norm, bias, wty, scale, logits=split) + route_prefill(H, E, KU, gating, norm, bias, wty, scale)
 
 
-def expert_mv(fmt, K, N, E, KU, R, mode, fused=False, bias=False, act=None, iq=None):
+def expert_mv(fmt, K, N, E, KU, R, mode, fused=False, bias=False, act=None, iq=None, gscale=False):
     """mode 'gu': act[a] = silu(Wg[e] x[a/KU]) * Wu[e] x[a/KU]; mode 'u' (up-only experts, Nemotron-H):
     act[a] = relu(Wu[e] x[a/KU])^2; mode 'dn': ys[a] = Wd[e] x[a].
     fmt "GATE+UP" ('gu'): gate and up weights in different formats, each with its own strides and dequant.
     fused ('gu'): one gate_up tensor passed as both weights, expert e's N gate rows then its N up rows.
     bias: per-expert output biases (gpt-oss ffn_{gate,up,down}_exps.bias, [E, N] f32) added before the activation;
     act: the gate/up activation (see act_scalar).
+    gscale ('gu'): a per-expert scale ([E] f32, llama.cpp's gate_up_exps scale) multiplying gate and up before the activation.
     iq: (iq_decode, iq_dot, iq_load) of gen_llm (ACT_Q8): the activation is read as int8 codes + (scale, code sum) written by
     g_quant_q8 (layout: rows x groups x 32 int8, then rows x groups x (d, sum)) and contracted with the weight codes by
     integer dot4, as llama.cpp's mul_mat_vec_q does for expert matvecs; kernel name g_moe_{mode}_{fmt}_q8_k{K}_r{R}."""
     fmt, _, fmt2 = fmt.partition("+")
     assert iq is None or (not fmt2 and not bias), "int8 expert matvecs: one weight format, no biases"
+    assert not gscale or mode == "gu"
     groups = K // 32
     lanes = (groups + 31) // 32 * 32
     waves = lanes // 32
     rb = row_bytes(fmt, K)
     eb = rb * N
     nw = 2 if mode == "gu" else 1
-    name = f"g_moe_{mode}_{fmt}{'_' + fmt2 if fmt2 else ''}{'_fused' if fused else ''}{'_q8' if iq else ''}_k{K}_r{R}"
+    name = f"g_moe_{mode}_{fmt}{'_' + fmt2 if fmt2 else ''}{'_fused' if fused else ''}{'_gs' if gscale else ''}{'_q8' if iq else ''}_k{K}_r{R}"
     wargs = "%w: buffer, %w2: buffer" if nw == 2 else "%w: buffer"
     if bias:
         wargs += ", %bg: buffer, %bu: buffer" if nw == 2 else ", %bd: buffer"
-    assert mode != "u" or not (fmt2 or fused or bias or act), "up-only experts: one weight, no biases, relu^2"
+    if gscale:
+        wargs += ", %gs: buffer"
+    assert mode != "u" or not (fmt2 or fused or bias or act or gscale), "up-only experts: one weight, no biases, relu^2"
     xrows = "%xrows" if mode in ("gu", "u") else "%tokens"
     L = [f"""
 kernel.def export("{name}") @{name}(%n: index, %tokens: index) {{
@@ -724,6 +768,12 @@ kernel.def export("{name}") @{name}(%n: index, %tokens: index) {{
     %bval{wi} = view.load %bview{wi}[%e, %brow] : view<{E}x{N}xf32> -> f32
     %tb{wi} = scalar.addf %t{wi}, %bval{wi} : f32""")
     t0, t1 = ("%tb0", "%tb1") if bias else ("%t0", "%t1")
+    if gscale:
+        L.append(f"""    %gs_view = buffer.view %gs[%zero] : buffer -> view<{E}xf32>
+    %gs_e = view.load %gs_view[%e] : view<{E}xf32> -> f32
+    %tg0 = scalar.mulf {t0}, %gs_e : f32
+    %tg1 = scalar.mulf {t1}, %gs_e : f32""")
+        t0, t1 = "%tg0", "%tg1"
     if nw == 2 and act and act != "silu":
         L.append(act_scalar(act, t0, t1, "value", "oa_"))
     elif nw == 2:
@@ -740,6 +790,163 @@ kernel.def export("{name}") @{name}(%n: index, %tokens: index) {{
   kernel.return
 }
 """)
+    return "\n".join(L)
+
+
+def expert_mv_w1(fmt, K, N, E, KU, R, mode, fused=False, iq=None, gscale=False, act=None, q8o=False):
+    """expert_mv's int8-activation kernel as one 32-lane wave per (assignment, R rows): each lane walks the 32-value
+    groups lane, lane + 32, ... accumulating R rows (x gate/up) in registers, then one subgroup reduction per output;
+    no workgroup memory or barrier (expert_mv: a lane per group, a wave per 32 groups, partial sums through LDS, which
+    leaves a 1152-wide down projection 28 of 64 lanes idle). act: as expert_mv's; kernel name g_moe_{mode}_{fmt}..._q8_w1_k{K}_r{R}.
+    q8o ('gu'): 32 / R waves cover one 32-row quant group and the first quantizes it into y in g_quant_q8's layout and
+    arithmetic (per-element divide and round, F16-rounded scale, code sum), replacing the down projection's g_quant_q8."""
+    assert iq and "+" not in fmt and (not gscale or mode == "gu") and (not q8o or (mode == "gu" and 32 % R == 0))
+    groups = K // 32
+    rb = row_bytes(fmt, K)
+    eb = rb * N
+    nw = 2 if mode == "gu" else 1
+    waves = 32 // R if q8o else 1
+    name = f"g_moe_{mode}_{fmt}{'_fused' if fused else ''}{'_gs' if gscale else ''}_q8_w1{'_q8o' if q8o else ''}_k{K}_r{R}"
+    wargs = ("%w: buffer, %w2: buffer" if nw == 2 else "%w: buffer") + (", %gs: buffer" if gscale else "")
+    xrows = "%xrows" if mode == "gu" else "%tokens"
+    accs = [(r, wi) for r in range(R) for wi in range(nw)]
+    L = [f"""
+kernel.def export("{name}") @{name}(%n: index, %tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c32 = index.constant 32 : index
+  %cWG = index.constant {32 * waves} : index
+  %rows_per = index.constant {R * waves} : index
+  %row_groups = index.div %n, %rows_per : index
+  kernel.launch.config workgroups(%tokens, %row_groups, %c1) workgroup_size(%cWG, %c1, %c1) : index
+}} launch(%n_arg: index, %tokens_arg: index, %ids: buffer, %x: buffer, {wargs}, %y: buffer) {{
+  %n = index.assume %n_arg [range(%n_arg, {R}, 262144), multiple_of(%n_arg, {R})] : index
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 65536)] : index
+  %group_id = kernel.workgroup.id<y> : index
+  %a_id = kernel.workgroup.id<x> : index
+  %a = index.assume %a_id [lt(%a_id, %tokens)] : index
+  %lane_id = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 31)] : index
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c32 = index.constant 32 : index
+  %cKU = index.constant {KU} : index
+  %cgroups = index.constant {groups} : index
+  %rows_per = index.constant {R} : index
+  %row_bytes = index.constant {rb} : offset
+  %expert_bytes = index.constant {2 * eb if fused else eb} : offset
+  %up_bytes = index.constant {eb} : offset
+  %block_bytes = index.constant {FMT[fmt]} : offset
+  %cgpb = index.constant {SB[fmt] // 32} : index
+  %true = scalar.constant true : i1
+  %zero_f = scalar.constant 0.0 : f32
+  %zero32i8 = vector.splati 0 : vector<32xi8>
+  %zero1i = vector.splati 0 : vector<1xi32>
+  %c0_i32 = scalar.constant 0 : i32
+  %cE1_i32 = scalar.constant {E - 1} : i32
+  %ids_view = buffer.view %ids[%zero] : buffer -> view<[%tokens]xi32>
+  %eid = view.load %ids_view[%a] : view<[%tokens]xi32> -> i32
+  %elo = scalar.maxsi %eid, %c0_i32 : i32
+  %ehi = scalar.minsi %elo, %cE1_i32 : i32
+  %eb32 = scalar.assume %ehi [range(%ehi, 0, {E - 1})] : i32
+  %e = index.cast %eb32 : i32 to index
+  %e_off = index.scale %e, %expert_bytes : index, offset -> offset"""]
+    if mode == "gu":
+        L.append("""  %xrows = index.div %tokens, %cKU : index
+  %xr_v = index.div %a, %cKU : index
+  %xr = index.assume %xr_v [lt(%xr_v, %xrows)] : index""")
+    else:
+        L.append("  %xr = index.assume %a [lt(%a, %tokens)] : index")
+    L.append(f"""  %xq_view = buffer.view %x[%zero] : buffer -> view<[{xrows}]x{groups}x8xi32>
+  %cK = index.constant {K} : index
+  %xm_bytes = index.cast %cK : index to offset
+  %xm_off = index.scale {xrows}, %xm_bytes : index, offset -> offset
+  %xm_view = buffer.view %x[%xm_off] : buffer -> view<[{xrows}]x{groups}x2xf32>""")
+    if q8o:
+        L.append(f"""  %wave_id = kernel.subgroup.id : index
+  %wave = index.assume %wave_id [range(%wave_id, 0, {waves - 1})] : index
+  %c32r = index.constant 32 : index
+  %grp_base = index.mul %group_id, %c32r : index
+  %wave_rows = index.mul %wave, %rows_per : index
+  %row_base = index.add %grp_base, %wave_rows : index
+  %lds_bytes = index.constant 128 : offset
+  %lds = buffer.alloca<workgroup> align(16) %lds_bytes : buffer
+  %lds_v = buffer.view %lds[%zero] : buffer -> view<32xf32>""")
+    else:
+        L.append("  %row_base = index.mul %group_id, %rows_per : index")
+    for r in range(R):
+        L.append(f"""  %row{r}_v = index.add %row_base, %c{r}r : index
+  %row{r} = index.assume %row{r}_v [lt(%row{r}_v, %n)] : index
+  %ro{r}_0 = index.scale %row{r}, %row_bytes : index, offset -> offset
+  %ro{r} = index.add %ro{r}_0, %e_off : offset""".replace(f"%c{r}r", f"%cr{r}"))
+        L.insert(-1, f"  %cr{r} = index.constant {r} : index")
+    L.append(f"""  {", ".join(f"%s{r}_{wi}" for r, wi in accs)} = scf.for %gi = [%lane to %cgroups step %c32]({", ".join(f"%acc{r}_{wi} = %zero_f : f32" for r, wi in accs)}) -> ({", ".join(["f32"] * len(accs))}) {{
+    %g = index.assume %gi [range(%gi, 0, {groups - 1})] : index
+    %blk = index.div %g, %cgpb : index
+    %within = index.rem %g, %cgpb : index
+    %ba = index.scale %blk, %block_bytes : index, offset -> offset""")
+    L.append(iq[2](0, "%true", "%xr", groups, xrows).replace("\n", "\n  "))
+    for r, wi in accs:
+        k = r * nw + wi
+        L.append(f"    %o{r} = index.add %ro{r}, %ba : offset" if wi == 0 else f"    %ou{r} = index.add %o{r}, %up_bytes : offset")
+        L.append(iq[0](fmt, k, "w" if wi == 0 or fused else "w2", "%true", f"%o{r}" if wi == 0 else f"%ou{r}", "%within"))
+        L.append(iq[1](fmt, k, 0, f"%d{k}"))
+        L.append(f"    %nx{r}_{wi} = scalar.addf %acc{r}_{wi}, %d{k} : f32")
+    L.append(f"""    scf.yield {", ".join(f"%nx{r}_{wi}" for r, wi in accs)} : {", ".join(["f32"] * len(accs))}
+  }}""")
+    for r, wi in accs:
+        L.append(f"  %t{r}_{wi} = kernel.subgroup.reduce<addf> %s{r}_{wi} : f32")
+    L.append("  %first = index.cmp eq, %lane, %c0 : index\n  scf.if %first {")
+    if gscale:
+        L.append(f"""    %gs_view = buffer.view %gs[%zero] : buffer -> view<{E}xf32>
+    %gs_e = view.load %gs_view[%e] : view<{E}xf32> -> f32""")
+    for r in range(R):
+        g, u = f"%t{r}_0", f"%t{r}_1"
+        if gscale:
+            L.append(f"""    %tg{r} = scalar.mulf {g}, %gs_e : f32
+    %tu{r} = scalar.mulf {u}, %gs_e : f32""")
+            g, u = f"%tg{r}", f"%tu{r}"
+        if nw == 2:
+            L.append(act_scalar(act, g, u, f"value{r}", f"oa{r}_"))
+        else:
+            L.append(f"    %value{r} = scalar.addf {g}, %zero_f : f32")
+        if q8o:
+            L.append(f"""    %lr{r}_v = index.add %wave_rows, %cr{r} : index
+    %lr{r} = index.assume %lr{r}_v [range(%lr{r}_v, 0, 31)] : index
+    view.store %value{r}, %lds_v[%lr{r}] : f32, view<32xf32>""")
+        else:
+            L.append(f"    func.call @g_store_row(%y, %tokens, %n, %a, %row{r}, %value{r}, %c0_i32) : (buffer, index, index, index, index, f32, i32)")
+    L.append("  }")
+    if q8o:
+        NG = N // 32
+        L.append(f"""  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+  %is_w0 = index.cmp eq, %wave, %c0 : index
+  scf.if %is_w0 {{
+    %qv = view.load %lds_v[%lane] : view<32xf32> -> f32
+    %qa = scalar.absf %qv : f32
+    %qamax = kernel.subgroup.reduce<maxnumf> %qa : f32
+    %c127 = scalar.constant 127.0 : f32
+    %qd = scalar.divf %qamax, %c127 : f32
+    %qnz = scalar.cmpf one, %qamax, %zero_f : f32
+    %qsc = scalar.divf %qv, %qd : f32
+    %qrd = scalar.roundf %qsc : f32
+    %qrs = scf.select %qnz, %qrd, %zero_f : f32
+    %qsum = kernel.subgroup.reduce<addf> %qrs : f32
+    %qi = scalar.fptosi %qrs : f32 to i8
+    %qg = index.assume %group_id [range(%group_id, 0, {NG - 1})] : index
+    %qov = buffer.view %y[%zero] : buffer -> view<[%tokens]x{NG}x32xi8>
+    view.store %qi, %qov[%a, %qg, %lane] : i8, view<[%tokens]x{NG}x32xi8>
+    scf.if %first {{
+      %qmb = index.constant {N} : offset
+      %qmo = index.scale %tokens, %qmb : index, offset -> offset
+      %qmv = buffer.view %y[%qmo] : buffer -> view<[%tokens]x{NG}x2xf32>
+      %qdh = scalar.fptrunc %qd : f32 to f16
+      %qda = scalar.extf %qdh : f16 to f32
+      view.store %qda, %qmv[%a, %qg, %c0] : f32, view<[%tokens]x{NG}x2xf32>
+      view.store %qsum, %qmv[%a, %qg, %c1] : f32, view<[%tokens]x{NG}x2xf32>
+    }}
+  }}""")
+    L.append("  kernel.return\n}\n")
     return "\n".join(L)
 
 
@@ -842,11 +1049,12 @@ kernel.def export("g_moe_shared_gate") @g_moe_shared_gate(%tokens: index) {{
 TILE = 64
 
 
-def bucket(E, KU):
-    """Assignments a = t*KU + k bucketed by expert into 64-row tiles (flint_moe_bucket pattern)."""
-    assert E <= 256
+def bucket(E, KU, tile=TILE):
+    """Assignments a = t*KU + k bucketed by expert into TILE-row tiles (flint_moe_bucket pattern); another tile size
+    is the kernel g_moe_bucket_t<tile> (rowmap and tile_info sized for it)."""
+    assert E <= 256 and tile & (tile - 1) == 0
     return f"""
-kernel.def export("g_moe_bucket") @g_moe_bucket(%tokens: index) {{
+kernel.def export("g_moe_bucket{'' if tile == TILE else f'_t{tile}'}") @g_moe_bucket{'' if tile == TILE else f'_t{tile}'}(%tokens: index) {{
   %c1 = index.constant 1 : index
   %c256 = index.constant 256 : index
   kernel.launch.config workgroups(%c1, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
@@ -859,12 +1067,12 @@ kernel.def export("g_moe_bucket") @g_moe_bucket(%tokens: index) {{
   %c0 = index.constant 0 : index
   %c1 = index.constant 1 : index
   %cKU = index.constant {KU} : index
-  %cT = index.constant {TILE} : index
+  %cT = index.constant {tile} : index
   %c256 = index.constant 256 : index
   %c0_i32 = scalar.constant 0 : i32
   %c1_i32 = scalar.constant 1 : i32
-  %cshift = scalar.constant 6 : i32
-  %cTm1 = scalar.constant {TILE - 1} : i32
+  %cshift = scalar.constant {tile.bit_length() - 1} : i32
+  %cTm1 = scalar.constant {tile - 1} : i32
   %minus_one = scalar.constant -1 : i32
   %cEm1 = scalar.constant {E - 1} : i32
   %cE = index.constant {E} : index
@@ -971,9 +1179,14 @@ kernel.def export("g_moe_bucket") @g_moe_bucket(%tokens: index) {{
 """
 
 
-def _gemm_bias_act(text, mode, N, E, bias, act):
+def _gemm_bias_act(text, mode, N, E, bias, act, gscale=False):
     """grouped_gemm's epilogue with per-expert output biases ([E, N] f32, staged as 16 equal rows so a result
-    fragment load gives each lane its columns' bias) and the expert activation (act_vector)."""
+    fragment load gives each lane its columns' bias), the per-expert gate/up scale (gscale, before the activation) and
+    the expert activation (act_vector)."""
+    assert not (gscale and bias)
+    if gscale:
+        assert mode == "swiglu"
+        text = _rep1(text, "%w2: buffer, %y: buffer) {", "%w2: buffer, %gs: buffer, %y: buffer) {")
     names = (["bg", "bu"] if mode == "swiglu" else ["bd"]) if bias else []
     if names:
         text = _rep1(text, "%w2: buffer, %y: buffer) {" if mode == "swiglu" else "%w: buffer, %y: buffer) {",
@@ -1010,6 +1223,16 @@ def _gemm_bias_act(text, mode, N, E, bias, act):
   %u1b = vector.addf %u1, %bu_f1 : vector<8xf32>
 """
             g0, g1, u0, u1 = "%g0b", "%g1b", "%u0b", "%u1b"
+        if gscale:
+            pre = f"""  %gs_v = buffer.view %gs[%origin] : buffer -> view<{E}xf32>
+  %gs_s = view.load %gs_v[%expert] : view<{E}xf32> -> f32
+  %gs8 = vector.splat %gs_s : vector<8xf32>
+  %g0s = vector.mulf %g0, %gs8 : vector<8xf32>
+  %g1s = vector.mulf %g1, %gs8 : vector<8xf32>
+  %u0s = vector.mulf %u0, %gs8 : vector<8xf32>
+  %u1s = vector.mulf %u1, %gs8 : vector<8xf32>
+"""
+            g0, g1, u0, u1 = "%g0s", "%g1s", "%u0s", "%u1s"
         text = _rep1(text, """  %sg0 = vector.siluf<afn> %g0 : vector<8xf32>
   %sg1 = vector.siluf<afn> %g1 : vector<8xf32>
   %act0 = vector.mulf %sg0, %u0 : vector<8xf32>
@@ -1021,6 +1244,22 @@ def _gemm_bias_act(text, mode, N, E, bias, act):
   vector.fragment.store<result> %a0b, %y_view""")
         text = _rep1(text, "  vector.fragment.store<result> %a1, %y_view", "  vector.fragment.store<result> %a1b, %y_view")
     return text
+
+
+def topk_wscale(topk, E):
+    """g_moe_topk_ws: g_moe_topk (route_decode logits=True) with g_moe_wscale folded in: the thread of each picked
+    expert multiplies its weight by scale[e] (one launch per decode layer fewer)."""
+    store = next(ln for ln in topk.split("\n") if "%wts_view[%token, %bk]" in ln and "view.store" in ln)
+    val = store.split("view.store ")[1].split(",")[0]
+    t = (topk.replace("g_moe_topk", "g_moe_topk_ws")
+         .replace("%b: buffer, %ids: buffer, %wts: buffer) {", "%b: buffer, %ids: buffer, %wts: buffer, %dsc: buffer) {")
+         .replace(store, f"""    %tbe = index.assume %tb [range(%tb, 0, {E - 1})] : index
+    %dsc_view = buffer.view %dsc[%zero] : buffer -> view<{E}xf32>
+    %dse = view.load %dsc_view[%tbe] : view<{E}xf32> -> f32
+    %wds = scalar.mulf {val}, %dse : f32
+{store.replace(val + ",", "%wds,")}"""))
+    assert "%dsc: buffer" in t and "%wds," in t
+    return t
 
 
 def wscale(E, KU):
@@ -1139,7 +1378,179 @@ def _prefetch_stages(text):
     return "\n".join(lines[:head] + pre + [hdr] + kept + [lines[bar]] + nxt + lines[bar + 1:end] + [yld] + lines[end + 1:])
 
 
-def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=None):
+def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=None, gscale=False, tile=TILE, f16o=False):
+    """The grouped GEMM kernel (_grouped_gemm; tile 128: _grouped_gemm_big), then its gfx12 kernel K_rdna4
+    (gen_gemm_rdna4.targets())."""
+    import gen_gemm_rdna4
+    if tile == 128:
+        return "\n".join(_grouped_gemm_big(fmt, mode, N, K, E, KU, gemm_fn.__globals__["gemm_big"], fused, act, T, gscale, f16o)
+                         for T in gen_gemm_rdna4.targets())
+    assert tile == TILE and not f16o
+    return "\n".join(_grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused, bias, act, T, gscale) for T in gen_gemm_rdna4.targets())
+
+
+def grouped_name(fmt, mode, K, fused=False, gscale=False, tile=TILE, f16o=False):
+    """A grouped GEMM's kernel name (mode swiglu: g_moe_ggu_*, relu2: g_moe_gup_*, store: g_moe_gdn_*)."""
+    fmt, _, fmt2 = fmt.partition("+")
+    return (f"g_moe_g{ {'swiglu': 'gu', 'relu2': 'up'}.get(mode, 'dn')}_{fmt}{'_' + fmt2 if fmt2 else ''}{'_fused' if fused else ''}"
+            f"{'_gs' if gscale else ''}{'_f16o' if f16o else ''}_k{K}{'' if tile == TILE else f'_m{tile}'}")
+
+
+def _grouped_gemm_big(fmt, mode, N, K, E, KU, gemm_big, fused, act, T, gscale, f16o):
+    """grouped_gemm on gen_gemm.gemm_big's 128-row tiles (bucket(tile=128)): one expert's weights dequantized once per
+    128 rows (twice per 65-128 rows with 64-row tiles: the weight dequant dominates an NVFP4 expert GEMM), the waves of
+    rows past the tile's assignments skip their MMAs. f16o (swiglu): the activations are stored as f16 with unit row
+    scales (written by the first column tile: 1 for an assignment's row, 0 for a padding row), the down GEMM's input
+    without g_row_scale_f16_tiles; for activations bounded well inside f16 (situ: |y| <= beta * linear_beta). f16o
+    (store): the expert rows are stored as f16 for combine_sorted(f16=True); gscale (store, f16o): times the expert's
+    output scale (%gs[expert], ffn_down_exps.scale) before the store."""
+    import re
+    assert "+" not in fmt and (mode == "swiglu" or not fused) and (mode == "swiglu" or f16o or not gscale)
+    two_w = mode == "swiglu"
+    TN = 64 if two_w else 128
+    rb = K // SB[fmt] * FMT[fmt]
+    eb = rb * N
+    text = gemm_big(fmt, mode, T=T)
+    name = grouped_name(fmt, mode, K, fused, gscale, 128, f16o)
+    def rep(a, b, cnt=1):
+        nonlocal text
+        assert text.count(a) == cnt, (name, a, text.count(a))
+        text = text.replace(a, b)
+    rep(T.header(f"g_gemm_{fmt}_{mode}_m128"), T.header(name))
+    rep("launch(%rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer,",
+        "launch(%rows_arg: index, %k_arg: index, %n_arg: index, %xrows_arg: index, %tile_info: buffer, %rowmap: buffer, %x: buffer, %scales: buffer,")
+    rep("[range(%rows_arg, 128, 8192), multiple_of(%rows_arg, 128)]", f"[range(%rows_arg, 128, {8192 * KU + 128 * E}), multiple_of(%rows_arg, 128)]")
+    rep(f"[range(%n_arg, {TN}, 262144), multiple_of(%n_arg, {TN})]", f"[range(%n_arg, {TN}, {N}), multiple_of(%n_arg, {TN})]")
+    rep("  %origin = index.constant 0 : offset\n", "  %origin = index.constant 0 : offset\n  %xrows = index.assume %xrows_arg [range(%xrows_arg, 1, 1048576)] : index\n")
+    rep("  %workitem_id = kernel.workitem.id<x> : index\n", f"""  %ti_view = buffer.view %tile_info[%origin] : buffer -> view<[%row_tile_count]x2xi32>
+  %tile_expert = view.load %ti_view[%row_group, 0] : view<[%row_tile_count]x2xi32> -> i32
+  %c0_i32g = scalar.constant 0 : i32
+  %tile_used = scalar.cmpi sge, %tile_expert, %c0_i32g : i32
+  scf.if %tile_used {{
+  %cEm1g = scalar.constant {E - 1} : i32
+  %e_lo = scalar.minsi %tile_expert, %cEm1g : i32
+  %e_b = scalar.assume %e_lo [range(%e_lo, 0, {E - 1})] : i32
+  %expert = index.cast %e_b : i32 to index
+  %expert_bytes = index.constant {2 * eb if fused else eb} : offset
+  %expert_off = index.scale %expert, %expert_bytes : index, offset -> offset
+  %workitem_id = kernel.workitem.id<x> : index
+""")
+    rep("  %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset\n",
+        "  %w_row_origin0 = index.scale %w_out_row, %row_bytes : index, offset -> offset\n  %w_row_origin = index.add %w_row_origin0, %expert_off : offset\n"
+        + (f"  %up_bytes = index.constant {eb} : offset\n  %w2_row_origin = index.add %w_row_origin, %up_bytes : offset\n" if fused else ""))
+    if fused:   # the up weight's dequant (gemm_big's segments of weight 1) reads the expert's up rows
+        text, n_up = re.subn(r"index\.add %w_row_origin, (%dq1_)", r"index.add %w2_row_origin, \1", text)
+        assert n_up, name
+    rep("view<[%rows]x[%k]xf16>", "view<[%xrows]x[%k]xf16>", text.count("view<[%rows]x[%k]xf16>"))
+    rep("view<[%rows]x2xf32>", "view<[%xrows]x2xf32>", text.count("view<[%rows]x2xf32>"))
+    if two_w:   # A rows gathered from x16[token = rowmap / KU]
+        gather = lambda pre, row_expr, out: f"""  %{pre}_prow_v = {row_expr}
+  %{pre}_rm_rows = index.mul %row_tile_count, %c128 : index
+  %{pre}_prow = index.assume %{pre}_prow_v [lt(%{pre}_prow_v, %{pre}_rm_rows)] : index
+  %{pre}_rm_view = buffer.view %rowmap[%origin] : buffer -> view<[%{pre}_rm_rows]xi32>
+  %{pre}_a32 = view.load %{pre}_rm_view[%{pre}_prow] : view<[%{pre}_rm_rows]xi32> -> i32
+  %{pre}_ac = scalar.maxsi %{pre}_a32, %c0_i32g : i32
+  %{pre}_ab = scalar.assume %{pre}_ac [range(%{pre}_ac, 0, 1048575)] : i32
+  %{pre}_a = index.cast %{pre}_ab : i32 to index
+  %{pre}_cKU = index.constant {KU} : index
+  %{pre}_t = index.div %{pre}_a, %{pre}_cKU : index
+  %{out} = index.assume %{pre}_t [lt(%{pre}_t, %xrows)] : index
+"""
+        rep("  %x_row_value = index.add %row_origin, %x_stage_row : index\n  %x_row = index.assume %x_row_value [lt(%x_row_value, %rows)] : index\n",
+            gather("gx", "index.add %row_origin, %x_stage_row : index", "x_row"))
+        rep("    %inv_row = index.assume %inv_row_value [lt(%inv_row_value, %rows)] : index\n",
+            "\n".join("  " + ln for ln in gather("gi", "index.add %inv_row_value, %c0 : index", "inv_row").strip("\n").split("\n")) + "\n")
+    else:
+        rep("  %x_row = index.assume %x_row_value [lt(%x_row_value, %rows)] : index", "  %x_row = index.assume %x_row_value [lt(%x_row_value, %xrows)] : index")
+        rep("    %inv_row = index.assume %inv_row_value [lt(%inv_row_value, %rows)] : index", "    %inv_row = index.assume %inv_row_value [lt(%inv_row_value, %xrows)] : index")
+    rep("  kernel.return\n}\n", "  }\n  kernel.return\n}\n")
+    # waves of rows past the tile's assignments: no fragment loads or MMAs (they still stage and meet the barriers)
+    a = text.index("    %fk0 = index.constant 0 : index\n")
+    bar = "    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)\n"
+    b = text.index(bar + "    scf.yield ", a)
+    yl_end = text.index("\n", b + len(bar))
+    vals, types = text[b + len(bar):yl_end].strip()[len("scf.yield "):].split(" : ")
+    vals, types = vals.split(", "), types.split(", ")
+    accs = re.search(r"scf\.for %step = \[%c0 to %k_steps step %c1\]\((.*?)\) -> ", text).group(1).split(", ")
+    olds = [x.split(" = ")[0] for x in accs if x.endswith("= %init : vector<8xf32>")]
+    na = len(olds)
+    ty = ", ".join(types[:na])
+    body = "\n".join("  " + ln for ln in text[a:b].rstrip("\n").split("\n"))
+    news = [f"%live_{v[1:]}" for v in vals[:na]]
+    text = (text[:a] + f"    {', '.join(news)} = scf.if %wave_live -> ({ty}) {{\n{body}\n      scf.yield {', '.join(vals[:na])} : {ty}\n"
+            f"    }} else {{\n      scf.yield {', '.join(olds)} : {ty}\n    }}\n" + bar
+            + f"    scf.yield {', '.join(news + vals[na:])} : {', '.join(types)}" + text[yl_end:])
+    rep("  %zero8 = vector.splatf 0.0 : vector<8xf32>\n", """  %wave_rows32 = view.load %ti_view[%row_group, 1] : view<[%row_tile_count]x2xi32> -> i32
+  %wave_rows_b = scalar.assume %wave_rows32 [range(%wave_rows32, 0, 128)] : i32
+  %wave_rows = index.cast %wave_rows_b : i32 to index
+  %wave_live = index.cmp ult, %wave_row, %wave_rows : index
+  %zero8 = vector.splatf 0.0 : vector<8xf32>
+""")
+    if mode in os.environ.get("MOE_N_FASTEST", "swiglu,store").split(","):   # as _grouped_gemm
+        rep("workgroups(%row_tiles, %out_tiles, %c1)", "workgroups(%out_tiles, %row_tiles, %c1)")
+        rep("  %row_group_id = kernel.workgroup.id<x> : index\n  %out_group_id = kernel.workgroup.id<y> : index",
+            "  %row_group_id = kernel.workgroup.id<y> : index\n  %out_group_id = kernel.workgroup.id<x> : index")
+    if not two_w:
+        if f16o:
+            rep("  %tile_offset = index.scale %tile_first, %four : index, offset -> offset\n",
+                "  %tile_offset = index.scale %tile_first, %two : index, offset -> offset\n")
+            rep(f"view<128x{TN}xf32, %y_layout>", f"view<128x{TN}xf16, %y_layout>", text.count(f"view<128x{TN}xf32, %y_layout>"))
+        if gscale:
+            rep("%w: buffer, %y: buffer) {", "%w: buffer, %gs: buffer, %y: buffer) {")
+            rep("  %y_layout = encoding.layout.strided [%n, %c1] : encoding<layout>\n", f"""  %gs_v = buffer.view %gs[%origin] : buffer -> view<{E}xf32>
+  %gs_s = view.load %gs_v[%expert] : view<{E}xf32> -> f32
+  %gs8 = vector.splat %gs_s : vector<8xf32>
+  %y_layout = encoding.layout.strided [%n, %c1] : encoding<layout>
+""")
+            text, n_sc = re.subn(r"  (%v\d+) = vector\.addf \1_s, %zero8 : vector<8xf32>", r"  \1 = vector.mulf \1_s, %gs8 : vector<8xf32>", text)
+            assert n_sc and "%zero8 : vector<8xf32>\n  vector.fragment.store" not in text, name
+        return text
+    if gscale:
+        rep("%w2: buffer, %y: buffer) {", f"%w2: buffer, %gs: buffer, %y: buffer{', %scales_out: buffer' if f16o else ''}) {{")
+    elif f16o:
+        rep("%w2: buffer, %y: buffer) {", "%w2: buffer, %y: buffer, %scales_out: buffer) {")
+    pre = ""
+    if gscale:
+        pre = f"""  %gs_v = buffer.view %gs[%origin] : buffer -> view<{E}xf32>
+  %gs_s = view.load %gs_v[%expert] : view<{E}xf32> -> f32
+  %gs8 = vector.splat %gs_s : vector<8xf32>
+"""
+    for r in range(2):
+        for c in range(TN // 2 // 16):
+            g, u = f"%g{r}{c}", f"%u{r}{c}"
+            sc = ""
+            if gscale:
+                sc = f"  %g{r}{c}s = vector.mulf {g}, %gs8 : vector<8xf32>\n  %u{r}{c}s = vector.mulf {u}, %gs8 : vector<8xf32>\n"
+                g, u = g + "s", u + "s"
+            rep(f"  %sg{r}{c} = vector.siluf<afn> %g{r}{c} : vector<8xf32>\n  %v{r}{c} = vector.mulf %sg{r}{c}, %u{r}{c} : vector<8xf32>",
+                sc + act_vector(act, g, u, f"v{r}{c}", f"oa{r}{c}_"))
+    if f16o:
+        rep("  %tile_offset = index.scale %tile_first, %four : index, offset -> offset\n",
+            "  %tile_offset = index.scale %tile_first, %two : index, offset -> offset\n")
+        rep(f"view<128x{TN}xf32, %y_layout>", f"view<128x{TN}xf16, %y_layout>", text.count(f"view<128x{TN}xf32, %y_layout>"))
+        pre += """  %so_n0 = index.cmp eq, %out_group, %c0 : index
+  %so_act = scalar.andi %so_n0, %writer : i1
+  scf.if %so_act {
+    %so_bw = index.assume %workitem [range(%workitem, 0, 127)] : index
+    %so_row_v = index.add %row_origin, %so_bw : index
+    %so_rm_rows = index.mul %row_tile_count, %c128 : index
+    %so_row = index.assume %so_row_v [lt(%so_row_v, %so_rm_rows)] : index
+    %so_rm_v = buffer.view %rowmap[%origin] : buffer -> view<[%so_rm_rows]xi32>
+    %so_a32 = view.load %so_rm_v[%so_row] : view<[%so_rm_rows]xi32> -> i32
+    %so_live = scalar.cmpi sge, %so_a32, %c0_i32g : i32
+    %so_one = scalar.constant 1.0 : f32
+    %so_zero = scalar.constant 0.0 : f32
+    %so_val = scf.select %so_live, %so_one, %so_zero : f32
+    %so_view = buffer.view %scales_out[%origin] : buffer -> view<[%so_rm_rows]x2xf32>
+    view.store %so_val, %so_view[%so_row, %c0] : f32, view<[%so_rm_rows]x2xf32>
+    view.store %so_val, %so_view[%so_row, %c1] : f32, view<[%so_rm_rows]x2xf32>
+  }
+"""
+    rep("  %y_layout = encoding.layout.strided [%n, %c1] : encoding<layout>\n", pre + "  %y_layout = encoding.layout.strided [%n, %c1] : encoding<layout>\n")
+    return text
+
+
+def _grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused, bias, act, T, gscale=False):
     """64x64-tile WMMA GEMM over the bucketed rows of one expert per row tile (rows = max_tiles*64).
     mode 'swiglu' (gate/up): A rows gathered from x16[token = rowmap/KU]; 'store' (down): A = sorted rows.
     fmt "GATE+UP" (swiglu): gate and up weights in different formats (gen_gemm.gemm's fmt2).
@@ -1151,18 +1562,18 @@ def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=N
     gm = "store" if mode == "relu2" else mode   # relu2: the store GEMM with gathered rows and a relu^2 epilogue
     rb = N and (K // SB[fmt] * FMT[fmt])
     eb = rb * N
-    text = gemm_fn(fmt, gm, fmt2) if fmt2 else gemm_fn(fmt, gm)
+    text = gemm_fn(fmt, gm, fmt2, T=T) if fmt2 else gemm_fn(fmt, gm, T=T)
     if "q4_0" in (fmt, fmt2):
         from moe_q4_0 import specialize_grouped
         text = specialize_grouped(text, fmt, gm, fmt2)
     base = f"g_gemm_{fmt}_{fmt2}_{gm}" if fmt2 else f"g_gemm_{fmt}_{gm}"
     tag = {"swiglu": "gu", "relu2": "up"}.get(mode, "dn")
-    name = f"g_moe_g{tag}_{fmt}{'_' + fmt2 if fmt2 else ''}{'_fused' if fused else ''}_k{K}"
+    name = f"g_moe_g{tag}_{fmt}{'_' + fmt2 if fmt2 else ''}{'_fused' if fused else ''}{'_gs' if gscale else ''}_k{K}"
     def rep(a, b, cnt=1):
         nonlocal text
         assert text.count(a) == cnt, (name, a, text.count(a))
         text = text.replace(a, b)
-    rep(f'export("{base}") @{base}(', f'export("{name}") @{name}(')
+    rep(T.header(base), T.header(name))
     rep("launch(%rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer,",
         "launch(%rows_arg: index, %k_arg: index, %n_arg: index, %xrows_arg: index, %tile_info: buffer, %rowmap: buffer, %x: buffer, %scales: buffer,")
     # rows = max_tiles * 64 <= 8192 tokens * KU + 64 * E; n is this kernel's N. Tight bounds keep the output tile's
@@ -1247,19 +1658,21 @@ def grouped_gemm(fmt, mode, N, K, E, KU, gemm_fn, fused=False, bias=False, act=N
         rep("workgroups(%row_tiles, %out_tiles, %c1)", "workgroups(%out_tiles, %row_tiles, %c1)")
         rep("  %row_group_id = kernel.workgroup.id<x> : index\n  %out_group_id = kernel.workgroup.id<y> : index",
             "  %row_group_id = kernel.workgroup.id<y> : index\n  %out_group_id = kernel.workgroup.id<x> : index")
-    if bias or (act and act != "silu"):
-        text = _gemm_bias_act(text, mode, N, E, bias, act)
-    import gen_gemm_rdna4
-    return text + "\n" + gen_gemm_rdna4.twin(text) if gen_gemm_rdna4.enabled() else text   # the gfx12 twin K_rdna4 beside K
+    if bias or (act and act != "silu") or gscale:
+        text = _gemm_bias_act(text, mode, N, E, bias, act, gscale)
+    return text
 
 
-def combine_sorted(H, KU, acc=False):
+def combine_sorted(H, KU, acc=False, f16=False):
     """y[t] (+)= sum_k w[t, k] ys[pos[t, k]], one workgroup per token looping over 256-channel blocks, so a token's
     KU expert rows are read whole and at once (with a workgroup per (token, block) and tokens fastest, each row was
     fetched in H/256 pieces far apart: Qwen3.5-35B-A3B, 1k tokens, 10 % of the prefill). The row loads are
-    unconditional (a dead assignment reads row 0 and selects 0) so they are in flight together."""
+    unconditional (a dead assignment reads row 0 and selects 0) so they are in flight together. f16: g_moe_combine_sorted_f16,
+    the f16 rows of an f16o down GEMM."""
+    name = "g_moe_combine_sorted" + ("_f16" if f16 else "")
+    yt = "f16" if f16 else "f32"
     return f"""
-kernel.def export("g_moe_combine_sorted") @g_moe_combine_sorted(%tokens: index) {{
+kernel.def export("{name}") @{name}(%tokens: index) {{
   %c1 = index.constant 1 : index
   %c256 = index.constant 256 : index
   kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
@@ -1283,7 +1696,7 @@ kernel.def export("g_moe_combine_sorted") @g_moe_combine_sorted(%tokens: index) 
     %zero = index.constant 0 : offset
     %zero_f = scalar.constant 0.0 : f32
     %c0_i32 = scalar.constant 0 : i32
-    %ys_view = buffer.view %ys[%zero] : buffer -> view<[%rows]x{H}xf32>
+    %ys_view = buffer.view %ys[%zero] : buffer -> view<[%rows]x{H}x{yt}>
     %pos_view = buffer.view %pos[%zero] : buffer -> view<[%tokens]x{KU}xi32>
     %w_view = buffer.view %wts[%zero] : buffer -> view<[%tokens]x{KU}xf32>
     %y_view = buffer.view %y[%zero] : buffer -> view<[%tokens]x{H}xf32>
@@ -1294,7 +1707,8 @@ kernel.def export("g_moe_combine_sorted") @g_moe_combine_sorted(%tokens: index) 
     %pb{k} = scalar.assume %pc{k} [range(%pc{k}, 0, 1048575)] : i32
     %pi{k} = index.cast %pb{k} : i32 to index
     %pr{k} = index.assume %pi{k} [lt(%pi{k}, %rows)] : index
-    %vv{k} = view.load %ys_view[%pr{k}, %ch] : view<[%rows]x{H}xf32> -> f32
+""" + (f"""    %vh{k} = view.load %ys_view[%pr{k}, %ch] : view<[%rows]x{H}xf16> -> f16
+    %vv{k} = scalar.extf %vh{k} : f16 to f32""" if f16 else f"""    %vv{k} = view.load %ys_view[%pr{k}, %ch] : view<[%rows]x{H}xf32> -> f32""") + f"""
     %v{k} = scf.select %ok{k}, %vv{k}, %zero_f : f32
     %a{k} = scalar.fmaf %w{k}, %v{k}, {("%y_old" if acc else "%zero_f") if k == 0 else f"%a{k - 1}"} : f32""" for k in range(KU)) + f"""
     view.store %a{KU - 1}, %y_view[%token, %ch] : f32, view<[%tokens]x{H}xf32>

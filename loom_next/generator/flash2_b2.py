@@ -19,23 +19,26 @@ Measured on E2B (R9700, vs the staged twin): prefill +7 / +12 / +19 % at 8k / 16
 import re
 
 
-def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
+def rewrite_b2(text, kvh, d, partial, qh=None, fm=False):
     """d = 512 (gemma4 global layers: 8 query heads per KV head) or 256 (Qwen3.5-class 27B: 6 per KV head, three head pairs per KV head).
-    A wave owns d / 4 output dims (HALF of gen_flash2s.py: 128 / 64) and sums its 16 keys' S^T over all d dims."""
-    assert d in (256, 512) and nh in (2, 3)
+    A wave owns d / 4 output dims (HALF of gen_flash2s.py: 128 / 64) and sums its 16 keys' S^T over all d dims.
+    fm (prefill.attn.flash2_b2_fm): a fixed softmax reference (a lane with a later score above m0 + 15 reruns with its true max), the V^T
+    fragments of a block's first / last two pages issued at its start / after the QK loop, exp2, an unmasked loop below the diagonal."""
+    assert d in (256, 512)
+    FM = fm
+    nh = 2
     waves = 4
-    SUF = ["", "B", "C"][:nh]                                   # per head: names of its running max / sum / S tile / epilogue ("" = the first head)
-    AP = ["a", "b", "cc"][:nh]                                  # per head: its accumulator names
-    OP = ["o", "oB", "oC"][:nh]                                 # per head: its loop results
-    HV = ["%head", "%head1", "%head2"][:nh]
+    SUF = ["", "B"]                # per head: names of its running max / sum / S tile / epilogue ("" = the first head)
+    AP = ["a", "b"]                # per head: its accumulator names
+    OP = ["o", "oB"]               # per head: its loop results
+    HV = ["%head", "%head1"]
     qh = qh or kvh * 8
     R = kvh * d
     NF = d // 16
     NO = d // 64                   # output fragments of a wave per head (8 / 4)
     NKW = NF // 8                  # 64-dim K loads per lane for one 16-key S tile (4 / 2)
     FPW = NF // waves              # Q^T fragments each wave stages (8 / 4)
-    opts = opts or {}
-    QP = NF * 8 + 8 - 8 * int(opts.get("qreg", 0))
+    QP = NF * 8 + 8
     pos_bytes = int(re.search(r"%pos_bytes = index\.constant (\d+) : offset", text).group(1))
     marker = "  // Partial tile: O^T / l" if partial else "  // O^T / l, gate, store through"
     text = re.sub(r"^ *%k_bytes = .*\n *%k_tile = .*\n *%k_view = .*\n", "", text, flags=re.M)
@@ -67,8 +70,6 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
            "  %fb_dh8 = index.mul %dim_half, " + cfpw + " : index\n  %fb_dh64 = index.mul %dim_half, %fb_c64 : index\n"
            "  %fb_h256 = index.mul %lane_half, %fb_c256 : index\n  %fb_qb = index.add %fb_h256, %fb_dh64 : index\n"
            + "".join(f"  %head{hh}_v = index.add %head, %c{hh} : index\n  %head{hh} = index.assume %head{hh}_v [range(%head{hh}_v, {hh}, {qh - 1})] : index\n" for hh in range(1, nh)))
-    if opts.get("qreg"):   # the wave(s) owning row elements 0 .. 8 NQR - 1 stage nothing: every wave loads those fragments into registers
-        qst += f"  %fb_nz = index.cmp ne, %dim_half, %c0 : index\n  %fb_cnqr = index.constant {8 * int(opts['qreg'])} : index\n  scf.if %fb_nz {{\n"
     for hh, hn in enumerate(HV):
         for c in range(FPW):
             qst += (f"  %fqs{hh}_{c}_v = index.add %fb_dh8, %e{c} : index\n  %fqs{hh}_{c} = index.assume %fqs{hh}_{c}_v [range(%fqs{hh}_{c}_v, 0, {NF - 1})] : index\n"
@@ -78,18 +79,8 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
                     f"  %fqraw{hh}_{c} = vector.load %q_view[%q_token, {hn}, %fqn{hh}_{c}] : view<[%tokens]x{qh}x{d}xf32> -> vector<8xf32>\n"
                     f"  %fqh{hh}_{c} = vector.fptrunc %fqraw{hh}_{c} : vector<8xf32> to vector<8xf16>\n"
                     f"  vector.store %fqh{hh}_{c}, %ql_view[%c{hh}_i, %lane, %fqe{hh}_{c}] : vector<8xf16>, view<{nh}x32x{QP}xf16>\n")
-    if opts.get("qreg"):
-        qst = re.sub(r"(%fqe\w+)_v = index\.mul (%fqs\w+), %fb_c8 : index", r"\1_w = index.mul \2, %fb_c8 : index\n  \1_v = index.sub \1_w, %fb_cnqr : index", qst)
-        qst += "  }\n"
-        for hh, hn in enumerate(HV):
-            for r in range(int(opts["qreg"])):
-                qst += (f"  %fqnR{hh}_{r}_o = index.constant {8 * r} : index\n  %fqnR{hh}_{r}_v = index.add %fb_h256, %fqnR{hh}_{r}_o : index\n"
-                        f"  %fqnR{hh}_{r} = index.assume %fqnR{hh}_{r}_v [range(%fqnR{hh}_{r}_v, 0, {d - 8})] : index\n"
-                        f"  %fqrawR{hh}_{r} = vector.load %q_view[%q_token, {hn}, %fqnR{hh}_{r}] : view<[%tokens]x{qh}x{d}xf32> -> vector<8xf32>\n"
-                        f"  %fqhR{hh}_{r} = vector.fptrunc %fqrawR{hh}_{r} : vector<8xf32> to vector<8xf16>\n"
-                        f"  %qgf{hh}_{r} = vector.fragment<rhs> %fqhR{hh}_{r} shape [%c16, %c16] : vector<8xf16>\n")
     qst += "  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)\n"
-    alloc = (f"  %c0_i = index.constant 0 : index\n  %c1_i = index.constant 1 : index\n" + ("  %c2_i = index.constant 2 : index\n" if nh == 3 else "") +
+    alloc = (f"  %c0_i = index.constant 0 : index\n  %c1_i = index.constant 1 : index\n" +
              f"  %ql_bytes = index.constant {nh * 32 * QP * 2} : offset\n  %ql_tile = buffer.alloca<workgroup> align(16) %ql_bytes : buffer\n"
              f"  %ql_view = buffer.view %ql_tile[%origin] : buffer -> view<{nh}x32x{QP}xf16>\n"
              f"  %pl_bytes = index.constant {nh * waves * 32 * 16} : offset\n  %pl_tile = buffer.alloca<workgroup> align(16) %pl_bytes : buffer\n"
@@ -141,9 +132,7 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
 """
     for f in range(NF):
         defs += f"  %fq{f} = index.constant {f} : index\n  %kcol{f} = index.constant {16 * f} : index\n"
-    if partial:
-        pass
-    ABC = "ABC"[:nh]
+    ABC = "AB"
     acc = ", ".join(f"%{AP[hh]}{k} = %init : vector<8xf32>" for hh in range(nh) for k in range(NO))
     outs = ", ".join(f"%{OP[hh]}{k}" for hh in range(nh) for k in range(NO))
     ty16 = ", ".join(["vector<8xf32>"] * (nh * NO))
@@ -167,7 +156,7 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
     %rw{j}_v = index.mul %ph{j}_i, %c16 : index
     %rw{j} = index.assume %rw{j}_v [range(%rw{j}_v, 0, 2147483568), lt(%rw{j}_v, %pl_rows_m)] : index""")
         A("    %rk_a = scf.select %fb_is2, %rw2, %rw3 : index\n    %rk_b = scf.select %fb_is1, %rw1, %rk_a : index\n    %rk_c = scf.select %fb_is0, %rw0, %rk_b : index\n    %rk = index.assume %rk_c [range(%rk_c, 0, 2147483568), lt(%rk_c, %pl_rows_m)] : index")
-        VPF = opts.get("vpf", "")      # "" = the V^T loads inside the PV loop; "top" / "mid" / "top2": issued at the block start / after the QK loop / half each
+        VPF = FM   # the V^T loads of pages 0, 1 at the block start and of 2, 3 after the QK loop (else inside the PV loop)
 
         def vloads(jjs):
             out = ""
@@ -177,47 +166,14 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
                 for k in range(NO):
                     out += f"    %vc{jj}_{k} = vector.fragment.load<lhs> %vj{jj}[%kcol{k}, %c0] shape [%c16, %c16] : view<{d // 4}x16xf16, %vt_g_layout> -> vector<8xf16>\n"
             return out
-        if VPF in ("top", "top2"):
-            A(vloads(range(4) if VPF == "top" else (0, 1)))
+        if VPF:
+            A(vloads((0, 1)))
         A("    %kw_lr_v = index.add %rk, %lane_col : index\n    %kw_lr = index.assume %kw_lr_v [range(%kw_lr_v, 0, 2147483583), lt(%kw_lr_v, %pool)] : index\n"
           f"    %kw_c256 = index.constant {d // 2} : index\n    %kw_h = index.mul %lane_half, %kw_c256 : index\n    %c64k = index.constant 64 : index\n    %fq8c = index.constant 8 : index")
-        NQR = int(opts.get("qreg", 0))   # Q^T fragments per head held in registers (row elements 0 .. 8 NQR - 1; the rest in workgroup memory)
-        if NQR:
-            assert NKW == 2 and NQR == FPW
-            cur = ["%init"] * nh
-            for kw in range(NKW):
-                A(f"""    %kwc{kw}_o = index.constant {64 * kw} : index
-    %kwc{kw}_v = index.add %kw_h, %kwc{kw}_o : index
-    %kwc{kw} = index.assume %kwc{kw}_v [range(%kwc{kw}_v, 0, {d - 64})] : index
-    %kwv{kw} = vector.load %k_pv[%kw_lr, %kwc{kw}] : view<[%pool]x{d}xf16, %k_g_layout> -> vector<64xf16>""")
-                nl = 64 - 8 * NQR if kw == 0 else 64
-                qoff = "%c0" if kw == 0 else f"%kqo{kw}"
-                if kw:
-                    A(f"    %kqo{kw} = index.constant {64 * kw - 8 * NQR} : index")
-                for hh, x in enumerate(ABC):
-                    A(f"    %qrw{x}{kw} = vector.load %ql_view[%c{hh}_i, %lane, {qoff}] : view<{nh}x32x{QP}xf16> -> vector<{nl}xf16>")
-                for sl in range(8):
-                    A(f"    %kfs{kw}_{sl} = vector.slice %kwv{kw}[{8 * sl}] : vector<64xf16> -> vector<8xf16>\n"
-                      f"    %kf{kw}_{sl} = vector.fragment<lhs> %kfs{kw}_{sl} shape [%c16, %c16] : vector<8xf16>")
-                    for hh, x in enumerate(ABC):
-                        if kw == 0 and sl < NQR:
-                            qb = f"%qgf{hh}_{sl}"
-                        else:
-                            o = 8 * sl - (8 * NQR if kw == 0 else 0)
-                            A(f"    %qr{x}{kw}_{sl} = vector.slice %qrw{x}{kw}[{o}] : vector<{nl}xf16> -> vector<8xf16>\n"
-                              f"    %qb{x}{kw}_{sl} = vector.fragment<rhs> %qr{x}{kw}_{sl} shape [%c16, %c16] : vector<8xf16>")
-                            qb = f"%qb{x}{kw}_{sl}"
-                        nm = f"%s{x}_f" if (kw, sl) == (NKW - 1, 7) else f"%sq{x}{kw}_{sl}"
-                        A(f"    {nm} = vector.mma %kf{kw}_{sl}, {qb}, {cur[hh]} : vector<8xf16>, vector<8xf16>, vector<8xf32>")
-                        cur[hh] = nm
-        else:
-            CH = int(opts.get("sacc", 1))   # independent S^T accumulation chains per head (2: even / odd fragments, summed after the loop)
-            SN = [[f"%s{x}" + ("" if c == 0 else f"c{c}") for c in range(CH)] for x in ABC]
-            sinit = ", ".join(f"{SN[hh][c]} = {'%sinit' + x if fm and c == 0 else '%init'} : vector<8xf32>" for c in range(CH) for hh, x in enumerate(ABC))
-            sres = ", ".join(f"%s{x}_f" for x in ABC) if CH == 1 else ", ".join(f"%s{x}_p{c}" for c in range(CH) for x in ABC)
-            sty = ", ".join(["vector<8xf32>"] * (nh * CH))
-            A(f"    {sres} = scf.for %kw = [%c0 to %c{NKW} step %c1]({sinit}) -> ({sty}){' unroll' if opts.get('kwu') else ''}{{")
-            A(f"""      %kw_a = index.assume %kw [range(%kw, 0, {NKW - 1})] : index
+        sinit = ", ".join(f"%s{x} = {'%sinit' + x if fm else '%init'} : vector<8xf32>" for x in ABC)
+        sty = ", ".join(["vector<8xf32>"] * nh)
+        A(f"    {', '.join(f'%s{x}_f' for x in ABC)} = scf.for %kw = [%c0 to %c{NKW} step %c1]({sinit}) -> ({sty}){{")
+        A(f"""      %kw_a = index.assume %kw [range(%kw, 0, {NKW - 1})] : index
       %kw_o = index.mul %kw_a, %c64k : index
       %kw_c = index.add %kw_h, %kw_o : index
       %kw_ci = index.assume %kw_c [range(%kw_c, 0, {d - 64})] : index
@@ -226,27 +182,17 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
       %kqo_v = index.mul %kw_f0, %fq8c : index
       %kqo = index.assume %kqo_v [range(%kqo_v, 0, {QP - 64})] : index""" + "".join(f"""
       %qrw{x} = vector.load %ql_view[%c{hh}_i, %lane, %kqo] : view<{nh}x32x{QP}xf16> -> vector<64xf16>""" for hh, x in enumerate(ABC)))
-            cur = [f"%s{x}" for x in ABC]
-            curc = {(hh, c): SN[hh][c] for hh in range(nh) for c in range(CH)}
-            for sl in range(8):
-                if CH > 1:
-                    cur = [curc[(hh, sl % CH)] for hh in range(nh)]
-                A(f"""      %kfs{sl} = vector.slice %kwv[{8 * sl}] : vector<64xf16> -> vector<8xf16>
+        cur = [f"%s{x}" for x in ABC]
+        for sl in range(8):
+            A(f"""      %kfs{sl} = vector.slice %kwv[{8 * sl}] : vector<64xf16> -> vector<8xf16>
       %kf{sl} = vector.fragment<lhs> %kfs{sl} shape [%c16, %c16] : vector<8xf16>
 """ + "".join(f"      %qr{x}{sl} = vector.slice %qrw{x}[{8 * sl}] : vector<64xf16> -> vector<8xf16>\n" for x in ABC)
-                  + "".join(f"      %qb{x}{sl} = vector.fragment<rhs> %qr{x}{sl} shape [%c16, %c16] : vector<8xf16>\n" for x in ABC)
-                  + "\n".join(f"      %sq{x}{sl} = vector.mma %kf{sl}, %qb{x}{sl}, {cur[hh]} : vector<8xf16>, vector<8xf16>, vector<8xf32>" for hh, x in enumerate(ABC)))
-                cur = [f"%sq{x}{sl}" for x in ABC]
-                for hh, x in enumerate(ABC):
-                    curc[(hh, sl % CH)] = f"%sq{x}{sl}"
-            if CH > 1:
-                A(f"      scf.yield {', '.join(curc[(hh, c)] for c in range(CH) for hh in range(nh))} : {sty}\n    }}")
-                for x in ABC:
-                    A(f"    %s{x}_f = vector.addf %s{x}_p0, %s{x}_p1 : vector<8xf32>")
-            else:
-                A(f"      scf.yield {', '.join(cur)} : {sty}\n    }}")
-        if VPF in ("mid", "top2"):
-            A(vloads(range(4) if VPF == "mid" else (2, 3)))
+              + "".join(f"      %qb{x}{sl} = vector.fragment<rhs> %qr{x}{sl} shape [%c16, %c16] : vector<8xf16>\n" for x in ABC)
+              + "\n".join(f"      %sq{x}{sl} = vector.mma %kf{sl}, %qb{x}{sl}, {cur[hh]} : vector<8xf16>, vector<8xf16>, vector<8xf32>" for hh, x in enumerate(ABC)))
+            cur = [f"%sq{x}{sl}" for x in ABC]
+        A(f"      scf.yield {', '.join(cur)} : {sty}\n    }}")
+        if VPF:
+            A(vloads((2, 3)))
         A(f"""    %tf32 = index.cast %blk_first : index to i32
     %kbase32 = scalar.addi %tf32, %dh16_i32 : i32
     %base_v = vector.splat %kbase32 : vector<8xi32>
@@ -257,13 +203,11 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
     %valid = vector.andi %causal, %winok : vector<8xi1>""")
         if fm:   # fixed reference (S^T came out of the MMAs shifted by -m0, log2 units): no running max, no exchange, no rescale
             for hh, s_ in enumerate(SUF):
-                ovl = opts.get("ovl")   # overflow tracked as the largest per-lane block sum (> 2^15 falls back: conservative), not the max score
-                A(f"""    %masked{s_} = vector.select %valid, %s{ABC[hh]}_f, %neg_v : vector<8xf32>""" + ("" if ovl else f"""
+                A(f"""    %masked{s_} = vector.select %valid, %s{ABC[hh]}_f, %neg_v : vector<8xf32>
     %lmax{s_} = vector.reduce<maxnumf> %masked{s_}, %neg_big : vector<8xf32>, f32
-    %m{s_}_new = scalar.maxnumf %m{s_}, %lmax{s_} : f32""") + f"""
+    %m{s_}_new = scalar.maxnumf %m{s_}, %lmax{s_} : f32
     %p{s_} = vector.exp2f<afn> %masked{s_} : vector<8xf32>
-    %ls{s_} = vector.reduce<addf> %p{s_}, %zero_f : vector<8xf32>, f32""" + (f"""
-    %m{s_}_new = scalar.maxnumf %m{s_}, %ls{s_} : f32""" if ovl else "") + f"""
+    %ls{s_} = vector.reduce<addf> %p{s_}, %zero_f : vector<8xf32>, f32
     %l{s_}_new = scalar.addf %l{s_}, %ls{s_} : f32
     %pt_h{s_} = vector.fptrunc %p{s_} : vector<8xf32> to vector<8xf16>
     vector.store %pt_h{s_}, %pl_view[%c0_i, %c{hh}_i, %fb_wv, %lane, %c0] : vector<8xf16>, view<1x{nh}x{waves}x32x8xf16>""")
@@ -308,9 +252,9 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
     %alpha{s_}_v = vector.splat %alpha{s_} : vector<8xf32>""")
         if partial:
             A("    %pos_hi_v = vector.splat %pos_hi_i32 : vector<8xi32>")
-        PA = ["pa", "pb", "pcc"]
-        BN = ["bn", "bnB", "bnC"]
-        ON = ["on", "onB", "onC"]
+        PA = ["pa", "pb"]
+        BN = ["bn", "bnB"]
+        ON = ["on", "onB"]
         for k in range(NO if not fm else 0):
             A("\n".join(f"    %os{SUF[hh]}{k} = vector.mulf %{AP[hh]}{k}, %alpha{SUF[hh]}_v : vector<8xf32>" for hh in range(nh)))
         if VPF:   # straight-line PV over the four pages of the block (V^T fragments already loaded)
@@ -372,11 +316,9 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
         A("    scf.yield " + ", ".join(f"%m{SUF[hh]}_new, %l{SUF[hh]}_new" for hh in range(nh)) + ", " + ", ".join(f"%{ON[hh]}{k}" for hh in range(nh) for k in range(NO)) + f" : {mlt}, {ty16}\n  }}\n")
         return L
 
-    FM = bool(opts.get("fmax"))
     if not FM:
         L = gen_loop(False)
     else:
-        assert nh == 2 and opts.get("vpf") and opts.get("e2") and not opts.get("qreg"), "fmax: two heads, V^T prefetch, e2"
         def fres(sfx):
             return ([f"%m{SUF[hh]}_final{sfx}" for hh in range(nh)], [f"%l{SUF[hh]}_final{sfx}" for hh in range(nh)],
                     [f"%{OP[hh]}{k}{sfx}" for hh in range(nh) for k in range(NO)])
@@ -443,17 +385,17 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
         def fast_loops(sa, su, si):
             """The fixed-reference loops with result suffixes SA (masked / only loop) and SU (unmasked loop), S^T initialised from %sinit{SI}x."""
             fast = renamed(gen_loop(True), sa)
-            if opts.get("peel"):   # blocks wholly at or below the tile's first position need no mask: an unmasked loop, then the masked tail
-                un = renamed(gen_loop(True), su)
-                un = un.replace("[%c0 to %nblk step %c1]", "[%c0 to %fm_nfull step %c1]", 1)
-                un = re.sub(r"(%masked\w*) = vector\.select %valid, (%s\w+_f), %neg_v : vector<8xf32>", r"\1 = vector.addf \2, %zero8 : vector<8xf32>", un)
-                mu, lu, ou = fres(su)
-                init = ", ".join(f"%m{SUF[hh]} = {mu[hh]} : f32, %l{SUF[hh]} = {lu[hh]} : f32" for hh in range(nh)) + ", " + ", ".join(
-                    f"%{AP[hh]}{k} = {ou[hh * NO + k]} : vector<8xf32>" for hh in range(nh) for k in range(NO))
-                h, rest = fast.split("\n", 1)
-                h = h.replace("[%c0 to %nblk step %c1]", "[%fm_nfull to %nblk step %c1]").replace(f"({mli}, {acc})", f"({init})")
-                assert "%fm_nfull" in h and init in h
-                fast = un + h + "\n" + rest
+            # blocks wholly at or below the tile's first position need no mask: an unmasked loop, then the masked tail
+            un = renamed(gen_loop(True), su)
+            un = un.replace("[%c0 to %nblk step %c1]", "[%c0 to %fm_nfull step %c1]", 1)
+            un = re.sub(r"(%masked\w*) = vector\.select %valid, (%s\w+_f), %neg_v : vector<8xf32>", r"\1 = vector.addf \2, %zero8 : vector<8xf32>", un)
+            mu, lu, ou = fres(su)
+            init = ", ".join(f"%m{SUF[hh]} = {mu[hh]} : f32, %l{SUF[hh]} = {lu[hh]} : f32" for hh in range(nh)) + ", " + ", ".join(
+                f"%{AP[hh]}{k} = {ou[hh * NO + k]} : vector<8xf32>" for hh in range(nh) for k in range(NO))
+            h, rest = fast.split("\n", 1)
+            h = h.replace("[%c0 to %nblk step %c1]", "[%fm_nfull to %nblk step %c1]").replace(f"({mli}, {acc})", f"({init})")
+            assert "%fm_nfull" in h and init in h
+            fast = un + h + "\n" + rest
             return fast.replace("%sinitA", f"%sinit{si}A").replace("%sinitB", f"%sinit{si}B")
 
         def comb(sa, q):
@@ -480,10 +422,9 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
   %fo{q}{s_}_t = scalar.maxnumf %fo{q}{s_}01, %fo{q}{s_}23 : f32""")
             return "\n".join(C) + "\n"
 
-        assert not opts.get("ovl"), "fmax: the second pass needs the true score max"
         prel = (f"  %fm_span = index.sub %pos0, %key_low : index\n  %fm_span1 = index.add %fm_span, %c1 : index\n"
-                f"  %fm_nf_v = index.div %fm_span1, %c64 : index\n  %fm_nfull = index.min %fm_nf_v, %nblk : index\n") if opts.get("peel") else ""
-        NW = 12 if opts.get("wg") == 3 else 4   # waves of the workgroup: the second pass is taken by all of them or none
+                f"  %fm_nf_v = index.div %fm_span1, %c64 : index\n  %fm_nfull = index.min %fm_nf_v, %nblk : index\n")
+        NW = waves   # the second pass is taken by all of them or none
         flag = f"""  %c0_f = index.constant 0 : index
   %fm_lim = scalar.constant 15.0 : f32
   %fm_ol = scalar.maxnumf %fo_t, %foB_t : f32
@@ -519,8 +460,7 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
                    f"    scf.yield {', '.join(f'%fo{SUF[hh]}_t, %fl{SUF[hh]}_t' for hh in range(nh))}, {', '.join(of)} : {mlt}, {ty16}\n  }}\n")
         L = ["\n".join(P) + "\n" + prel + fast_loops("_fa", "_fu", "") + comb("_fa", "") + flag + p2 + tail_if]
     loop = "".join(x if x.endswith("\n") else x + "\n" for x in L)
-    loop = _ablate(loop, (opts or {}).get("abl", ""))
-    if opts.get("e2"):   # exp2 domain: Q^T staged pre-scaled by scale * log2(e); S^T comes out in log2 units, P = exp2(S - m)
+    if FM:   # exp2 domain: Q^T staged pre-scaled by scale * log2(e); S^T comes out in log2 units, P = exp2(S - m)
         c2 = float(re.search(r"%scale = scalar\.constant (\S+) : f32", text).group(1)) * 1.4426950408889634
         qst = (f"  %e2c = scalar.constant {c2!r} : f32\n  %e2c_v = vector.splat %e2c : vector<8xf32>\n"
                + re.sub(r"(%fqh\w+) = vector\.fptrunc (%fqraw\w+) : vector<8xf32>",
@@ -530,51 +470,4 @@ def rewrite_b2(text, kvh, d, partial, qh=None, nh=2, opts=None):
             loop = re.sub(re.escape(m.group(1)) + r"\b(?!\w)", m.group(2), loop)
         loop = loop.replace("vector.expf<afn>", "vector.exp2f<afn>").replace("scalar.expf<afn>", "scalar.exp2f<afn>")
     mid = alloc + defs + qst + loop
-    head_text = text[:h0]
-    if opts.get("wg") == 3:   # 12-wave workgroup: the three head pairs of the KV head (gen_flash2s.py WG3); wave = 4 pair + quarter
-        assert nh == 2 and d == 256
-        np_ = 3
-        head_text = text[:h0].replace("  %head_value = index.madd %kv, %cg, %head_in_group : index",
-                            "  %hig2 = index.mul %head_in_group, %c2 : index\n  %head_value = index.madd %kv, %cg, %hig2 : index")
-        mid = mid.replace("%fb_wv = index.assume %wave [range(%wave, 0, 3)]", "%fb_wv = index.assume %dim_half [range(%dim_half, 0, 3)]")
-        pre = "  %wg_pair = index.assume %head_in_group [range(%head_in_group, 0, 2)] : index\n  %wg_cnh = index.constant 2 : index\n" + "".join(
-            f"  %wg_q{hh}_v = index.madd %wg_pair, %wg_cnh, %c{hh}_i : index\n  %wg_q{hh} = index.assume %wg_q{hh}_v [range(%wg_q{hh}_v, 0, 5)] : index\n"
-            for hh in range(nh))
-        if not opts.get("qshare"):   # qshare: timing ablation, the three pairs read pair 0's Q^T region (wrong results)
-            mid = mid.replace(f"view<{nh}x32x{QP}xf16>", f"view<{np_ * nh}x32x{QP}xf16>").replace(
-                f"%ql_bytes = index.constant {nh * 32 * QP * 2}", f"%ql_bytes = index.constant {np_ * nh * 32 * QP * 2}")
-            for hh in range(nh):
-                mid = mid.replace(f"%ql_view[%c{hh}_i,", f"%ql_view[%wg_q{hh},")
-        mid = mid.replace(f"view<1x{nh}x{waves}x", f"view<{np_}x{nh}x{waves}x").replace("[%c0_i, %c", "[%wg_pair, %c").replace("[%c0_i, %fm_hq", "[%wg_pair, %fm_hq")
-        mid = mid.replace(f"%pl_bytes = index.constant {nh * waves * 32 * 16}", f"%pl_bytes = index.constant {np_ * nh * waves * 32 * 16}").replace(
-            f"%mx_bytes = index.constant {nh * waves * 32 * 4}", f"%mx_bytes = index.constant {np_ * nh * waves * 32 * 4}")
-        i = mid.index("  %pl_bytes")
-        mid = mid[:i] + pre + mid[i:]
-    text = head_text + mid + epilogue + "".join(epis) + tail
-    return text
-
-
-def _ablate(loop, abl):
-    """Timing ablations of the loop (kbench only; results are wrong): kv0 every K / V^T page is page 0 (cache-resident), noqk no QK
-    WMMAs (nor K loads), nopv no PV WMMAs (nor V^T loads), nobar no barriers, noexp no exponentials."""
-    for a in [x for x in abl.split(",") if x]:
-        if a == "kv0":
-            loop = re.sub(r"(%rw\d) = index\.assume %rw\d_v \[range\(%rw\d_v,", r"\1 = index.assume %c0 [range(%c0,", loop)
-            loop = re.sub(r"lt\(%rw\d_v, %pl_rows_m\)", "lt(%c0, %pl_rows_m)", loop)
-        elif a in ("noqk", "nopv"):
-            pat = r"^ *(%sq\w+) = vector\.mma \S+, \S+, (%\w+) :.*\n" if a == "noqk" else r"^ *(%(?:bn|on)\w+) = vector\.mma \S+, \S+, (%\w+) :.*\n"
-            while (m := re.search(pat, loop, flags=re.M)):   # one at a time: a rename rewrites the later MMAs of a chain
-                loop = loop.replace(m.group(0), "", 1)
-                loop = re.sub(re.escape(m.group(1)) + r"\b(?!\w)", m.group(2), loop)
-        elif a == "k0":   # K rows of page 0 only (V as is)
-            loop = loop.replace("%kw_lr_v = index.add %rk, %lane_col", "%kw_lr_v = index.add %c0, %lane_col")
-        elif a == "v0":   # V^T rows of page 0 only (K as is)
-            assert "%vj0_ro" in loop, "v0: V^T prefetch variants only"   # page jj -> row 16 jj: four distinct cache-resident pages
-            loop = re.sub(r"(%vj(\d)_ro) = index\.scale %rw\d,", r"\1 = index.scale %kcol\2,", loop)
-        elif a == "nobar":
-            loop = re.sub(r"^ *kernel\.barrier.*\n", "", loop, flags=re.M)
-        elif a == "noexp":
-            loop = re.sub(r"vector\.expf<afn> (%\w+) : vector<8xf32>", r"vector.addf \1, %zero8 : vector<8xf32>", loop)
-        else:
-            raise ValueError("flash2_b2: unknown ablation " + a)
-    return loop
+    return text[:h0] + mid + epilogue + "".join(epis) + tail

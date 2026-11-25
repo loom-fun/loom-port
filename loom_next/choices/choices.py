@@ -24,7 +24,7 @@ CHOICE(key, type, legacy, env=..., kernels=[...], rows=[...], devices=None, per_
   from_pr     the PR (or file) the choice came from
   enc         ("true text", "false text") env spelling of a bool (default "1", "0"); None as false text: variable unset
   derive      f(cfg, values, ctx) -> the model's effective default (cfg-driven flags such as rdna4_f16_ffn, gemm_n_fastest)
-  kits        overlays that carry the knob (None: the generator alone and every overlay)
+  kits        the kits (generator/kits.py) whose code reads the knob (None: every model)
   kit_legacy  {kit example: default} where a reference kit's patched generator defaults differently
   dynamic     the generator computes its default (legacy None): the unset case is "whatever the generator picks"
   experiment  an A/B switch kept for experiments; a scope may set it but no model ships it by default
@@ -294,13 +294,6 @@ CHOICE("prefill.gemm.mxfp4s_f8_kernel", "str", None, "GEMM_MXFP4S_F8_KERNEL", ke
            "(one 16-byte load per lane covers two K substeps: activations global_load_b128 with immediate offsets, weights ds_load_b128; both operands in the same permuted K "
            "order) and issue the next K pair's loads before this pair's WMMAs; the SwiGLU pair stays v1. lv: lane-vector without the pipelining (SwiGLU at 64-row waves); "
            "ws: wave-specialized (4 producer waves decode the next step into a second LDS buffer). kbench gemm_mxfp4s (R9700): lvs store -5..-6 % at 1024 rows, lv +3..7 %, ws +8..19 %.")
-CHOICE("prefill.attn.no_flash2", "bool", False, "NO_FLASH2", kernels=["*_attention_flash2*"], rows=ROWS_PREFILL, enc=("1", "0"),
-       doc="No prefill flash attention (every token takes the listed split-K path).")
-CHOICE("prefill.gemm.off", "bool", False, "NO_GEMM", kernels=["g_gemm_*"], rows=ROWS_PREFILL, enc=("1", None), experiment=True,
-       doc="Debug/A-B: prefill epochs never take the GEMM path (the variable's presence turns it off).")
-CHOICE("prefill.last_layer_rows", "bool", False, "LAST_OUT", rows=ROWS_PREFILL,
-       doc="The last layer's post-attention work runs only on the rows the head reads (llama.cpp inp_out_ids). Opt-in: "
-           "Qwen3.8-27B +1 %, Glimmer-30B -3.5 %. Off for MTP / assistant drafters.")
 CHOICE("prefill.row_scale_live", "bool", True, "ROW_SCALE_LIVE", kernels=["g_row_scale_f16*"], rows=ROWS_PREFILL,
        doc="Live row scale (padding rows scale 0).")
 CHOICE("prefill.post_add_row_scale", "bool", True, "POST_ADD_ROW_SCALE", kernels=["g_post_add_norm*"], rows=ROWS_PREFILL,
@@ -327,19 +320,16 @@ CHOICE("prefill.attn.flash2_do", "int", None, "FLASH2_DO", kits=["gemma4"], dyna
        "FLASH512_DO=256: two output passes).", **_FL)
 CHOICE("prefill.attn.flash512_do", "int", None, "FLASH512_DO", kits=["gemma4"], dynamic=True, doc="gemma4 kit: FLASH512_DO=256 runs the "
        "head_dim 512 global layers through gen_flash2.py's two output passes.", **_FL)
-CHOICE("prefill.attn.flash2_edge_zero", "bool", False, "FLASH2_EDGE_ZERO", doc="Zero-fill the edge tile instead of masking.", **_FL)
 CHOICE("prefill.attn.flash2_peel", "bool", True, "FLASH2_PEEL", per_target=True, from_pr="#771",
        doc="The masked path only in the last key tile (flash2_peel.py). Per target: the gfx11 kernel and its gfx12 twin may differ "
        "(FLASH2_PEEL, FLASH2_PEEL__RDNA4).", **_FL)
-CHOICE("prefill.attn.flash2_entry", "str", None, "FLASH2_ENTRY", dynamic=True, experiment=True,
-       doc="plain | bcast: the listed entry broadcast from lane 0 (default bcast when NF > 8).", **_FL)
 CHOICE("prefill.attn.flash2_swa_twin", "str", None, "FLASH2_SWA_TWIN", dynamic=True,
        doc="s: the gfx12 sliding-layer twin is gen_flash2s.py's split-dims kernel (gemma4 kit: on when FLASH2_TRIM is 1).", **_FLR4)
 CHOICE("prefill.attn.flash2_trim", "bool", False, "FLASH2_TRIM", derive=_trim, from_pr="#656",
        doc="gfx12 flash twin trims (flash2_trim.py) as one switch; the per-trim switches below default to it.", **_FLR4)
 CHOICE("prefill.attn.flash2_b2", "str", None, "FLASH2_B", derive=_flash_b, from_pr="#656", generator_defaults=("2", None),
        doc="2: key-split two-heads-per-wave global-layer flash twin on gfx12 (flash2_b2.py): head_dim 512 / 8 query heads per KV head (gemma4 E2B) or head_dim 256 / 6 "
-           "(Qwen3.5-class 27B, three head pairs per KV head). 3: three heads per wave at head_dim 256 / 6 (256 VGPRs: measured slower than 2).", **_FLR4)
+           "(Qwen3.5-class 27B, three head pairs per KV head).", **_FLR4)
 CHOICE("prefill.attn.flash2_b2_fm", "bool", None, "FLASH2_B2_FM", from_pr="mxfp4st-oattn2",
        doc="With prefill.attn.flash2_b2 = 2 at head_dim 256 / 6 query heads per KV head: the whole-tile key-split loop uses a fixed softmax reference "
            "(the max of the first and the diagonal page; no running max, no per-block max exchange or O rescale, one barrier per 64 keys; when a "
@@ -356,13 +346,6 @@ for _k, _env, _what in (("sx", "FLASH2_SX", "S partials exchanged as the lanes' 
                         ("hot", "FLASH2_HOT", "the hot copy skips the validity / mask selects")):
     CHOICE(f"prefill.attn.flash2_trim.{_k}", "bool", None, _env, dynamic=True, doc=f"gfx12 twin trim, defaults to FLASH2_TRIM: {_what}.",
            **_FLR4)
-CHOICE("prefill.attn.flash2_vp", "bool", False, "FLASH2_VP", experiment=True, doc="Two keys per staging lane: one 32-bit V^T "
-       "store per dim pair (flash2_vpack.py); gfx12 twin only.", **_FLR4)
-CHOICE("prefill.attn.flash2_pf", "bool", False, "FLASH2_PF", experiment=True, doc="The next K/V tile's loads in flight during this "
-       "tile's math (flash2_prefetch.py); gfx12 twin only.", **_FLR4)
-CHOICE("prefill.attn.flash2_kt256", "int", None, "FLASH2_KT256", experiment=True, doc="Experiment: 16-key tiles at head_dim 256.", **_FL)
-CHOICE("prefill.attn.flash2_ng512", "int", None, "FLASH2_NG512", experiment=True,
-       doc="Experiment: query-head groups per KV head at head_dim 512.", **_FL)
 CHOICE("prefill.attn.flash512", "bool", True, "FLASH512", kits=["gemma4"], kernels=["*_attention_flash2*"], rows=ROWS_PREFILL,
        doc="gemma4 kit: head_dim 512 global layers use flash2 (False: the split-K path).")
 CHOICE("prefill.ple.gemm", "bool", True, "PLE_GEMM", kits=["gemma4"], kernels=["g_gemm_*"], rows=ROWS_PREFILL,
@@ -371,7 +354,7 @@ CHOICE("prefill.gemm.min_tokens", "int", 64, "GEMM_MIN_TOKENS", kits=["lfm2moe"]
        doc="lfm2moe kit: epoch tokens from which the GEMM path is taken.")
 
 # ======================================================================================================================
-# MoE (gen_moe.py, gen_llm.py; lfm2moe and flint-moe reference kits)
+# MoE (gen_moe.py, gen_llm.py; the lfm2moe kit's gen_moe_lfm.py)
 # ======================================================================================================================
 _MO = dict(kernels=["g_moe_*"], rows=ROWS_DECODE + ROWS_PREFILL + ROWS_STREAMS)
 CHOICE("moe.decode.rows_per_wg", "int", None, "MOE_R", dynamic=True, kit_legacy={"lfm2moe": 8},
@@ -391,10 +374,6 @@ CHOICE("moe.prefill.n_fastest_modes", "str", "gu,dn", "MOE_N_FASTEST_MODES", kit
        "applies to.", **_MO)
 CHOICE("moe.route.par", "bool", True, "MOE_ROUTE_PAR", kits=["lfm2moe"], doc="lfm2moe kit: parallel router.", **_MO)
 CHOICE("moe.route.waves", "int", 32, "MOE_ROUTE_WAVES", kits=["lfm2moe"], doc="lfm2moe kit: router waves.", **_MO)
-CHOICE("moe.flint.fmt", "str", "q4_k", "FLINT_MOE_FMT", kits=["flint-moe"], doc="flint-moe variant: expert format.", **_MO)
-CHOICE("moe.flint.tile", "int", 32, "MOE_TILE", kits=["flint-moe"], doc="flint-moe example: rows per tile.", **_MO)
-CHOICE("moe.flint.down_groups", "int", 8, "DOWN_GROUPS", kits=["flint-moe"], doc="flint-moe example: down-projection groups.", **_MO)
-
 # ======================================================================================================================
 # Hybrid gated delta-net (gen_gdn.py)
 # ======================================================================================================================
@@ -445,6 +424,10 @@ CHOICE("draft.propose.head", "str", "q4_0", "PROPOSE_HEAD", doc="q4_0: the propo
 CHOICE("draft.propose.head_rows", "int", 0, "PROPOSE_HEAD_ROWS", kernels=["g_prep_*", "g_head_mv*_p40", "g_head_select_p"], rows=ROWS_DECODE + ROWS_STREAMS,
        doc="MTP proposals over a reduced draft vocabulary (0: off, the target's own head): the proposals' head pass reads a load-time Q4_0 "
        "copy of a Q6_K or BF16 head's rows [0, N) plus every added-token row (draft/prep_weights.py); verification keeps the head, so only acceptance moves.", **{})
+CHOICE("draft.propose.head_rank", "str", None, "PROPOSE_HEAD_RANK", kernels=["g_prep_*", "g_head_mv*_p40", "g_head_select_p"], rows=ROWS_DECODE + ROWS_STREAMS,
+       doc="drafter: draft.propose.head_rows picks the N token rows the drafter ranks highest (a DSpark drafter's Markov head, markov_w1 "
+       "row L2 norms; gen_dflash.head_rank, recorded in draft/vocab) instead of the leading ids; a row table maps the copy's rows back to "
+       "token ids (prep_weights.mapped_entry). Empty: the leading rows.", **{})
 CHOICE("draft.propose.block", "str", None, "MTP_BLOCK_PREP", kernels=["g_prep_*", "g_mv_*_q8*"], rows=ROWS_DECODE + ROWS_STREAMS,
        doc="MTP proposals of a safetensors checkpoint whose NextN block is BF16: the block's matrices (eh_proj, attention, FFN) are read from a "
        "load-time Q8_0 or Q4_0 copy (q8_0 | q4_0; empty: as stored). The block feeds proposals only (verification never reads it), so only "
@@ -475,7 +458,6 @@ CHOICE("feature.logits_export", "bool", True, "LLM_LOGITS", kernels=["g_logits_e
 # ======================================================================================================================
 # Not choices: everything else the generators and their tools read from the environment
 # ======================================================================================================================
-NOT("kbench experiment options of the gfx12 flash kernels (flash_r9700 suite; the shipped variants are choices)", "FLASH2_B2_OPTS", "FLASH2_G6_OPTS")
 NOT("input path or file selection (not a model-affecting knob)", "CATALOG", "LOOM_CHOICES", "LOOM_ROOT", "VENV", "HF", "HF_HOME",
     "HF_HUB_CACHE", "LD_LIBRARY_PATH", "LOOM_SERVE_STATE", "VISION_TEST_DIR", "FLASH2_OUT", "LLM_OUT")
 NOT("transport between a generator and its subprocesses (set by the caller from cfg / the build)", "LLM_CONFIG", "LLM_DRAFT",
@@ -494,7 +476,6 @@ NOT("machine memory facts used to size context and pool in model.json (build.py 
 NOT("checkpoint selection (the quantization is never a knob: plain Q4_K_M as on the cards)", "QUANT_TIER")
 NOT("credential of the Hugging Face range reads (inspect_safetensors.py), never part of a build", "HF_TOKEN")
 NOT("catalog build switch: hand-written catalog packages are exempt from resolution (build.py hands over before it)", "VISION")
-NOT("profiling ablation or debug switch, never part of a published build", "FLASH2_ABL", "DBG_NO_FLASH", "DBG_NO_GEMM")
 
 
 def registered_env():

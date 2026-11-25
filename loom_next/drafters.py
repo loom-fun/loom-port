@@ -1,7 +1,7 @@
 """The drafter each model decodes with: its speculative-decoding choice measured on hardware, by GGUF repo.
 
-  loom_next/drafters.json   {"models": {gguf repo: {"slug", "drafter": {"kind", "depth", "ctx_max", "occ_min"[, "repo", "file"]},
-                                                     ["assistant": {"repo", "file"}]}}}
+  loom_next/drafters.json   {"models": {gguf repo: {"slug", "drafter": {"kind", "depth", "ctx_max", "occ_min"[, "adapt", "repo", "file"]},
+                                                     ["assistant": {"repo", "file"}], ["quant": the GGUF quant measured]}}}
 
 `port` builds a model whose GGUF repo has an entry with that drafter: the DFlash drafter or Gemma-4 assistant it names
 (header only, like the model's own GGUF), at the measured depth and gates. Kind "none" was measured too: it turns off the
@@ -13,7 +13,7 @@ import json
 import os
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "drafters.json")
-DRAFTER_KEYS = ("kind", "depth", "ctx_max", "occ_min")
+DRAFTER_KEYS = ("kind", "depth", "ctx_max", "occ_min", "adapt")
 _DATA = None
 
 
@@ -54,7 +54,7 @@ def describe(entry):
     if d["kind"] == "none":
         return "none (measured)"
     what = " ".join(f"{repo}/{f}" for repo, f in files(entry)) or "the GGUF's MTP block"
-    return ", ".join([f"{d['kind']} {what}", f"depth {d['depth']}"] + [f"{k} {d[k]}" for k in ("ctx_max", "occ_min") if k in d])
+    return ", ".join([f"{d['kind']} {what}", f"depth {d['depth']}"] + [f"{k} {d[k]}" for k in ("ctx_max", "occ_min", "adapt") if k in d])
 
 
 def entry_of(slug, pcfg):

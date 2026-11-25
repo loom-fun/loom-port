@@ -7,7 +7,7 @@ usage: add_vision.py CFG.json ORG/REPO [MMPROJ_FILE]      (a local path for MMPR
 import json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))   # the generator directory: model_config
 
 # Prompt markers llama.cpp's mtmd puts around a family's image embeddings (tools/mtmd/mtmd.cpp img_beg/img_end).
 MARKERS = {
@@ -93,6 +93,8 @@ def main():
     if fmt in END_STATES:
         block["end_states"] = END_STATES[fmt]
     cfg["vision"] = block
+    import model_config
+    model_config.check(cfg, cfg_path)
     json.dump(cfg, open(cfg_path, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
     print("VISION_RESULT " + json.dumps({"vision": True, "family": fam, "mmproj": path, "encoder": f"{vc['layers']}x{vc['E']}", "out": vc["out"]}))
     return 0

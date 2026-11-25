@@ -10,6 +10,8 @@ Variants:
   swiglu        two weights (gate, up), Y = silu(X Wg^T) * (X Wu^T)
 """
 import os, re as _re, sys
+
+from gen_gemm_rdna4 import RDNA3, with_rdna4
 PREFIX = os.environ.get("GEMM_PREFIX", "g")
 META = os.environ.get("GEMM_KMETA", "@g_k_metadata")
 
@@ -28,6 +30,7 @@ FMT = {
     "iq3_s": dict(block_bytes=110, block_values=256),
     "f16": dict(block_bytes=64, block_values=32),
     "mxfp4": dict(block_bytes=17, block_values=32),
+    "nvfp4": dict(block_bytes=36, block_values=64),
     # MXFP4 split planes (safetensors, Quark): the kernel takes the nibble plane as %w (16 bytes per 32 values) and the E8M0
     # scale plane as %ws (one byte per 32 values); @g_mxfp4s_values reads both.
     "mxfp4s": dict(block_bytes=16, block_values=32),
@@ -37,10 +40,44 @@ FMT = {
     # directly, rounded to F16 for the MMA
     "f32": dict(block_bytes=128, block_values=32),
 }
-HELPER = {"q4_0", "q5_0", "iq4_nl", "iq4_xs", "q3_k", "iq3_s", "f16", "mxfp4", "mxfp4s"}
+HELPER = {"q4_0", "q5_0", "iq4_nl", "iq4_xs", "q3_k", "iq3_s", "f16", "mxfp4", "mxfp4s", "nvfp4"}
 
-def dequant16(fmt, w, view_name, out):
-    """Loom snippet: dequantize 16 consecutive weights of row %w_row at column %w_col into F16 vector %{out}."""
+def dequant16(fmt, w, view_name, out, raw=False):
+    """Loom snippet: dequantize 16 consecutive weights of row %w_row at column %w_col into F16 vector %{out}.
+    raw (gemm_big's register prefetch): NVFP4 inline, its two loads (the sub-block's scale byte, its 8 code bytes)
+    ahead of the decode instead of inside the value helper."""
+    if fmt == "nvfp4" and raw:   # gen_llm.NVFP4's layout: sub-block s (16 values) = scale d[s], code bytes 4 + 8s ..
+        return f'''
+      %{out}_bv = index.constant 64 : index
+      %{out}_block = index.div %w_col, %{out}_bv : index
+      %{out}_within = index.rem %w_col, %{out}_bv : index
+      %{out}_sub_v = index.div %{out}_within, %c16 : index
+      %{out}_sub = index.assume %{out}_sub_v [range(%{out}_sub_v, 0, 3)] : index
+      %{out}_block_add = index.scale %{out}_block, %block_bytes : index, offset -> offset
+      %{out}_block_origin = index.add %w_row_origin, %{out}_block_add : offset
+      %{out}_c4o = index.constant 4 : offset
+      %{out}_c8o = index.constant 8 : offset
+      %{out}_d_view = buffer.view %{w}[%{out}_block_origin] : buffer -> view<4xi8>
+      %{out}_b0 = view.load %{out}_d_view[%{out}_sub] : view<4xi8> -> i8
+      %{out}_q_base = index.add %{out}_block_origin, %{out}_c4o : offset
+      %{out}_q_add = index.scale %{out}_sub, %{out}_c8o : index, offset -> offset
+      %{out}_q_off = index.add %{out}_q_base, %{out}_q_add : offset
+      %{out}_q_view = buffer.view %{w}[%{out}_q_off] : buffer -> view<2xi32>
+      %{out}_payload = vector.load %{out}_q_view[0] : view<2xi32> -> vector<2xi32>
+      %{out}_d = func.call @g_ue4m3_half(%{out}_b0) : (i8) -> (f32)
+      %{out}_bytes = vector.bitcast %{out}_payload : vector<2xi32> to vector<8xi8>
+      %{out}_mask = vector.splati 15 : vector<8xi8>
+      %{out}_four = vector.splati 4 : vector<8xi8>
+      %{out}_lower = vector.andi %{out}_bytes, %{out}_mask : vector<8xi8>
+      %{out}_shifted = vector.shrui %{out}_bytes, %{out}_four : vector<8xi8>
+      %{out}_upper = vector.andi %{out}_shifted, %{out}_mask : vector<8xi8>
+      %{out}_nibbles = vector.concat<0> %{out}_lower, %{out}_upper : vector<8xi8>, vector<8xi8> -> vector<16xi8>
+''' + "".join(f"      %{out}_k{i} = scalar.constant {v} : i8\n" for i, v in enumerate((0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12))) + f'''      %{out}_book = vector.from_elements {", ".join(f"%{out}_k{i}" for i in range(16))} : vector<16xi8>
+      %{out}_codes = vector.table.lookup %{out}_book[%{out}_nibbles] : vector<16xi8>, vector<16xi8> -> vector<16xi8>
+      %{out}_cf = vector.sitofp %{out}_codes : vector<16xi8> to vector<16xf32>
+      %{out}_ds = vector.splat %{out}_d : vector<16xf32>
+      %{out}_vals = vector.mulf %{out}_cf, %{out}_ds : vector<16xf32>
+      %{out} = vector.fptrunc %{out}_vals : vector<16xf32> to vector<16xf16>'''
     if fmt in HELPER:   # 16 consecutive weights = one half of a 32-value group from the shared value helper
         bv = FMT[fmt]["block_values"]
         sc_setup = f"""      %{out}_sidx = index.madd %bounded_w_out_row, %blocks, %{out}_block : index
@@ -286,13 +323,14 @@ def dequant16(fmt, w, view_name, out):
       %{out} = vector.fmaf %{out}_codes, %{out}_scales, %{out}_minima : vector<16xf16>'''
 
 
-def gemm(fmt, mode, fmt2=None):
+def gemm(fmt, mode, fmt2=None, T=RDNA3, name=None):
     """fmt2 (swiglu only): the up weight's format when it differs from the gate's (a Q4_K_M MoE quantizing expert
-    gate and up differently, MiniCPM-V-4.7): its own block size, row stride and dequant. None: one format (unchanged)."""
+    gate and up differently, MiniCPM-V-4.7): its own block size, row stride and dequant. None: one format (unchanged).
+    T: the target's WMMA spelling (gen_gemm_rdna4); name: the kernel's name instead of the format's."""
     f = FMT[fmt]
     two_w = mode == "swiglu"
     fmt2 = fmt2 if two_w and fmt2 not in (None, fmt) else None
-    name = f"{PREFIX}_gemm_{fmt}_{mode}" if fmt2 is None else f"{PREFIX}_gemm_{fmt}_{fmt2}_{mode}"
+    name = name or (f"{PREFIX}_gemm_{fmt}_{mode}" if fmt2 is None else f"{PREFIX}_gemm_{fmt}_{fmt2}_{mode}")
     assert fmt2 is None or FMT[fmt2]["block_values"] in (32, 256), fmt2   # %c32 / %c256 below
     wargs = "%w: buffer, %w2: buffer" if two_w else "%w: buffer" + (", %ws: buffer" if fmt == "mxfp4s" else "")
     assert not (two_w and fmt == "mxfp4s"), "mxfp4s has no swiglu GEMM: gate and up are two projections and g_silu_mul"
@@ -300,7 +338,7 @@ def gemm(fmt, mode, fmt2=None):
     stages = ["w_stage", "w2_stage"] if two_w else ["w_stage"]
     k_min = 256 if 256 in (FMT[fmt]["block_values"], FMT[fmt2 or fmt]["block_values"]) else 64
     lines = []
-    lines.append(f'''kernel.def export("{name}") @{name}(%rows: index, %n: index) {{
+    lines.append(f'''{T.header(name)}%rows: index, %n: index) {{
   %c1 = index.constant 1 : index
   %c64 = index.constant 64 : index
   %c256 = index.constant 256 : index
@@ -365,7 +403,7 @@ def gemm(fmt, mode, fmt2=None):
   %x_stage_view = buffer.view %x_stage[%origin] : buffer -> view<64x72xf16>''')
     for st in stages:
         lines.append(f'''  %{st} = buffer.alloca<workgroup> align(16) %stage_bytes : buffer
-  %{st}_view = buffer.view %{st}[%origin] : buffer -> view<64x72xf16>''')
+{T.stage_view(f"%{st}_view", f"%{st}", 64, 72)}''')
     lines.append('''  // Thread t stages 16 values: row t/4, columns (t%4)*16.
   %stage_row = index.div %workitem, %c4 : index
   %stage_quarter = index.rem %workitem, %c4 : index
@@ -400,14 +438,12 @@ def gemm(fmt, mode, fmt2=None):
     for kk in range(4):
         col = kk * 16
         lines.append(f'''    %fc{kk} = index.constant {col} : index
-    %lhs{kk} = vector.fragment.load<lhs> %x_stage_view[%wave_row, %fc{kk}] shape [%c16, %c16] : view<64x72xf16> -> vector<16xf16>''')
+    %lhs{kk} = vector.fragment.load<lhs> %x_stage_view[%wave_row, %fc{kk}] shape [%c16, %c16] : view<64x72xf16> -> {T.frag}''')
         for si, st in enumerate(stages):
             pre = "g" if (two_w and si == 0) else ("u" if two_w else "a")
             for r in range(2):
-                wr = f"%w_row{r}"
-                lines.append(f'''    %rv{si}{r}{kk} = vector.load %{st}_view[{wr}, %fc{kk}] : view<64x72xf16> -> vector<16xf16>
-    %rhs{si}{r}{kk} = vector.fragment<rhs> %rv{si}{r}{kk} shape [%c16, %c16] : vector<16xf16>
-    %n{pre}{r}_{kk} = vector.mma %lhs{kk}, %rhs{si}{r}{kk}, {cur[pre + str(r)]} : vector<16xf16>, vector<16xf16>, vector<8xf32>''')
+                lines.append(T.rhs("    ", f"%rv{si}{r}{kk}", f"%rhs{si}{r}{kk}", f"%{st}_view", f"%w_row{r}", f"%fc{kk}", 64, 72))
+                lines.append(f"    %n{pre}{r}_{kk} = vector.mma %lhs{kk}, %rhs{si}{r}{kk}, {cur[pre + str(r)]} : {T.mma}")
                 cur[pre + str(r)] = f"%n{pre}{r}_{kk}"
     lines.append("    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)")
     lines.append(f"    scf.yield {', '.join(cur[a] for a in accs)} : {acc_types}\n  }}")
@@ -457,7 +493,7 @@ def gemm(fmt, mode, fmt2=None):
     return text.replace("{MIXED_ROW}", "").replace("{MIXED_ORIGIN}", "")
 
 
-def gemm_big(fmt, mode, tn=None, suffix=""):
+def gemm_big(fmt, mode, tn=None, suffix="", T=RDNA3):
     """128-row WMMA GEMM. store/acc: 128x128 tiles, waves 4 (32 rows) x 2 (64 cols).
     swiglu: 128x64 tiles per weight, waves 4 x 2 (32 cols each of gate and up)."""
     f = FMT[fmt]
@@ -469,7 +505,7 @@ def gemm_big(fmt, mode, tn=None, suffix=""):
     weights = ["w", "w2"] if two_w else ["w"]
     k_min = 256 if FMT[fmt]["block_values"] == 256 else 64
     L = []
-    L.append(f'''kernel.def export("{name}") @{name}(%rows: index, %n: index) {{
+    L.append(f'''{T.header(name)}%rows: index, %n: index) {{
   %c1 = index.constant 1 : index
   %c128 = index.constant 128 : index
   %tn = index.constant {TN} : index
@@ -530,7 +566,7 @@ def gemm_big(fmt, mode, tn=None, suffix=""):
   %w_bytes = index.constant {TN * 144} : offset''')
     for w in weights:
         L.append(f'''  %{w}_stage = buffer.alloca<workgroup> align(16) %w_bytes : buffer
-  %{w}_stage_view = buffer.view %{w}_stage[%origin] : buffer -> view<{TN}x72xf16>''')
+{T.stage_view(f"%{w}_stage_view", f"%{w}_stage", TN, 72)}''')
     per_thread_w = TN * 64 // 256
     L.append(f'''  // A: thread t stages 32 values of row t/2. W: {per_thread_w} values of row t/{256 // TN}.
   %x_stage_row = index.div %workitem, %c2 : index
@@ -560,7 +596,7 @@ def gemm_big(fmt, mode, tn=None, suffix=""):
     for wi, w in enumerate(weights):
         for seg in range(per_thread_w // 16):
             out = f"dq{wi}_{seg}"
-            full = dequant16(fmt, w, None, out).replace("%w_col,", f"%wcol_{wi}_{seg},").replace("%w_col :", f"%wcol_{wi}_{seg} :")
+            full = dequant16(fmt, w, None, out, raw=True).replace("%w_col,", f"%wcol_{wi}_{seg},").replace("%w_col :", f"%wcol_{wi}_{seg} :")
             lines = [l for l in full.strip("\n").split("\n") if l.strip()]
             last = max(i for i, l in enumerate(lines) if ".load " in l)
             addr = lines[: last + 1]
@@ -613,18 +649,17 @@ def gemm_big(fmt, mode, tn=None, suffix=""):
     cur = {a: f"%i{a}" for a in accs}
     for kk in range(4):
         L.append(f'''    %fk{kk} = index.constant {kk * 16} : index
-    %l0_{kk} = vector.fragment.load<lhs> %x_stage_view[%wave_row, %fk{kk}] shape [%c16, %c16] : view<128x72xf16> -> vector<16xf16>
-    %l1_{kk} = vector.fragment.load<lhs> %x_stage_view[%wave_row1, %fk{kk}] shape [%c16, %c16] : view<128x72xf16> -> vector<16xf16>''')
+    %l0_{kk} = vector.fragment.load<lhs> %x_stage_view[%wave_row, %fk{kk}] shape [%c16, %c16] : view<128x72xf16> -> {T.frag}
+    %l1_{kk} = vector.fragment.load<lhs> %x_stage_view[%wave_row1, %fk{kk}] shape [%c16, %c16] : view<128x72xf16> -> {T.frag}''')
         for wi, w in enumerate(weights):
             for c in range(cfr):
                 L.append(f'''    %wr{wi}{c}_{kk}_c = index.constant {c * 16} : index
     %wr{wi}{c}_{kk}_b = index.add %wave_col, %wr{wi}{c}_{kk}_c : index
-    %wr{wi}{c}_{kk} = index.add %wr{wi}{c}_{kk}_b, %lane_row : index
-    %rv{wi}{c}_{kk} = vector.load %{w}_stage_view[%wr{wi}{c}_{kk}, %fk{kk}] : view<{TN}x72xf16> -> vector<16xf16>
-    %rf{wi}{c}_{kk} = vector.fragment<rhs> %rv{wi}{c}_{kk} shape [%c16, %c16] : vector<16xf16>''')
+    %wr{wi}{c}_{kk} = index.add %wr{wi}{c}_{kk}_b, %lane_row : index''')
+                L.append(T.rhs("    ", f"%rv{wi}{c}_{kk}", f"%rf{wi}{c}_{kk}", f"%{w}_stage_view", f"%wr{wi}{c}_{kk}", f"%fk{kk}", TN, 72))
                 for r in range(2):
                     a = f"{wi}r{r}c{c}"
-                    L.append(f"    %m{a}_{kk} = vector.mma %l{r}_{kk}, %rf{wi}{c}_{kk}, {cur[a]} : vector<16xf16>, vector<16xf16>, vector<8xf32>")
+                    L.append(f"    %m{a}_{kk} = vector.mma %l{r}_{kk}, %rf{wi}{c}_{kk}, {cur[a]} : {T.mma}")
                     cur[a] = f"%m{a}_{kk}"
     L.append("    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)")
     L.append("    scf.yield " + ", ".join(cur[a] for a in accs) + ", " + ", ".join(c[2] for c in carried) + " : " + ", ".join("vector<8xf32>" for _ in accs) + ", " + ", ".join(c[3] for c in carried) + "\n  }")
@@ -676,7 +711,7 @@ def _split_dequant(fmt, wsrc, out, col):
     loads = [(_re.match(r"\s*(%\S+) = ", l).group(1), l.split("-> ")[-1].strip()) for l in addr if ".load " in l]
     return lines, addr, loads
 
-def gemm_big256(fmt, mode):
+def gemm_big256(fmt, mode, T=RDNA3):
     """256-row WMMA GEMM: 256 threads (8 waves in a 4 x 2 grid), each wave 64 rows x 64 columns (4 x 4
     16 x 16 accumulators). store/acc: 256 x 128 tiles, swiglu: 256 rows x 64 outputs of each of gate and up.
     Each staged weight value feeds 256 rows, and each wave reuses an A fragment across 4 B fragments and a
@@ -696,7 +731,7 @@ def gemm_big256(fmt, mode):
     weights = ["w", "w2"] if two_w else ["w"]
     k_min = 256 if f["block_values"] == 256 else 64
     L = []
-    L.append(f'''kernel.def export("{name}") @{name}(%rows: index, %n: index) {{
+    L.append(f'''{T.header(name)}%rows: index, %n: index) {{
   %c1 = index.constant 1 : index
   %c256 = index.constant 256 : index
   %cnt = index.constant {NT} : index
@@ -758,7 +793,7 @@ def gemm_big256(fmt, mode):
   %x_stage_view = buffer.view %x_stage[%origin] : buffer -> view<256x72xf16>
   %w_bytes = index.constant {TW * 144} : offset
   %w_stage = buffer.alloca<workgroup> align(16) %w_bytes : buffer
-  %w_stage_view = buffer.view %w_stage[%origin] : buffer -> view<{TW}x72xf16>
+{T.stage_view("%w_stage_view", "%w_stage", TW, 72)}
   %x_stage_row = index.div %workitem, %c2 : index
   %x_stage_row1 = index.add %x_stage_row, %c128 : index
   %x_half = index.rem %workitem, %c2 : index
@@ -846,17 +881,19 @@ def gemm_big256(fmt, mode):
     for kk in range(4):
         L.append(f"    %fk{kk} = index.constant {kk * 16} : index")
         for r in range(RF):
-            L.append(f"    %l{r}_{kk} = vector.fragment.load<lhs> %x_stage_view[{rowv[r]}, %fk{kk}] shape [%c16, %c16] : view<256x72xf16> -> vector<16xf16>")
+            L.append(f"    %l{r}_{kk} = vector.fragment.load<lhs> %x_stage_view[{rowv[r]}, %fk{kk}] shape [%c16, %c16] : view<256x72xf16> -> {T.frag}")
         for wi in range(len(weights)):
             for c in range(cfr):
-                L.append(f'''    %wr{wi}{c}_{kk} = index.constant {wi * TN + c * 16} : index
-    %rv{wi}{c}_{kk} = vector.load %w_wave_view[%wr{wi}{c}_{kk}, %fk{kk}] : view<{WVR}x72xf16> -> vector<16xf16>
-    %rf{wi}{c}_{kk} = vector.fragment<rhs> %rv{wi}{c}_{kk} shape [%c16, %c16] : vector<16xf16>''')
+                wr = f"%wr{wi}{c}_{kk}"
+                L.append(f"    {wr} = index.constant {wi * TN + c * 16} : index")
+                # gfx12: the wave view's rows (wave_col + lane%16 + wr) as the stage's, at the tile's base wave_col + wr
+                L.append(T.rhs("    ", f"%rv{wi}{c}_{kk}", f"%rf{wi}{c}_{kk}", "%w_wave_view", wr, f"%fk{kk}", WVR, 72,
+                               stage=("%w_stage_view", f"index.add %wave_col, {wr}", TW)))
         for wi in range(len(weights)):
             for c in range(cfr):
                 for r in range(RF):
                     a = f"{wi}r{r}c{c}"
-                    L.append(f"    %m{a}_{kk} = vector.mma %l{r}_{kk}, %rf{wi}{c}_{kk}, {cur[a]} : vector<16xf16>, vector<16xf16>, vector<8xf32>")
+                    L.append(f"    %m{a}_{kk} = vector.mma %l{r}_{kk}, %rf{wi}{c}_{kk}, {cur[a]} : {T.mma}")
                     cur[a] = f"%m{a}_{kk}"
     L.append("    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)")
     L.append("    scf.yield " + ", ".join(cur[a] for a in accs) + ", " + ", ".join(c[2] for c in carried) + " : " + ", ".join("vector<8xf32>" for _ in accs) + ", " + ", ".join(c[3] for c in carried) + "\n  }")
@@ -1202,23 +1239,21 @@ if __name__ == "__main__":
     on = lambda k: os.environ.get(k, "0") not in ("", "0", "false", "no")  # GEMM_X=0 really means off
     skip = skip_padding if on("GEMM_SKIP_PADDING") else (lambda t: t)
     order = n_fastest if on("GEMM_N_FASTEST") else (lambda t: t)
-    import gen_gemm_rdna4 as _rdna4   # LOOM_RDNA4=0: no gfx12 twins (output byte-identical to the gfx11-only generator)
     post = lambda t: order(skip(t))
     on256 = os.environ.get("GEMM_M256", "1") not in ("", "0", "false", "no")   # 256-row kernels (_m256)
     for item in spec.split(","):
         fmt, modes = item.split(":")
         for mode in modes.split("+"):
-            out.append(_rdna4.with_twins(post(gemm(fmt, mode))))
+            out.append(with_rdna4(lambda T: post(gemm(fmt, mode, T=T))))
             if fmt in HELPER:   # the 64-row tile kernel under the 128-row name (its dequant has no prefetchable load)
-                name = f"{PREFIX}_gemm_{fmt}_{mode}"
-                out.append(_rdna4.with_twins(post(gemm(fmt, mode)).replace(f'export("{name}") @{name}(', f'export("{name}_m128") @{name}_m128(')))
+                out.append(with_rdna4(lambda T: post(gemm(fmt, mode, T=T, name=f"{PREFIX}_gemm_{fmt}_{mode}_m128"))))
                 if fmt == "mxfp4s" and mode == "store":   # gfx12 fp8 WMMA kernels (gen_mxfp4s.fuse_mxfp4s_f8 launches them): the plain GEMM and its fused SwiGLU pair
                     import gen_mxfp4s as _mx
                     if _mx.f8_enabled():
                         out.append(post(_mx.gemm_mxfp4s_f8_m256("store", PREFIX, **_mx.f8_kernel_kwargs("store"))))
                         out.append(post(_mx.gemm_mxfp4s_f8_m256("swiglu", PREFIX, **_mx.f8_kernel_kwargs("swiglu"))))
             else:
-                out.append(_rdna4.with_twins(post(gemm_big(fmt, mode))))
+                out.append(with_rdna4(lambda T: post(gemm_big(fmt, mode, T=T))))
                 if on256:
-                    out.append(_rdna4.with_twins(post(gemm_big256(fmt, mode))))
+                    out.append(with_rdna4(lambda T: post(gemm_big256(fmt, mode, T=T))))
     sys.stdout.write("\n".join(out))

@@ -1,8 +1,8 @@
-# Qwen3.8-Flash-Next overlay (arch `qwen4exp`): a catalog package
+# Qwen3.8-Flash-Next (arch `qwen4exp`): a catalog package
 
 `qwen4exp` (hyper-connections with 4 streams, a per-layer-embedding hash table, 36 gated delta-net layers, 12 sparse
 indexed-attention layers, 512-expert MoE) is not something the generator generates. Its Loom programs are the
-hand-written package in `ROCm/hrx-loom-library` (`model/Qwen/Qwen3.8-Flash-Next`). This overlay carries that package, adapted so
+hand-written package in `ROCm/hrx-loom-library` (`model/Qwen/Qwen3.8-Flash-Next`). This directory carries that package, adapted so
 the per-layer-embedding table (26.8 GiB, ~16 rows read per token) is read from the GGUF on demand
 (`parameters.gather`) instead of being resident: ~77 GiB resident instead of 104.
 
@@ -12,7 +12,7 @@ the per-layer-embedding table (26.8 GiB, ~16 rows read per token) is read from t
 | `catalog/model.json`, `catalog/program/**` | the package itself: `hrx-loom-library` tag `v0.2.0` plus `library_delta.patch` (on-demand PLE), flattened by `flatten.py` (`generator/catalog.py` cuts it to one variant/preset) |
 | `library_delta.patch` | our changes to the library tree at the tag: the on-demand PLE stage and gather, `text_epoch.loom` / `text_storage.loom` (copies of the library's `program/text/qwen3_8/epoch.loom` and `storage.loom` with the gather), the thinking-default line in `chat.loom`, the PLE-residency variants/presets |
 | `flatten.py` | library tree -> self-contained `catalog/` (shared files below `program/shared/`, source programs only) |
-With this overlay, build.py hands over to `catalog.py` (the workspace has a `catalog/`). Differences from a generated package:
+For a `qwen4exp` GGUF, build.py hands over to `catalog.py` (`catalog.find` finds `catalogs/qwen4exp/catalog/`). Differences from a generated package:
 no generated kernel tests (the catalog's own run in its CI), drafting is the MTP head only, the Loom SDK is the pinned one, the
 resident set (~77 GiB + KV) is above the default 60 %-of-RAM budget on purpose (`memory.over_cap`), and the llama.cpp
 baseline needs a build that knows `qwen4exp`.
