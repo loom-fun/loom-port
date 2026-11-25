@@ -72,15 +72,13 @@ window.REPORT_DATA = {
    "wall_seconds": 232.5,
    "jobs": 10,
    "targets": 500,
-   "distinct": 478,
-   "ported": 322,
-   "not_ported": 178,
+   "ported": 337,
+   "not_ported": 163,
    "reasons": {
     "arch": 58,
-    "tokenizer": 43,
-    "duplicate": 22,
+    "tokenizer": 49,
     "chat": 22,
-    "feature": 21,
+    "feature": 22,
     "other": 12
    },
    "new_archs": {
@@ -492,14 +490,6 @@ window.REPORT_DATA = {
      "detail": "generator warning: unvalidated gemma3 variant: linear RoPE scaling x8.0 are modeled, but the 4B does not match llama.cpp on hardware yet (agent port)"
     },
     {
-     "rank": 56,
-     "model": "deepreinforce-ai/Ornith-1.0-9B",
-     "repo": "unsloth/Ornith-1.0-9B-GGUF",
-     "arch": "qwen35",
-     "reason": "duplicate",
-     "detail": "same repo as rank 12"
-    },
-    {
      "rank": 66,
      "model": "Qwen/Qwen3-Coder-Next",
      "repo": "unsloth/Qwen3-Coder-Next-GGUF",
@@ -570,14 +560,6 @@ window.REPORT_DATA = {
      "arch": "ricursive",
      "reason": "arch",
      "detail": "ricursive"
-    },
-    {
-     "rank": 92,
-     "model": "unsloth/Qwen3.5-9B",
-     "repo": "unsloth/Qwen3.5-9B-GGUF",
-     "arch": "qwen35",
-     "reason": "duplicate",
-     "detail": "same repo as rank 6"
     },
     {
      "rank": 95,
@@ -692,14 +674,6 @@ window.REPORT_DATA = {
      "detail": "no tokenizer.json matching the GGUF vocabulary"
     },
     {
-     "rank": 138,
-     "model": "lmstudio-community/Muse-Glimmer-30B-GGUF",
-     "repo": "ggml-org/Muse-Glimmer-30B-GGUF",
-     "arch": "muse-glimmer",
-     "reason": "duplicate",
-     "detail": "same repo as rank 31"
-    },
-    {
      "rank": 140,
      "model": "google/gemma-3-270m-it",
      "repo": "unsloth/gemma-3-270m-it-GGUF",
@@ -712,8 +686,8 @@ window.REPORT_DATA = {
      "model": "lmstudio-community/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-GGUF",
      "repo": "lmstudio-community/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-GGUF",
      "arch": "nemotron_h_moe",
-     "reason": "duplicate",
-     "detail": "same repo as rank 119"
+     "reason": "feature",
+     "detail": "meta:moe_latent_size"
     },
     {
      "rank": 145,
@@ -770,14 +744,6 @@ window.REPORT_DATA = {
      "arch": "nemotron_h",
      "reason": "arch",
      "detail": "nemotron_h"
-    },
-    {
-     "rank": 163,
-     "model": "unsloth/Qwen3-VL-32B-Instruct-GGUF",
-     "repo": "unsloth/Qwen3-VL-32B-Instruct-GGUF",
-     "arch": "qwen3vl",
-     "reason": "duplicate",
-     "detail": "same repo as rank 143"
     },
     {
      "rank": 171,
@@ -840,8 +806,8 @@ window.REPORT_DATA = {
      "model": "bartowski/Mistral-7B-Instruct-v0.3-GGUF",
      "repo": "bartowski/Mistral-7B-Instruct-v0.3-GGUF",
      "arch": "llama",
-     "reason": "duplicate",
-     "detail": "same repo as rank 173"
+     "reason": "tokenizer",
+     "detail": "no tokenizer.json matching the GGUF vocabulary"
     },
     {
      "rank": 186,
@@ -866,14 +832,6 @@ window.REPORT_DATA = {
      "arch": "nanbeige",
      "reason": "arch",
      "detail": "nanbeige"
-    },
-    {
-     "rank": 193,
-     "model": "Abiray/Qwen3-VL-32B-Instruct-GGUF",
-     "repo": "unsloth/Qwen3-VL-32B-Instruct-GGUF",
-     "arch": "qwen3vl",
-     "reason": "duplicate",
-     "detail": "same repo as rank 143"
     },
     {
      "rank": 194,
@@ -1034,14 +992,6 @@ window.REPORT_DATA = {
      "arch": "qwen3",
      "reason": "tokenizer",
      "detail": "no tokenizer.json matching the GGUF vocabulary"
-    },
-    {
-     "rank": 230,
-     "model": "Mungert/Qwen2.5-VL-3B-Instruct-GGUF",
-     "repo": "ggml-org/Qwen2.5-VL-3B-Instruct-GGUF",
-     "arch": "qwen2vl",
-     "reason": "duplicate",
-     "detail": "same repo as rank 79"
     },
     {
      "rank": 233,
@@ -1264,16 +1214,8 @@ window.REPORT_DATA = {
      "model": "Sao10K/L3-8B-Stheno-v3.2",
      "repo": "bartowski/L3-8B-Stheno-v3.2-GGUF",
      "arch": "llama",
-     "reason": "duplicate",
-     "detail": "same repo as rank 156"
-    },
-    {
-     "rank": 297,
-     "model": "deepreinforce-ai/Ornith-1.0-35B",
-     "repo": "lmstudio-community/Ornith-1.0-35B-GGUF",
-     "arch": "qwen35moe",
-     "reason": "duplicate",
-     "detail": "same repo as rank 18"
+     "reason": "tokenizer",
+     "detail": "no tokenizer.json matching the GGUF vocabulary"
     },
     {
      "rank": 298,
@@ -1300,14 +1242,6 @@ window.REPORT_DATA = {
      "detail": "olmoe"
     },
     {
-     "rank": 306,
-     "model": "unsloth/gpt-oss-20b-BF16",
-     "repo": "unsloth/gpt-oss-20b-GGUF",
-     "arch": "gpt-oss",
-     "reason": "duplicate",
-     "detail": "same repo as rank 24"
-    },
-    {
      "rank": 308,
      "model": "nvidia/NVIDIA-Nemotron-Nano-9B-v2",
      "repo": "bartowski/nvidia_NVIDIA-Nemotron-Nano-9B-v2-GGUF",
@@ -1330,14 +1264,6 @@ window.REPORT_DATA = {
      "arch": "spark2_5",
      "reason": "tokenizer",
      "detail": "no tokenizer.json matching the GGUF vocabulary"
-    },
-    {
-     "rank": 312,
-     "model": "gguf/Qwen3.5-9B-GGUF",
-     "repo": "unsloth/Qwen3.5-9B-GGUF",
-     "arch": "qwen35",
-     "reason": "duplicate",
-     "detail": "same repo as rank 6"
     },
     {
      "rank": 313,
@@ -1402,14 +1328,6 @@ window.REPORT_DATA = {
      "arch": "qwen35moe",
      "reason": "other",
      "detail": "[4] build settings: build.py's defaults at the 75 GiB budget"
-    },
-    {
-     "rank": 336,
-     "model": "unsloth/Qwen3.8-27B-GGUF",
-     "repo": "ggml-org/Qwen3.8-27B-GGUF",
-     "arch": "qwen35",
-     "reason": "duplicate",
-     "detail": "same repo as rank 1"
     },
     {
      "rank": 337,
@@ -1480,8 +1398,8 @@ window.REPORT_DATA = {
      "model": "deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct",
      "repo": "bartowski/DeepSeek-Coder-V2-Lite-Instruct-GGUF",
      "arch": "deepseek2",
-     "reason": "duplicate",
-     "detail": "same repo as rank 155"
+     "reason": "tokenizer",
+     "detail": "no tokenizer.json matching the GGUF vocabulary"
     },
     {
      "rank": 367,
@@ -1508,28 +1426,12 @@ window.REPORT_DATA = {
      "detail": "bailingmoe3"
     },
     {
-     "rank": 376,
-     "model": "bartowski/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF",
-     "repo": "bartowski/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF",
-     "arch": "gemma4",
-     "reason": "duplicate",
-     "detail": "same repo as rank 30"
-    },
-    {
      "rank": 379,
      "model": "ehartford/dolphin-2.5-mixtral-8x7b",
      "repo": "TheBloke/dolphin-2.5-mixtral-8x7b-GGUF",
      "arch": "llama",
      "reason": "feature",
      "detail": "role:blk.ffn_gate.0.weight"
-    },
-    {
-     "rank": 381,
-     "model": "unsloth/Qwen3.5-4B",
-     "repo": "ggml-org/Qwen3.5-4B-GGUF",
-     "arch": "qwen35",
-     "reason": "duplicate",
-     "detail": "same repo as rank 9"
     },
     {
      "rank": 383,
@@ -1546,14 +1448,6 @@ window.REPORT_DATA = {
      "arch": "nemotron_h_moe",
      "reason": "tokenizer",
      "detail": "no tokenizer.json matching the GGUF vocabulary"
-    },
-    {
-     "rank": 385,
-     "model": "gguf/Qwen3.5-4B-GGUF",
-     "repo": "ggml-org/Qwen3.5-4B-GGUF",
-     "arch": "qwen35",
-     "reason": "duplicate",
-     "detail": "same repo as rank 9"
     },
     {
      "rank": 389,
@@ -1600,8 +1494,8 @@ window.REPORT_DATA = {
      "model": "LiquidAI/LFM2-24B-A2B",
      "repo": "lmstudio-community/LFM2-24B-A2B-GGUF",
      "arch": "lfm2moe",
-     "reason": "duplicate",
-     "detail": "same repo as rank 337"
+     "reason": "tokenizer",
+     "detail": "no tokenizer.json matching the GGUF vocabulary"
     },
     {
      "rank": 402,
@@ -1680,8 +1574,8 @@ window.REPORT_DATA = {
      "model": "bartowski/Meta-Llama-3-8B-Instruct-GGUF",
      "repo": "bartowski/Meta-Llama-3-8B-Instruct-GGUF",
      "arch": "llama",
-     "reason": "duplicate",
-     "detail": "same repo as rank 136"
+     "reason": "tokenizer",
+     "detail": "no tokenizer.json matching the GGUF vocabulary"
     },
     {
      "rank": 435,
@@ -1736,16 +1630,8 @@ window.REPORT_DATA = {
      "model": "bartowski/Phi-3-mini-4k-instruct-GGUF",
      "repo": "bartowski/Phi-3-mini-4k-instruct-GGUF",
      "arch": "phi3",
-     "reason": "duplicate",
-     "detail": "same repo as rank 249"
-    },
-    {
-     "rank": 449,
-     "model": "unsloth/gemma-4-31B-it-qat-GGUF",
-     "repo": "unsloth/gemma-4-31B-it-GGUF",
-     "arch": "gemma4",
-     "reason": "duplicate",
-     "detail": "same repo as rank 26"
+     "reason": "tokenizer",
+     "detail": "no tokenizer.json matching the GGUF vocabulary"
     },
     {
      "rank": 452,
@@ -1754,14 +1640,6 @@ window.REPORT_DATA = {
      "arch": "qwen2vl",
      "reason": "tokenizer",
      "detail": "no tokenizer.json matching the GGUF vocabulary"
-    },
-    {
-     "rank": 453,
-     "model": "gguf/Qwen3.5-2B-GGUF",
-     "repo": "unsloth/Qwen3.5-2B-GGUF",
-     "arch": "qwen35",
-     "reason": "duplicate",
-     "detail": "same repo as rank 25"
     },
     {
      "rank": 459,
@@ -1891,7 +1769,8 @@ window.REPORT_DATA = {
      "reason": "arch",
      "detail": "command-r"
     }
-   ]
+   ],
+   "repos": 478
   }
  },
  "hub": {
@@ -3531,7 +3410,6 @@ window.REPORT_DATA = {
  },
  "targets": {
   "models": 500,
-  "distinct": 478,
   "generated": "2026-11-19T00:32:31+00:00",
   "summary": "The 500 most-used chat LLMs on the Hugging Face Hub with a plain Q4_K_M GGUF that fits a 128 GB machine, after excluding entries that are not convertible chat models (see exclusions)."
  }
