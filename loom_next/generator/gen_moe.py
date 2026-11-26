@@ -144,14 +144,98 @@ def scaled(v, ind, scale):
     return "" if scale == 1.0 else f"\n{ind}%{v}_k = scalar.constant {float(scale)!r} : f32\n{ind}%{v}s = scalar.mulf %{v}, %{v}_k : f32"
 
 
+def _topk_wide(E, KU, gating, norm, bias, scale, logits):
+    """route_decode's top-k past 256 experts or 8 picks: thread j holds the logits of experts j, j+256, ... (EPT of them,
+    in registers); gating 1 is a softmax over all E (workgroup max and sum), gating 2 a sigmoid (+ bias for the
+    selection). KU rounds: each thread's best (ties: lowest id), a workgroup max then min-id reduction, and a workgroup
+    sum of the winner's probability; thread 0 writes the ids and the normalized weights from those uniform results."""
+    EPT = -(-E // 256)
+    load = (lambda j: f"view.load %lg_view[%token, %be{j}] : view<[%tokens]x{E}xf32> -> f32") if logits else \
+        (lambda j: f"view.load %lg_view[%be{j}] : view<{E}xf32> -> f32")
+    T = ["""  %t0 = kernel.workitem.id<x> : index
+  %tb = index.assume %t0 [range(%t0, 0, 255)] : index
+  %removed = scalar.constant -3.0e38 : f32
+  %big_id = scalar.constant 1000000 : i32
+  %c0_i32r = scalar.constant 0 : i32
+"""]
+    if bias:
+        T.append(f"  %b_view = buffer.view %b[%zero] : buffer -> view<{E}xf32>\n")
+    for j in range(EPT):
+        T.append(f"""  %ce{j} = index.constant {256 * j} : index
+  %e{j}_v = index.add %tb, %ce{j} : index
+  %e{j}_in = index.cmp ult, %e{j}_v, %cE : index
+  %e{j}_c = scf.select %e{j}_in, %e{j}_v, %c0 : index
+  %be{j} = index.assume %e{j}_c [range(%e{j}_c, 0, {E - 1})] : index
+  %id{j} = index.cast %e{j}_v : index to i32
+  %lgt{j} = {load(j)}
+""")
+    if gating == 1:
+        for j in range(EPT):
+            T.append(f"  %lm{j} = scf.select %e{j}_in, %lgt{j}, %removed : f32\n"
+                     + (f"  %lmx{j} = scalar.maxnumf %lmx{j - 1}, %lm{j} : f32\n" if j else "  %lmx0 = scalar.addf %lm0, %zero_f : f32\n"))
+        T.append(f"  %lmax = kernel.workgroup.reduce<maxnumf> %lmx{EPT - 1} : f32\n")
+        for j in range(EPT):
+            T.append(f"""  %lsh{j} = scalar.subf %lm{j}, %lmax : f32
+  %lex{j} = scalar.expf<afn> %lsh{j} : f32
+  %lexm{j} = scf.select %e{j}_in, %lex{j}, %zero_f : f32
+""" + (f"  %lsum{j} = scalar.addf %lsum{j - 1}, %lexm{j} : f32\n" if j else "  %lsum0 = scalar.addf %lexm0, %zero_f : f32\n"))
+        T.append(f"  %lden = kernel.workgroup.reduce<addf> %lsum{EPT - 1} : f32\n")
+        for j in range(EPT):
+            T.append(f"  %pr{j} = scalar.divf %lexm{j}, %lden : f32\n  %s{j}_0 = scf.select %e{j}_in, %pr{j}, %removed : f32\n")
+    else:
+        for j in range(EPT):
+            T.append(f"  %pr{j} = scalar.logisticf<afn> %lgt{j} : f32\n"
+                     + (f"  %bias{j} = view.load %b_view[%be{j}] : view<{E}xf32> -> f32\n  %sv{j} = scalar.addf %pr{j}, %bias{j} : f32\n"
+                        if bias else f"  %sv{j} = scalar.addf %pr{j}, %zero_f : f32\n")
+                     + f"  %s{j}_0 = scf.select %e{j}_in, %sv{j}, %removed : f32\n")
+    T.append("  %sum_0 = scalar.addf %zero_f, %zero_f : f32\n")
+    L = EPT - 1
+    for k in range(KU):
+        T.append(f"  %lb{k}_0 = scalar.addf %s0_{k}, %zero_f : f32\n  %li{k}_0 = scalar.addi %id0, %c0_i32r : i32\n")
+        for j in range(1, EPT):
+            T.append(f"""  %gt{k}_{j} = scalar.cmpf ogt, %s{j}_{k}, %lb{k}_{j - 1} : f32
+  %lb{k}_{j} = scf.select %gt{k}_{j}, %s{j}_{k}, %lb{k}_{j - 1} : f32
+  %li{k}_{j} = scf.select %gt{k}_{j}, %id{j}, %li{k}_{j - 1} : i32
+""")
+        T.append(f"""  %best{k} = kernel.workgroup.reduce<maxnumf> %lb{k}_{L} : f32
+  %isb{k} = scalar.cmpf oeq, %lb{k}_{L}, %best{k} : f32
+  %cand{k} = scf.select %isb{k}, %li{k}_{L}, %big_id : i32
+  %win{k} = kernel.workgroup.reduce<minsi> %cand{k} : i32
+  %m{k}_0 = scalar.addf %zero_f, %zero_f : f32
+""")
+        for j in range(EPT):
+            T.append(f"""  %w{k}_{j} = scalar.cmpi eq, %id{j}, %win{k} : i32
+  %m{k}_{j + 1} = scf.select %w{k}_{j}, %pr{j}, %m{k}_{j} : f32
+  %s{j}_{k + 1} = scf.select %w{k}_{j}, %removed, %s{j}_{k} : f32
+""")
+        T.append(f"  %wp{k} = kernel.workgroup.reduce<addf> %m{k}_{EPT} : f32\n  %sum_{k + 1} = scalar.addf %sum_{k}, %wp{k} : f32\n")
+    T.append(f"  %total = scalar.addf %sum_{KU}, %zero_f : f32\n")
+    T.append("  %min_sum = scalar.constant 6.103515625e-05 : f32\n  %wsum = scalar.maxnumf %total, %min_sum : f32\n" if norm
+             else "  %wsum = scalar.constant 1.0 : f32\n")
+    T.append(f"""  %ids_view = buffer.view %ids[%zero] : buffer -> view<[%tokens]x{KU}xi32>
+  %wts_view = buffer.view %wts[%zero] : buffer -> view<[%tokens]x{KU}xf32>
+  %writer = index.cmp eq, %tb, %c0 : index
+  scf.if %writer {{
+""" + "".join(f"""    view.store %win{k}, %ids_view[%token, {k}] : i32, view<[%tokens]x{KU}xi32>
+    %wn{k} = scalar.divf %wp{k}, %wsum : f32{scaled(f"wn{k}", "    ", scale)}
+    view.store %wn{k}{"s" if scale != 1.0 else ""}, %wts_view[%token, {k}] : f32, view<[%tokens]x{KU}xf32>
+""" for k in range(KU)) + """  }
+  kernel.return
+}
+""")
+    return "".join(T)
+
+
 def route_decode(H, E, KU, gating, norm, bias, wty="f32", scale=1.0, logits=False):
     """Decode-shaped epochs (t < 64): one workgroup per token. Router logits (f32 or bf16 weights) into LDS, then a
     parallel top-k: one thread per expert, KU rounds of workgroup max/min-index reductions (flint_router_topk pattern).
     Each lane reads 32-value chunks: few, wide loads in flight, which suits one latency-bound workgroup.
     logits: g_moe_topk, the top-k alone over logits[t, E] a matvec wrote (the router matrix spread over E / R
-    workgroups instead of one: Inkling-2 (E 128, H 2304) 21 -> 4 + 4 us per decode layer)."""
+    workgroups instead of one: Inkling-2 (E 128, H 2304) 21 -> 4 + 4 us per decode layer).
+    Past 256 experts or 8 picks (Qwen3-Next: 512, top-10) the top-k is _topk_wide's: thread j holds experts j, j+256, ..."""
     HG = H // 32
-    assert E <= 256 and KU <= 8
+    wide = E > 256 or KU > 8
+    assert E <= 1024 and KU <= 16 and (not wide or gating in (1, 2)), f"router: {E} experts, top-{KU}, gating {gating}"
     U = int(os.environ.get("MOE_ROUTE_U", "4"))   # experts per wave scored together: U independent weight loads in flight
     EPW = -(-E // (8 * U)) * U   # 8 waves; past E, a slot loads expert 0 and stores nothing
     pad = 8 * EPW > E
@@ -219,8 +303,9 @@ def route_decode(H, E, KU, gating, norm, bias, wty="f32", scale=1.0, logits=Fals
     if logits:
         scoring = f"  %lg_view = buffer.view %lgts[%zero] : buffer -> view<[%tokens]x{E}xf32>\n"
         name, inputs, lg_load = "g_moe_topk", "%lgts: buffer, ", f"view.load %lg_view[%token, %be] : view<[%tokens]x{E}xf32> -> f32"
-    head = ("Top-k of the logits[t, E] a matvec wrote" if logits else f"Router: wave w scores experts w*{EPW}..") + "; then thread e holds expert e and"
-    return f"""
+    head = ("Top-k of the logits[t, E] a matvec wrote" if logits else f"Router: wave w scores experts w*{EPW}..") + (
+        "; then thread j holds experts j, j+256, ... and" if wide else "; then thread e holds expert e and")
+    text = f"""
 // {head} {KU} rounds of
 // workgroup reductions pick the top {KU} (ties: lowest index) of {GATE_NAME[gating]}{' + bias' if bias else ''}.
 kernel.def export("{name}") @{name}(%tokens: index) {{
@@ -242,7 +327,10 @@ kernel.def export("{name}") @{name}(%tokens: index) {{
 {"".join(f"  %c{u} = index.constant {u} : index" + chr(10) for u in range(2, U))}  %cHG = index.constant {HG} : index
   %cE = index.constant {E} : index
   %zero_f = scalar.constant 0.0 : f32
-{scoring}  %t0 = kernel.workitem.id<x> : index
+{scoring}"""
+    if wide:
+        return text + _topk_wide(E, KU, gating, norm, bias, scale, logits)
+    return text + f"""  %t0 = kernel.workitem.id<x> : index
   %tb = index.assume %t0 [range(%t0, 0, 255)] : index
   %in_range = index.cmp ult, %tb, %cE : index
   %removed = scalar.constant -3.0e38 : f32
@@ -308,7 +396,7 @@ def route_prefill(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
     (ties: lowest index), no workgroup barriers. The winners' weights stay in registers (see README: a global
     write/read-back of them raced)."""
     HG = H // 32
-    assert E <= 256 and KU <= 8 and H % 32 == 0
+    assert E <= 1024 and KU <= 16 and H % 32 == 0
     assert gating in (1, 2, 3) and not (gating == 1 and bias), f"expert gating {gating} (bias {bias}): 1 softmax, 2 sigmoid, 3 softmax of the picked"
     if gating == 3:
         return _softmax_weight_prefill(route_prefill(H, E, KU, 2, False, bias, wty), KU)
@@ -1051,8 +1139,10 @@ TILE = 64
 
 def bucket(E, KU, tile=TILE):
     """Assignments a = t*KU + k bucketed by expert into TILE-row tiles (flint_moe_bucket pattern); another tile size
-    is the kernel g_moe_bucket_t<tile> (rowmap and tile_info sized for it)."""
-    assert E <= 256 and tile & (tile - 1) == 0
+    is the kernel g_moe_bucket_t<tile> (rowmap and tile_info sized for it). Past 256 experts: _bucket_wide."""
+    assert E <= 1024 and tile & (tile - 1) == 0
+    if E > 256:
+        return _bucket_wide(E, KU, tile)
     return f"""
 kernel.def export("g_moe_bucket{'' if tile == TILE else f'_t{tile}'}") @g_moe_bucket{'' if tile == TILE else f'_t{tile}'}(%tokens: index) {{
   %c1 = index.constant 1 : index
@@ -1176,6 +1266,140 @@ kernel.def export("g_moe_bucket{'' if tile == TILE else f'_t{tile}'}") @g_moe_bu
   }}
   kernel.return
 }}
+"""
+
+
+def _bucket_wide(E, KU, tile):
+    """bucket past 256 experts: lane l counts experts l*EPL .. l*EPL + EPL-1 (EPL = E / 256 rounded up), so the tiles stay
+    in expert order; the workgroup scan runs over each lane's tile total and an expert's first tile adds the tiles of the
+    lane's earlier experts."""
+    EPL = -(-E // 256)
+    sfx = '' if tile == TILE else f'_t{tile}'
+    per = lambda f: "".join(f(j) for j in range(EPL))
+    assign = lambda body: f"""  scf.for %a = [%lane to %assignments step %c256] {{
+    %t_value = index.div %a, %cKU : index
+    %t = index.assume %t_value [lt(%t_value, %tokens)] : index
+    %s_value = index.rem %a, %cKU : index
+    %s = index.assume %s_value [range(%s_value, 0, {KU - 1})] : index
+    %id = view.load %ids_view[%t, %s] : view<[%tokens]x{KU}xi32> -> i32
+    %low = scalar.maxsi %id, %c0_i32 : i32
+    %clamped = scalar.minsi %low, %cEm1 : i32
+    %bounded = scalar.assume %clamped [range(%clamped, 0, {E - 1})] : i32
+    %e = index.cast %bounded : i32 to index
+{body}  }}
+"""
+    return f"""
+kernel.def export("g_moe_bucket{sfx}") @g_moe_bucket{sfx}(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  kernel.launch.config workgroups(%c1, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
+}} launch(%tokens_arg: index, %max_tiles_arg: index, %info: buffer, %ids: buffer, %tile_info: buffer, %rowmap: buffer, %pos: buffer) {{
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %max_tiles = index.assume %max_tiles_arg [range(%max_tiles_arg, 1, 65536)] : index
+  %lane_id = kernel.workitem.id<x> : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 255)] : index
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %cKU = index.constant {KU} : index
+  %cT = index.constant {tile} : index
+  %c256 = index.constant 256 : index
+  %c0_i32 = scalar.constant 0 : i32
+  %c1_i32 = scalar.constant 1 : i32
+  %cshift = scalar.constant {tile.bit_length() - 1} : i32
+  %cTm1 = scalar.constant {tile - 1} : i32
+  %minus_one = scalar.constant -1 : i32
+  %cEm1 = scalar.constant {E - 1} : i32
+  %cE = index.constant {E} : index
+  %cEPL = index.constant {EPL} : index
+  %assignments = index.mul %tokens, %cKU : index
+  %ids_view = buffer.view %ids[%zero] : buffer -> view<[%tokens]x{KU}xi32>
+  %token_info = buffer.view %info[%zero] : buffer -> view<[%tokens]x4xi32>
+  %counter_bytes = index.constant {8 * E} : offset
+  %counters = buffer.alloca<workgroup> align(16) %counter_bytes : buffer
+  %count_view = buffer.view %counters[%zero] : buffer -> view<{E}xi32>
+  %cursor_origin = index.constant {4 * E} : offset
+  %cursor_view = buffer.view %counters[%cursor_origin] : buffer -> view<{E}xi32>
+  %ebase = index.mul %lane, %cEPL : index
+""" + per(lambda j: f"""  %cj{j} = index.constant {j} : index
+  %el{j}_v = index.add %ebase, %cj{j} : index
+  %el{j}_in = index.cmp ult, %el{j}_v, %cE : index
+  %el{j}_c = scf.select %el{j}_in, %el{j}_v, %c0 : index
+  %el{j} = index.assume %el{j}_c [range(%el{j}_c, 0, {E - 1})] : index
+  scf.if %el{j}_in {{
+    view.store %c0_i32, %count_view[%el{j}] : i32, view<{E}xi32>
+  }}
+""") + "  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)\n" + assign(f"""    %live32 = view.load %token_info[%t, 2] : view<[%tokens]x4xi32> -> i32
+    %live = scalar.cmpi ne, %live32, %c0_i32 : i32
+    scf.if %live {{
+      %old = view.atomic.rmw<addi> %c1_i32, %count_view[%e] {{ordering = relaxed, scope = workgroup}} : i32, view<{E}xi32> -> i32
+    }}
+""") + "  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)\n" + per(lambda j: f"""  %cnt{j}_raw = view.load %count_view[%el{j}] : view<{E}xi32> -> i32
+  %cnt{j} = scf.select %el{j}_in, %cnt{j}_raw, %c0_i32 : i32
+  %pad{j} = scalar.addi %cnt{j}, %cTm1 : i32
+  %tl{j} = scalar.shrui %pad{j}, %cshift : i32
+""" + (f"  %tp{j} = scalar.addi %tp{j - 1}, %tl{j - 1} : i32\n" if j else "  %tp0 = scalar.addi %c0_i32, %c0_i32 : i32\n")) + f"""  %tiles32 = scalar.addi %tp{EPL - 1}, %tl{EPL - 1} : i32
+  %base32 = kernel.workgroup.scan<addi> %tiles32 {{direction = forward, mode = exclusive}} : i32
+  %total32 = kernel.workgroup.reduce<addi> %tiles32 : i32
+  %info_view = buffer.view %tile_info[%zero] : buffer -> view<[%max_tiles]x2xi32>
+  %rowmap_rows = index.mul %max_tiles, %cT : index
+  %rowmap_view = buffer.view %rowmap[%zero] : buffer -> view<[%rowmap_rows]xi32>
+  %pos_view = buffer.view %pos[%zero] : buffer -> view<[%assignments]xi32>
+""" + per(lambda j: f"""  %eb{j}_32 = scalar.addi %base32, %tp{j} : i32
+  %eb{j}_bound = scalar.assume %eb{j}_32 [range(%eb{j}_32, 0, 65535)] : i32
+  %eb{j} = index.cast %eb{j}_bound : i32 to index
+  %et{j}_bound = scalar.assume %tl{j} [range(%tl{j}, 0, 65535)] : i32
+  %et{j} = index.cast %et{j}_bound : i32 to index
+  %ec{j}_bound = scalar.assume %cnt{j} [range(%cnt{j}, 0, 2097152)] : i32
+  %ec{j} = index.cast %ec{j}_bound : i32 to index
+  %eid{j} = index.cast %el{j}_v : index to i32
+  scf.for %tj{j} = [%c0 to %et{j} step %c1] {{
+    %tile{j}_v = index.add %eb{j}, %tj{j} : index
+    %tile{j} = index.assume %tile{j}_v [lt(%tile{j}_v, %max_tiles)] : index
+    %first{j} = index.mul %tj{j}, %cT : index
+    %remaining{j} = index.sub %ec{j}, %first{j} : index
+    %full{j} = index.cmp uge, %remaining{j}, %cT : index
+    %rows{j} = scf.select %full{j}, %cT, %remaining{j} : index
+    %rows{j}_32 = index.cast %rows{j} : index to i32
+    view.store %eid{j}, %info_view[%tile{j}, 0] : i32, view<[%max_tiles]x2xi32>
+    view.store %rows{j}_32, %info_view[%tile{j}, 1] : i32, view<[%max_tiles]x2xi32>
+  }}
+""") + f"""  %total_bound = scalar.assume %total32 [range(%total32, 0, 65535)] : i32
+  %total = index.cast %total_bound : i32 to index
+  %unused_start = index.add %total, %lane : index
+  scf.for %u = [%unused_start to %max_tiles step %c256] {{
+    %bu = index.assume %u [lt(%u, %max_tiles)] : index
+    view.store %minus_one, %info_view[%bu, 0] : i32, view<[%max_tiles]x2xi32>
+    view.store %c0_i32, %info_view[%bu, 1] : i32, view<[%max_tiles]x2xi32>
+  }}
+""" + per(lambda j: f"""  %fr{j} = index.mul %eb{j}, %cT : index
+  %fr{j}_32 = index.cast %fr{j} : index to i32
+  scf.if %el{j}_in {{
+    view.store %fr{j}_32, %cursor_view[%el{j}] : i32, view<{E}xi32>
+  }}
+  %ue{j} = index.add %fr{j}, %ec{j} : index
+  %tr{j} = index.mul %et{j}, %cT : index
+  %er{j} = index.add %fr{j}, %tr{j} : index
+  scf.for %r{j} = [%ue{j} to %er{j} step %c1] {{
+    %row{j} = index.assume %r{j} [range(%r{j}, 0, 2097151), lt(%r{j}, %rowmap_rows)] : index
+    view.store %minus_one, %rowmap_view[%row{j}] : i32, view<[%rowmap_rows]xi32>
+  }}
+""") + "  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)\n" + assign(f"""    %live32p = view.load %token_info[%t, 2] : view<[%tokens]x4xi32> -> i32
+    %livep = scalar.cmpi ne, %live32p, %c0_i32 : i32
+    %ba = index.assume %a [lt(%a, %assignments)] : index
+    scf.if %livep {{
+      %row32 = view.atomic.rmw<addi> %c1_i32, %cursor_view[%e] {{ordering = relaxed, scope = workgroup}} : i32, view<{E}xi32> -> i32
+      %row_bound = scalar.assume %row32 [range(%row32, 0, 2097151)] : i32
+      %row_value = index.cast %row_bound : i32 to index
+      %row = index.assume %row_value [lt(%row_value, %rowmap_rows)] : index
+      %a32 = index.cast %a : index to i32
+      view.store %a32, %rowmap_view[%row] : i32, view<[%rowmap_rows]xi32>
+      view.store %row32, %pos_view[%ba] : i32, view<[%assignments]xi32>
+    }} else {{
+      view.store %minus_one, %pos_view[%ba] : i32, view<[%assignments]xi32>
+    }}
+""") + """  kernel.return
+}
 """
 
 
