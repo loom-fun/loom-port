@@ -22,9 +22,9 @@ Normally, an AI agent ports each model to Loom from scratch. loom-next generates
 header. If a new model only uses what models already validated on hardware use, it builds the package in under a
 minute. If not, it stops and lists exactly what an LLM or a human needs to do.
 
-> **Tested on all 52 published GGUF models:** rebuilt as `port` would, 43/52 have the published kernels, and each of the
+> **Tested on all 53 published GGUF models:** rebuilt as `port` would, 44/53 have the published kernels, and each of the
 > other 9 differs only by a published input `port` doesn't have (measured tuning, build settings). With those
-> inputs, 52/52 are identical, kernels and `model.json` presets. Judged as if each were new, `port` would stop for a
+> inputs, 53/53 are identical, kernels and `model.json` presets. Judged as if each were new, `port` would stop for a
 > review on 9 of them, mostly the only published model of their architecture.
 > [Details and limits →](docs/evaluation.md)
 
@@ -32,10 +32,8 @@ minute. If not, it stops and lists exactly what an LLM or a human needs to do.
 
 loom-next talks about two groups of models. They do different jobs, so it helps to keep the names apart.
 
-* **The reference set: the 69 models in `corpus/`.** Every one of them was run on a GPU and passed the kernel tests
-  and the gates against llama.cpp: the 52 published on loom-fun and 17 that loom-next validated itself. The one
-  exception is Inkling-2-Mini. Its compare gate ran 22 of 24 prompts, because the server refused the two longest
-  documents for lack of memory on the shared test machine; its evidence in `loom_next/support.json` says so. They are
+* **The reference set: the 70 models in `corpus/`.** Every one of them was run on a GPU and passed the kernel tests
+  and the gates against llama.cpp: the 53 published on loom-fun and 17 that loom-next validated itself. They are
   all listed in `loom_next/support.json`. This is the set loom-next trusts, and the set to maintain. `port` builds a new model on
   its own only when everything that model needs is already in a reference model, and `evaluate` checks that every
   reference model still builds exactly as validated.
@@ -77,7 +75,7 @@ header:
 
 When a new model needs something the generator doesn't do yet, the fix goes into the generator (code only one
 architecture needs is gated on its kit, `KIT == "<kit>"`, see `generator/kits.py`) or the choices in
-`loom_next/choices/`, and `evaluate --use all` checks that every model of the reference set (the 52 published ones and
+`loom_next/choices/`, and `evaluate --use all` checks that every model of the reference set (the 53 published ones and
 the ports loom-next validated itself) still comes out identical.
 
 Example triage output:
@@ -202,10 +200,10 @@ folder `/docs`, which has to be enabled once in the repo settings.
 
 ```bash
 python -m loom_next evaluate              # each model built exactly as port would build it
-python -m loom_next evaluate --use all    # with every validated input: the regression check, 69/69
+python -m loom_next evaluate --use all    # with every validated input: the regression check, 70/70
 ```
 
-Both rebuild the reference set, every model of `loom_next/support.json`: the 52 published ones and the 16 ports
+Both rebuild the reference set, every model of `loom_next/support.json`: the 53 published ones and the 17 ports
 loom-next validated on hardware. They read only `corpus/` and download nothing.
 
 Each takes about 3 minutes on a 32-thread CPU. `--use tuning,build,...` gives back only some of the published
@@ -222,7 +220,7 @@ inputs. See [docs/evaluation.md](docs/evaluation.md).
 | `loom_next/workspace.py` | runs the generator in place on header stubs in a work directory |
 | `loom_next/corpus.py`, `gguf_header.py`, `hf.py`, `loom_ir.py` | reading the corpus (for `evaluate`), GGUF headers, Hugging Face repos and `.loom` kernels |
 | `loom_next/generator/` | the package generator: header to config (`inspect_gguf.py`), config to package (`build.py`), per-GPU presets and Quick starts (`presets.py`); per-architecture code gated on the kits of `kits.py` (`flint`, `gemma4`, `glimmer`, `gpt-oss`, `inkling2`, `lfm2moe`) |
-| `loom_next/catalogs/` | hand-written catalog packages served instead of generated programs (`qwen4exp`) |
+| `loom_next/catalogs/` | hand-written catalog packages served instead of generated programs (`qwen4exp`; `inkling2_loop`, the published Inkling-2-Mini package for its UD-Q4_K_XL GGUF) |
 | `loom_next/choices/` | the build choices per architecture, device and model that the generator resolves, and the devices (memory, build budget, preset source, measured results) |
 | `corpus/` | the reference set, the test payload of `evaluate` and not an input of `port`: every reference model's header dumps, validated config, tokenizer and expected kernels and presets (`headers/<slug>/`); a published model's expected kernels come from its package on Hugging Face, at the revision `support.json` pins |
 
