@@ -75,6 +75,9 @@ def tokenizer(repo, d, header, accepted, tokens, merges, work):
             print(f"[3] no tokenizer.json: not generated from the GGUF ({why}) and none found on Hugging Face")
         return path
     if hf_tok is None:
+        if (why := gguf_tokenizer.loom_unsupported(gen)):
+            print(f"[3] no tokenizer.json: {why}, and none found on Hugging Face")
+            return None
         tok, note, warn = gen, "no Hugging Face tokenizer.json to cross-check", None
         if gaps:
             warn = f"the GGUF has no {', '.join(gaps)}: llama.cpp's default is used"

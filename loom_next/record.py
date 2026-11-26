@@ -37,7 +37,7 @@ def record(a):
     work = os.path.abspath(a.work)
     p = json.load(open(os.path.join(work, "port.json"), encoding="utf-8"))
     ev = evidence(a.kernel_tests, a.gates)
-    slug = p["repo"].replace("/", "-") + "-loom"
+    slug = a.slug or p["repo"].replace("/", "-") + "-loom"
     d = support.load()
     if d["models"].get(slug, {}).get("source") == "loom-fun":
         sys.exit(f"{slug} is published: nothing to record")

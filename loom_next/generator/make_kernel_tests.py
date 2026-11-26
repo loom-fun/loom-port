@@ -3877,13 +3877,30 @@ if KIT == "inkling2":
               for j in range(3)) + """  check.return
 }
 """)
-    # the loop messages: two rows of loop_res_query from row 4 (the second core layer) and the same rows of a second query
-    # tensor (the kv-res queries; here loop_res_query reversed), over 2 states, no norm, as one paired launch
-    lq = deq("loop_res_query.weight").reshape(-1, H).astype(np.float32); nq = len(lq); lq2 = np.ascontiguousarray(lq[::-1])
-    ml = mix_ref(st[:2], np.concatenate([lq[4:6], lq2[4:6]]))
-    for n, a in [("ik_lq", lq), ("ik_lq2", lq2)] + [(f"ik_ml{j}", ml[j].astype(np.float32)) for j in range(4)]:
-        save(n, a)
-    cases.append(f"""check.case public @ik_mix_n2_q4_s2 {{
+    if "loop_res_query.weight" not in T:
+        # inkling2_loop: a core block's loop_msg_query (rows q, k, v, ffn) over 2 states, no norm, one Q=4 launch
+        lq = deq(f"blk.{IK['core_start'] + 1}.loop_msg_query.weight").reshape(4, H).astype(np.float32)
+        ml = mix_ref(st[:2], lq)
+        for n, a in [("ik_lq", lq)] + [(f"ik_ml{j}", ml[j].astype(np.float32)) for j in range(4)]:
+            save(n, a)
+        cases.append(f"""check.case public @ik_mix_n2_q4 {{
+  %t = check.literal value({t}) : index
+  %q0 = check.literal value(0) : index
+  %s0 = check.file.read.npy path("ik_s0.npy") : {TT}
+  %s1 = check.file.read.npy path("ik_s1.npy") : {TT}
+  %lq = check.file.read.npy path("ik_lq.npy") : tensor<4x{H}xf32>
+""" + "".join(f'  %e{j} = check.file.read.npy path("ik_ml{j}.npy") : {TT}\n  %o{j} = check.generate.fill value(0.0) : {TT}\n' for j in range(4)) + f"""  kernel.launch @g_ik_mix_n2_q4[%t](%t, %q0, %s0, %s1, %lq, %o0, %o1, %o2, %o3) : [index](index, index, {TT}, {TT}, tensor<4x{H}xf32>, {TT}, {TT}, {TT}, {TT})
+""" + "".join(f"  check.expect.close actual(%o{j}) expected(%e{j}) atol(1.0e-5) rtol(1.0e-4) nan(different) : {TT}\n" for j in range(4)) + """  check.return
+}
+""")
+    else:
+        # the loop messages: two rows of loop_res_query from row 4 (the second core layer) and the same rows of a second
+        # query tensor (the kv-res queries; here loop_res_query reversed), over 2 states, no norm, as one paired launch
+        lq = deq("loop_res_query.weight").reshape(-1, H).astype(np.float32); nq = len(lq); lq2 = np.ascontiguousarray(lq[::-1])
+        ml = mix_ref(st[:2], np.concatenate([lq[4:6], lq2[4:6]]))
+        for n, a in [("ik_lq", lq), ("ik_lq2", lq2)] + [(f"ik_ml{j}", ml[j].astype(np.float32)) for j in range(4)]:
+            save(n, a)
+        cases.append(f"""check.case public @ik_mix_n2_q4_s2 {{
   %t = check.literal value({t}) : index
   %q4 = check.literal value(4) : index
   %s0 = check.file.read.npy path("ik_s0.npy") : {TT}
@@ -3977,7 +3994,8 @@ if KIT == "inkling2":
     # IK_CTRL_UP (prefill): g_ik_ctrl_up's WMMA up-projections and apply on a real controller's gain / forget weights (the
     # bf16-exact f32 tensors as bf16), 77 tokens (a partial second tile), then g_ik_norm_q8_f16; the reference rounds hd
     # and the weights to f16 as the kernel does
-    gw = next((f"blk.{i}.loop_attn_gain.weight" for i in range(IK["physical_layers"]) if f"blk.{i}.loop_attn_gain.weight" in T), None)
+    gw = next((f"blk.{i}.{n}" for i in range(IK["physical_layers"]) for n in ("loop_attn_gain.weight", "loop_q_ctrl_gain.weight")
+               if f"blk.{i}.{n}" in T), None)
     if gw:
         tu = 77
         Wg_, Wf_ = deq(gw).astype(np.float32), deq(gw.replace("gain", "forget")).astype(np.float32)

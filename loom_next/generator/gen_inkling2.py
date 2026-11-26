@@ -1,12 +1,14 @@
-"""Inkling-2 (llama.cpp src/models/inkling2.cpp, unsloth fork b12588-mix-c0c3de8): kernels and the layer program
-gen_llm.py splices between its prologue (embedding, normalized by token_embd_norm) and its head.
+"""Inkling-2 (llama.cpp src/models/inkling2.cpp, unsloth fork b12588-mix-c0c3de8; GGUF arch inkling2_loop: upstream
+inkling2-loop.cpp, 44c20b1c0): kernels and the layer program gen_llm.py splices between its prologue (embedding,
+normalized by token_embd_norm) and its head.
 
 The model has no RoPE: positions enter through a learned relative-position bias (attn_rel R, attn_rel_bias table,
 d = query - key < extent) and log-scaled queries on the full-attention layers. Every layer visit:
   * reads its inputs as an attention over the depth (mix: softmax of rms(state) . query / sqrt(H) over the earlier
     block outputs and the current state; cfg inkling2.block, attn_res_query / ffn_res_query),
   * in passes 2.. of the looped core [core_start, core_end), takes messages from the previous pass (mix over its
-    blocks with loop_res_query / loop_kv_res_query rows) through a gated controller (loop_*_down/gain/forget),
+    blocks with loop_res_query / loop_kv_res_query rows; inkling2_loop: the block's loop_msg_query rows q, k, v, ffn)
+    through a gated controller (loop_*_down/gain/forget; inkling2_loop: loop_{q,k,v,ffn}_ctrl_*),
   * convolves K, V (with input-dependent taps on full-attention layers), the attention output and the FFN output
     causally over the last l_cache - 1 inputs, which live in the recurrent slots (gen_gdn.SLOT protocol),
   * attends with a per-head sink logit (attn_sink_proj), an output gate, and a sliding window on the SWA visits,
@@ -1951,7 +1953,8 @@ USED = set()   # (kind, args) of the kernels program() launched
 
 # GGUF f32 tensors that hold bf16 values (llama.cpp's converter upcasts the bf16 router and loop-controller matrices;
 # checked on unsloth/Inkling-2-Mini-GGUF UD-Q4_K_XL: every element's low 16 bits are zero): gen_llm.BF16_EXACT
-BF16_EXACT = (r"blk\.\d+\.ffn_gate_inp\.weight$", r"blk\.\d+\.loop_(attn|k|v|mlp)_(down|gain|forget)\.weight$")
+BF16_EXACT = (r"blk\.\d+\.ffn_gate_inp\.weight$", r"blk\.\d+\.loop_(attn|k|v|mlp)_(down|gain|forget)\.weight$",
+              r"blk\.\d+\.loop_(q|k|v|ffn)_ctrl_(down|gain|forget)\.weight$")
 
 
 def flash2_env(cfg):
@@ -2017,6 +2020,8 @@ def program(g):
     H, QH, KVH, D, NR = G["H"], G["QH"], G["KVH"], G["D"], G["nrel"]
     TENS, lin, lin_mv, fmt_of, tbytes, NVAL = g["TENS"], g["lin"], g["lin_mv"], g["fmt_of"], g["tensor_bytes"], g["NVAL"]
     lin_multi = g["lin_multi"]
+    # the inkling2_loop GGUF layout: one loop_msg_query (rows q, k, v, ffn) per core block, loop_{q,k,v,ffn}_ctrl_*
+    LOOP = any(n.endswith(".loop_msg_query.weight") for n in TENS)
     NVAL.update({"%ik_n384": QH * NR, "%ik_nqh": QH, "%ik_ndyn": KVH * G["K"], "%ik_nrank": G["gate_rank"], "%ik_n2h": 2 * H})
     pat = G["swa_pattern"]
     cs, ce, loops, BLOCK = G["core_start"], G["core_end"], G["loops"], G["block"]
@@ -2105,8 +2110,12 @@ def program(g):
         IK_F16_FUSE: prefill epochs write the GEMM operands (cat's and outbuf's f16 rows and scales) from g_ik_cat_f16
         and g_ik_ctrl*_f16: the caller emits no g_row_scale_f16 for outbuf."""
         USED.add(("cat", ()))
-        nmod = ("attn", "k", "v", "mlp")[module]
-        dn, gn, fn = (f"{b}loop_{nmod}_{x}.weight" for x in ("down", "gain", "forget"))
+        if LOOP:
+            nmod = ("q", "k", "v", "ffn")[module]
+            dn, gn, fn = (f"{b}loop_{nmod}_ctrl_{x}.weight" for x in ("down", "gain", "forget"))
+        else:
+            nmod = ("attn", "k", "v", "mlp")[module]
+            dn, gn, fn = (f"{b}loop_{nmod}_{x}.weight" for x in ("down", "gain", "forget"))
         vd, vg, vf = (f"%ik_l{x}_{il}_{module}" for x in ("d", "g", "f"))
         t = par(vd, dn) + par(vg, gn) + par(vf, fn)
         cat = f"kernel.launch @g_ik_cat[%t](%t, {a}, {m}, %ik_cat) : [index](index, buffer, buffer, buffer)\n"
@@ -2184,7 +2193,9 @@ def program(g):
                 msgs = True
                 row = 2 * (ip - cs)
                 bank = st["bank"] + [st["bank_last"]]
-                if ROWS4:
+                if LOOP:
+                    T.append(mix(bank, b + "loop_msg_query.weight", 0, 4, ["%ik_mq", "%ik_mk", "%ik_mv", "%ik_mm"]))
+                elif ROWS4:
                     T.append(mix_pair(bank, ("loop_res_query.weight", "loop_kv_res_query.weight"), row, ["%ik_mq", "%ik_mm", "%ik_mk", "%ik_mv"]))
                 else:
                     T.append(mix(bank, "loop_res_query.weight", row, 2, ["%ik_mq", "%ik_mm"]))

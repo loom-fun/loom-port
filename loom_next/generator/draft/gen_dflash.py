@@ -54,6 +54,18 @@ def config(path):
     }
 
 
+def unsupported(path):
+    """Why the drafter GGUF at path has no kernels here, or None. The mainline DSpark format (llama.cpp
+    src/models/dspark.cpp: markov_w2 logit bias, per-layer ctx_mix / ctx_norm, one mask embedding per draft position)
+    is not the dspark_fuse layout implemented here, and would otherwise read as a plain DFlash drafter."""
+    import gguf_file
+    r = gguf_file.read(path)
+    if "markov_w2.weight" in {t.name for t in r.tensors} or r.get("dflash.has_markov_context"):
+        return ("mainline DSpark drafter (markov_w2, per-layer ctx_mix): only the dspark_fuse layout is implemented "
+                "(unsloth's dspark-Inkling-2-Mini-Q8_0_Old.gguf)")
+    return None
+
+
 VOCAB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vocab")
 
 
