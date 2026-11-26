@@ -13,7 +13,7 @@ on:
         default: Q4_K_M
         type: string
       tokenizer_repo:
-        description: "Optional HF repo with the full tokenizer.json (default: found from the GGUF's base model)"
+        description: "Optional HF repo with the full tokenizer.json (default: generated from the GGUF, checked against the base model's)"
         required: false
         default: ""
         type: string

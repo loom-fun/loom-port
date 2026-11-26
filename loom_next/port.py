@@ -10,7 +10,7 @@ import re
 import shutil
 import sys
 
-from . import coverage, drafters, gguf_header, hf, loom_ir, support, workspace
+from . import coverage, drafters, gguf_header, gguf_tokenizer, hf, loom_ir, support, workspace
 from .triage import inspect_dumps, stops
 
 
@@ -60,6 +60,37 @@ def compare_validated(got):
             f"of lines), {len(novel)} never validated: {novel[:12]}")
 
 
+def tokenizer(repo, d, header, accepted, tokens, merges, work):
+    """The tokenizer.json port builds with: generated from the GGUF (gguf_tokenizer), cross-checked against the HF one
+    hf.find_tokenizer finds, gguf_tokenizer.pick deciding (with a warning) when they disagree; the HF one when the GGUF's
+    can't be generated. -> its path, or None when there is neither."""
+    gen, why, gaps = gguf_tokenizer.generate(header)
+    src, path = hf.find_tokenizer(repo, d, accepted, tokens, merges)
+    hf_tok = json.load(open(path, encoding="utf-8")) if path else None
+    rules = f"llama.cpp {gguf_tokenizer.table()['commit'][:7]}"
+    if gen is None:
+        if src:
+            print(f"[3] tokenizer.json from {src} (not generated from the GGUF: {why})")
+        else:
+            print(f"[3] no tokenizer.json: not generated from the GGUF ({why}) and none found on Hugging Face")
+        return path
+    if hf_tok is None:
+        tok, note, warn = gen, "no Hugging Face tokenizer.json to cross-check", None
+        if gaps:
+            warn = f"the GGUF has no {', '.join(gaps)}: llama.cpp's default is used"
+    else:
+        tok, which, note, warn = gguf_tokenizer.pick(gen, gaps, hf_tok, src)
+        if which == "hf":
+            print(f"[3] tokenizer.json from {src}, not the GGUF's ({rules})\n    warning: {warn}")
+            return path
+    out = os.path.join(work, "tokenizer_min.json")
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(tok, f, ensure_ascii=False, separators=(",", ":"))
+    print(f"[3] tokenizer.json generated from the GGUF ({rules})" + (f": {note}" if note else "")
+          + (f"\n    warning: {warn}" if warn else ""))
+    return out
+
+
 def port(a):
     rev = a.revision
     drafter = drafters.lookup(a.repo)
@@ -101,14 +132,13 @@ def port(a):
     accepted = [added, added_tokens(header, (2, 3, 4))]
     tokens, merges = gguf_vocab(header)
     if not a.tokenizer:
-        src, a.tokenizer = hf.find_tokenizer(a.repo, dumps[main_name], accepted, tokens, merges)
-        if src:
-            print(f"[3] tokenizer.json from {src}")
+        a.tokenizer = tokenizer(a.repo, dumps[main_name], header, accepted, tokens, merges, work)
     if a.tokenizer:
         missing = hf.added_missing(json.load(open(a.tokenizer, encoding="utf-8")), accepted, tokens)
         if missing:
             sys.exit(f"[3] {a.tokenizer}: {len(missing)} GGUF control tokens are not added tokens (first: {missing[0]['content']!r})")
-        shutil.copy(a.tokenizer, os.path.join(work, "tokenizer_min.json"))
+        if os.path.abspath(a.tokenizer) != os.path.join(work, "tokenizer_min.json"):
+            shutil.copy(a.tokenizer, os.path.join(work, "tokenizer_min.json"))
         print("[3] tokenizer.json: the GGUF's control tokens within its ids are added tokens")
     else:
         json.dump({"added_tokens": added}, open(os.path.join(work, "tokenizer_min.json"), "w"), separators=(",", ":"))
