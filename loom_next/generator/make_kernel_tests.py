@@ -284,7 +284,7 @@ for li in range(cfg["layers"]):
                    ([("attn_q", H), ("attn_k", H), ("attn_v", H), ("ffn_down", cfg["ffn"][li] if isinstance(cfg["ffn"], list) else cfg["ffn"]),
                     ("attn_output", QH * MLA["v"] if MLA else (cfg.get("layer_heads") or [QH] * cfg["layers"])[li] * D), ("ffn_gate", H),
                     ("attn_kv_a_mqa", H), ("attn_kv_b", MLA["kv_lora"] if MLA else 0),
-                    ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD), ("attn_qkv_gate", H), ("ssm_beta_alpha", H),
+                    ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_out", VD), ("attn_qkv_gate", H), ("ssm_beta_alpha", H), ("ssm_ba", H),
                     ("ffn_gate_shexp", H), ("ffn_down_shexp", (cfg.get("moe") or {}).get("shared_ffn", 0))] + ([("ffn_up", H)] if cfg.get("ffn_gate_up") else []) \
              + ([("ssm_in", H)] if cfg.get("mamba2") else []) + ([("ffn_up", H), ("ffn_up_shexp", H)] if cfg.get("ffn_act") == "relu2" else []))):
         name = f"blk.{li}.{nm_}.weight"
@@ -383,7 +383,7 @@ for name, K in todo:
 seen_split = {(T[nm].tensor_type.name.lower(), K, int(T[nm].shape[1])) for nm, K in todo}
 for li in range(cfg["layers"]):
     for nm_, K in [("attn_q", H), ("attn_k", H), ("attn_v", H), ("attn_qkv", H), ("attn_gate", H), ("ssm_alpha", H), ("ssm_beta", H), ("ssm_out", VD),
-                   ("attn_qkv_gate", H), ("ssm_beta_alpha", H)]:
+                   ("attn_qkv_gate", H), ("ssm_beta_alpha", H), ("ssm_ba", H)]:
         name = f"blk.{li}.{nm_}.weight"
         if name not in T or T[name].tensor_type.name.lower() not in SPLIT:
             continue
@@ -434,7 +434,7 @@ for li in range(cfg["layers"]):
   check.return
 }}
 """)
-        if n % 16 == 0 and pick_r(n, K, 4) != 16 and nm_ in ("ssm_alpha", "ssm_beta", "ssm_beta_alpha"):   # prefill's 16-row 4-token kernel (lin_mv) on the same weight
+        if n % 16 == 0 and pick_r(n, K, 4) != 16 and nm_ in ("ssm_alpha", "ssm_beta", "ssm_beta_alpha", "ssm_ba"):   # prefill's 16-row 4-token kernel (lin_mv) on the same weight
             xs = rng.standard_normal((4, K)).astype(np.float32); y = xs @ W.T.astype(np.float64)
             tag = name.replace(".", "_") + "_t4r16"
             save(tag + "_w", raw(name)); save(tag + "_x", xs); save(tag + "_y", y.astype(np.float32))
@@ -1437,6 +1437,28 @@ if MLA:
   check.expect.close actual(%k) expected(%ek) atol(0.0) rtol(0.0) nan(different) : {QT}
   check.expect.close actual(%v) expected(%ev) atol(0.0) rtol(0.0) nan(different) : {QT}
   check.expect.close actual(%ou) expected(%eo) atol(0.0) rtol(0.0) nan(different) : {OT}
+  check.return
+}}
+""")
+# 4a'. a grouped fused beta | alpha projection (qwen3next ssm_ba): g_split_rows_<HV>_<HV>_g<groups> takes each token's row of
+# `groups` runs of [beta (HV / groups) | alpha (HV / groups)] apart into the beta and alpha buffers.
+_bag = (cfg.get("gdn") or {}).get("beta_alpha_groups", 1)
+if cfg.get("recurrent_layers") and (cfg.get("gdn") or {}).get("beta_alpha_fused") and _bag > 1:
+    _bt, _br = 7, HV // _bag
+    _ba = rng.standard_normal((_bt, 2 * HV)).astype(np.float32).reshape(_bt, _bag, 2 * _br)
+    save("sba_x", _ba.reshape(_bt, 2 * HV)); save("sba_b", np.ascontiguousarray(_ba[:, :, :_br].reshape(_bt, HV)))
+    save("sba_a", np.ascontiguousarray(_ba[:, :, _br:].reshape(_bt, HV)))
+    _XT, _HT = f"tensor<{_bt}x{2 * HV}xf32>", f"tensor<{_bt}x{HV}xf32>"
+    cases.append(f"""check.case public @split_beta_alpha_grouped {{
+  %t = check.literal value({_bt}) : index
+  %x = check.file.read.npy path("sba_x.npy") : {_XT}
+  %eb = check.file.read.npy path("sba_b.npy") : {_HT}
+  %ea = check.file.read.npy path("sba_a.npy") : {_HT}
+  %b = check.generate.fill value(0.0) : {_HT}
+  %a = check.generate.fill value(0.0) : {_HT}
+  kernel.launch @g_split_rows_{HV}_{HV}_g{_bag}[%t](%t, %x, %b, %a) : [index](index, {_XT}, {_HT}, {_HT})
+  check.expect.close actual(%b) expected(%eb) atol(0.0) rtol(0.0) nan(different) : {_HT}
+  check.expect.close actual(%a) expected(%ea) atol(0.0) rtol(0.0) nan(different) : {_HT}
   check.return
 }}
 """)

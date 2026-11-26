@@ -56,6 +56,8 @@ def test_gguf_reasons():
     assert "head" in tr.gguf_reasons(Header(CHAT, ["cls.output.weight"]))[0]
     assert tr.gguf_reasons(Header(dict(CHAT, **{"general.architecture": "diffusion-gemma"})))[0].startswith("non-LLM")
     assert tr.gguf_reasons(Header({"general.architecture": "llama"}))[0].startswith("no chat template")
+    plain = {"general.architecture": "qwen2", "tokenizer.chat_template": "<im_start>user\n{prompt}\n<im_end>\n"}
+    assert "never reads the messages" in tr.gguf_reasons(Header(plain))[0]
 
 
 def test_targets_json_has_one_entry_per_model():

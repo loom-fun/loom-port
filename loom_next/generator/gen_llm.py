@@ -5146,9 +5146,12 @@ if M2G:
 if MLA:
     NVAL.update({"%nMQ": MLA["QW"], "%nMKA": MLA["KA"], "%nMKC": MLA["KVL"], "%nMKB": MLA["KB"], "%nMO": MLA["OW"]})
 # Fused gated delta-net input projections (cfg gdn qkv_gate_fused: attn_qkv_gate = [qkv | z]; beta_alpha_fused:
-# ssm_beta_alpha = [beta | alpha]): one projection into %gqz / %gba, then g_split_rows into the buffers the layer reads.
+# ssm_beta_alpha = [beta | alpha]; qwen3next's ssm_ba: BA_GROUPS key heads of [beta | alpha]): one projection into
+# %gqz / %gba, then g_split_rows into the buffers the layer reads.
 QKVZ_FUSED = bool(GDN and CFG["gdn"].get("qkv_gate_fused"))
 BA_FUSED = bool(GDN and CFG["gdn"].get("beta_alpha_fused"))
+BA_TENSOR = (CFG.get("gdn") or {}).get("beta_alpha_tensor", "ssm_beta_alpha")
+BA_GROUPS = (CFG.get("gdn") or {}).get("beta_alpha_groups", 1)
 if QKVZ_FUSED:
     NVAL["%nCZ"] = GDN["C"] + GDN["VD"]
 if BA_FUSED:
@@ -5781,7 +5784,7 @@ def gdn_layer(i, b, nm, sz, par):
     g = GDN
     C, VD, HV, HK, DV, K = g["C"], g["VD"], g["HV"], g["HK"], g["DV"], g["K"]
     P = ([par("wqkvz", "attn_qkv_gate")] if QKVZ_FUSED else [par("wqkv", "attn_qkv"), par("wz", "attn_gate")]) + \
-        ([par("wba", "ssm_beta_alpha")] if BA_FUSED else [par("walpha", "ssm_alpha"), par("wbeta", "ssm_beta")]) + [par("wout", "ssm_out"),
+        ([par("wba", BA_TENSOR)] if BA_FUSED else [par("walpha", "ssm_alpha"), par("wbeta", "ssm_beta")]) + [par("wout", "ssm_out"),
          f'    %conv_{i} = command.parameter %weights, "{b}ssm_conv1d.weight" : view<{C * K}xf32>\n',
          f'    %ssm_a_{i} = command.parameter %weights, "{b}ssm_a" : view<{HV}xf32>\n',
          f'    %dt_bias_{i} = command.parameter %weights, "{b}ssm_dt.bias" : view<{HV}xf32>\n',
@@ -5826,8 +5829,8 @@ def gdn_layer(i, b, nm, sz, par):
         QZ = ["  " + lin(fmt_of(nm("attn_qkv")), "%h", "%s_h", f"%wqkv_{i}", sz("attn_qkv"), "%gq", "%nH", "%nC", H) + "\n",
               "  " + lin(fmt_of(nm("attn_gate")), "%h", "%s_h", f"%wz_{i}", sz("attn_gate"), "%gz", "%nH", "%nVD", H) + "\n"]
     if BA_FUSED:
-        BA = ["  " + lin_mv(fmt_of(nm("ssm_beta_alpha")), "%h", f"%wba_{i}", sz("ssm_beta_alpha"), "%gba", "%nBA", H) + "\n",
-              f"  kernel.launch @g_split_rows_{HV}_{HV}[%t](%t, %gba, %gbeta, %galpha) : [index](index, buffer, buffer, buffer)\n"]
+        BA = ["  " + lin_mv(fmt_of(nm(BA_TENSOR)), "%h", f"%wba_{i}", sz(BA_TENSOR), "%gba", "%nBA", H) + "\n",
+              f"  kernel.launch @{split_rows_name(HV, HV, BA_GROUPS)}[%t](%t, %gba, %gbeta, %galpha) : [index](index, buffer, buffer, buffer)\n"]
     else:
         BA = [ab_q8("  " + lin_mv(fmt_of(nm("ssm_alpha")), "%h", f"%walpha_{i}", sz("ssm_alpha"), "%galpha", "%nHV", H), True) + "\n",
               ab_q8("  " + lin_mv(fmt_of(nm("ssm_beta")), "%h", f"%wbeta_{i}", sz("ssm_beta"), "%gbeta", "%nHV", H), False) + "\n"]
@@ -5933,10 +5936,17 @@ def gelu_vectors(text):
     return re.sub(r"( *)%(\w+) = vector\.siluf<afn> %(\w+) : (vector<\w+>)", sub, text)
 
 
-def split_rows(a, b):
+def split_rows_name(a, b, groups=1):
+    return f"g_split_rows_{a}_{b}" + (f"_g{groups}" if groups > 1 else "")
+
+
+def split_rows(a, b, groups=1):
     """g_split_rows_<a>_<b>: each token's row of a fused projection, [a values | b values], copied into two buffers
-    (QKVZ_FUSED: [qkv | z]; BA_FUSED: [beta | alpha])."""
+    (QKVZ_FUSED: [qkv | z]; BA_FUSED: [beta | alpha]). groups > 1 (g_split_rows_<a>_<b>_g<groups>, qwen3next ssm_ba): the
+    row is `groups` runs of [a / groups | b / groups], each run's halves stored at its group's place in the two buffers."""
     n = a + b
+    if groups > 1:
+        return split_rows_grouped(a, b, groups)
     return f"""
 kernel.def export("g_split_rows_{a}_{b}") @g_split_rows_{a}_{b}(%tokens: index) {{
   %c1 = index.constant 1 : index
@@ -5964,6 +5974,54 @@ kernel.def export("g_split_rows_{a}_{b}") @g_split_rows_{a}_{b}(%tokens: index) 
       view.store %x, %a_view[%token, %ai] : f32, view<[%tokens]x{a}xf32>
     }} else {{
       %bv = index.sub %c, %ca : index
+      %bi = index.assume %bv [range(%bv, 0, {b - 1})] : index
+      view.store %x, %b_view[%token, %bi] : f32, view<[%tokens]x{b}xf32>
+    }}
+  }}
+  kernel.return
+}}
+"""
+
+
+def split_rows_grouped(a, b, groups):
+    assert a % groups == 0 and b % groups == 0, f"split_rows: {a} | {b} in {groups} groups"
+    n, ga, gb = a + b, a // groups, b // groups
+    name = split_rows_name(a, b, groups)
+    return f"""
+kernel.def export("{name}") @{name}(%tokens: index) {{
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
+}} launch(%tokens_arg: index, %fused: buffer, %first: buffer, %second: buffer) {{
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
+  %token_id = kernel.workgroup.id<x> : index
+  %token = index.assume %token_id [lt(%token_id, %tokens)] : index
+  %thread_id = kernel.workitem.id<x> : index
+  %thread = index.assume %thread_id [range(%thread_id, 0, 255)] : index
+  %zero = index.constant 0 : offset
+  %cn = index.constant {n} : index
+  %cw = index.constant {ga + gb} : index
+  %cga = index.constant {ga} : index
+  %cgb = index.constant {gb} : index
+  %c256 = index.constant 256 : index
+  %in_view = buffer.view %fused[%zero] : buffer -> view<[%tokens]x{n}xf32>
+  %a_view = buffer.view %first[%zero] : buffer -> view<[%tokens]x{a}xf32>
+  %b_view = buffer.view %second[%zero] : buffer -> view<[%tokens]x{b}xf32>
+  scf.for %i = [%thread to %cn step %c256] {{
+    %c = index.assume %i [range(%i, 0, {n - 1})] : index
+    %x = view.load %in_view[%token, %c] : view<[%tokens]x{n}xf32> -> f32
+    %grp = index.div %c, %cw : index
+    %j = index.rem %c, %cw : index
+    %is_a = index.cmp ult, %j, %cga : index
+    scf.if %is_a {{
+      %a0 = index.mul %grp, %cga : index
+      %av = index.add %a0, %j : index
+      %ai = index.assume %av [range(%av, 0, {a - 1})] : index
+      view.store %x, %a_view[%token, %ai] : f32, view<[%tokens]x{a}xf32>
+    }} else {{
+      %b0 = index.mul %grp, %cgb : index
+      %bj = index.sub %j, %cga : index
+      %bv = index.add %b0, %bj : index
       %bi = index.assume %bv [range(%bv, 0, {b - 1})] : index
       view.store %x, %b_view[%token, %bi] : f32, view<[%tokens]x{b}xf32>
     }}
@@ -7169,7 +7227,7 @@ if __name__ == "__main__":
     if QKVZ_FUSED:
         parts.append(split_rows(GDN["C"], GDN["VD"]))
     if BA_FUSED:
-        parts.append(split_rows(GDN["HV"], GDN["HV"]))
+        parts.append(split_rows(GDN["HV"], GDN["HV"], BA_GROUPS))
     if HEAD_GATE:
         parts.append(gate_heads())
     for h in NARROW:

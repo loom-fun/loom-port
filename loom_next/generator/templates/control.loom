@@ -79,6 +79,26 @@ func.def @equal(%a: buffer, %b: buffer) -> (i1) {
   }
   func.return %same : i1
 }
+// @@IF_CHAT:user_think_off_marker@@
+
+func.def @ends_with(%text: buffer, %tail: buffer) -> (i1) {
+  %text_length = buffer.length %text
+  %tail_length = buffer.length %tail
+  %fits = index.cmp uge, %text_length, %tail_length : offset
+  %ends = scf.if %fits -> (i1) {
+    %c0 = index.constant 0 : offset
+    %start = index.sub %text_length, %tail_length : offset
+    %compared = buffer.compare %text[%start], %tail[%c0], %tail_length
+    %c0_i32 = scalar.constant 0 : i32
+    %matches = scalar.cmpi eq, %compared, %c0_i32 : i32
+    scf.yield %matches : i1
+  } else {
+    %false = scalar.constant false : i1
+    scf.yield %false : i1
+  }
+  func.return %ends : i1
+}
+// @@END_CHAT@@
 
 func.def @join(%a: buffer, %b: buffer) -> (buffer) {
   %c0 = index.constant 0 : offset
@@ -442,6 +462,10 @@ global.rodata.def @default_system = bytes("@@HEX_DEFAULT_SYSTEM@@")
 // @@IF_CHAT:system_in_user@@
 
 global.rodata.def @system_in_user = bytes("@@HEX_CHAT:system_in_user@@")
+// @@END_CHAT@@
+// @@IF_CHAT:user_think_off_marker@@
+
+global.rodata.def @user_think_off_marker = bytes("@@HEX_CHAT:user_think_off_marker@@")
 // @@END_CHAT@@
 // @@IF_CHAT:has_system_preamble@@
 
@@ -1054,12 +1078,32 @@ func.def public @chat_message(%raw: buffer, %role: buffer, %content: buffer, %pa
     scf.yield %content : buffer
   }
   %trim_content = scalar.constant @@TRIM_CONTENT@@ : i1
+  // @@IF_CHAT:user_think_off_marker@@
+  %trimmed_text = scf.if %trim_content -> (buffer) {
+    %value = func.call @trim(%raw_text) : (buffer) -> (buffer)
+    scf.yield %value : buffer
+  } else {
+    scf.yield %raw_text : buffer
+  }
+  // Thinking off (state bit 16 clear): a user message ends with the marker unless its text already does (chat.user_think_off_marker).
+  %marker = global.load @user_think_off_marker : buffer
+  %marker_thinking_mask = scalar.constant 16 : i64
+  %marker_thinking_bit = scalar.andi %state, %marker_thinking_mask : i64
+  %marker_thinking_off = scalar.cmpi eq, %marker_thinking_bit, %zero64 : i64
+  %marked_already = func.call @ends_with(%raw_text, %marker) : (buffer, buffer) -> (i1)
+  %marker_missing = scalar.cmpi eq, %marked_already, %false : i1
+  %marker_user = scalar.andi %user, %marker_thinking_off : i1
+  %add_marker = scalar.andi %marker_user, %marker_missing : i1
+  %marked_text = func.call @join(%trimmed_text, %marker) : (buffer, buffer) -> (buffer)
+  %text = scf.select %add_marker, %marked_text, %trimmed_text : buffer
+  // @@ELSE_CHAT@@
   %text = scf.if %trim_content -> (buffer) {
     %value = func.call @trim(%raw_text) : (buffer) -> (buffer)
     scf.yield %value : buffer
   } else {
     scf.yield %raw_text : buffer
   }
+  // @@END_CHAT@@
   %empty = global.load @empty : buffer
   %prior_role = scalar.andi %state, %three64 : i64
   %prior_tool = scalar.cmpi eq, %prior_role, %three64 : i64

@@ -414,18 +414,27 @@ if A("ssm.inner_size") and any(".ssm_" in k for k in tensors) and not _m2:
                   "head_k": A("ssm.state_size"), "inner": A("ssm.inner_size")}
     cfg["gdn"]["head_v"] = cfg["gdn"]["inner"] // cfg["gdn"]["v_heads"]
     # Fused input projections (llama.cpp qwen35 wqkv_z, ssm_beta_alpha_cat): attn_qkv_gate's rows are [qkv | z], and
-    # ssm_beta_alpha's [beta | alpha] (gen_llm.py: one projection, then g_split_rows).
+    # ssm_beta_alpha's [beta | alpha] (gen_llm.py: one projection, then g_split_rows). qwen3next's ssm_ba holds, per key
+    # head, [beta | alpha] of its HV/HK value heads (llama.cpp qwen3next.cpp mixed_ba): k_heads groups, split the same way.
     _g, _r0 = cfg["gdn"], cfg["recurrent_layers"][0]
     _conv = 2 * _g["k_heads"] * _g["head_k"] + _g["inner"]
     for _key, _name, _rows in (("qkv_gate_fused", "attn_qkv_gate", _conv + _g["inner"]),
-                               ("beta_alpha_fused", "ssm_beta_alpha", 2 * _g["v_heads"])):
+                               ("beta_alpha_fused", "ssm_beta_alpha", 2 * _g["v_heads"]),
+                               ("beta_alpha_fused", "ssm_ba", 2 * _g["v_heads"])):
         _t = tensors.get(f"blk.{_r0}.{_name}.weight")
         if _t is None:
             continue
         if _t["shape"][1] != _rows:
             print(f"WARNING: unsupported layout: {_name} has {_t['shape'][1]} rows, not {_rows} (agent port)")
         _g[_key] = True
-        print(f"fused gated delta-net projection: {_name} ({_rows} rows, split after the projection)")
+        if _name == "ssm_ba":
+            _g["beta_alpha_tensor"], _g["beta_alpha_groups"] = _name, _g["k_heads"]
+        print(f"fused gated delta-net projection: {_name} ({_rows} rows, split after the projection"
+              + (f", {_g['k_heads']} groups" if _name == "ssm_ba" else "") + ")")
+    # qwen3next keeps the value heads grouped by key head (llama.cpp qwen3next.cpp repeat-interleaves q and k: value head h
+    # reads key head h // (HV/HK)); qwen35's converter reorders them to tiled for ggml_repeat (gen_gdn.kh_line).
+    if arch == "qwen3next":
+        _g["v_order"] = "grouped"
     cfg["kv_layers"] = L - len(cfg["recurrent_layers"])
     # qwen35-style attention: attn_q packs [query | sigmoid gate] per head; the FFN norm is post_attention_norm.
     attn0 = next(i for i in range(L) if i not in cfg["recurrent_layers"])

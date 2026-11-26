@@ -168,40 +168,30 @@ def _bos_free(a, b):
     return a == b or a[1:] == b or a == b[1:]
 
 
-LOOKAHEAD = re.compile(r"\(\?=")
-
-
-def loom_unsupported(tok):
-    """Why Loom's tokenizer can't load tok, or None. Its regex engine parses the negative lookahead `\\s+(?!\\S)` but not
-    a positive one, which llama.cpp's regexes for some pre-tokenizers use (GPT4O: `(?=[\\p{L}\\p{M}])([^a-z])` for the
-    Unicode letter classes std::regex lacks); loom-serve refuses the package ("unknown group type (?")."""
-    pre = tok.get("pre_tokenizer") or {}
-    for p in pre.get("pretokenizers", [pre]):
-        if LOOKAHEAD.search((p.get("pattern") or {}).get("Regex") or ""):
-            return "llama.cpp's pre-tokenizer regexes use a positive lookahead, which Loom's tokenizer does not parse"
-    return None
+def lookahead(tok):
+    """Whether a split regex of tok has a positive lookahead '(?=', which loom-serve's tokenizer does not parse
+    (llama.cpp writes Tekken's letter-case classes with it; the HF Tekken regex uses \\p{Lu}/\\p{Ll} classes instead)."""
+    pre = (tok or {}).get("pre_tokenizer") or {}
+    return any("(?=" in (p.get("pattern") or {}).get("Regex", "") for p in pre.get("pretokenizers", [pre]))
 
 
 def pick(gen, gaps, hf_tok, hf_src):
     """Which tokenizer.json port ships when both exist. -> (tok, "gguf" | "hf", note, warning or None).
     They agree on probe(gen) (BOS aside): the GGUF's. They disagree: the HF one when the disagreement can come from what
     the GGUF does not record (gaps, or an HF normalizer, which no GGUF field carries); else the GGUF's, which is how the
-    model was quantized and how llama.cpp runs it. Either way the added tokens' lstrip/rstrip are the HF one's.
-    A GGUF tokenizer Loom can't load (loom_unsupported) is never shipped: the HF one is, with how far they agree."""
+    model was quantized and how llama.cpp runs it. The HF one whenever only the GGUF's has a lookahead (lookahead()).
+    Either way the added tokens' lstrip/rstrip are the HF one's."""
     gen, n = adopt_strip(gen, hf_tok)
     texts = probe(gen)
     a, b = encodings(gen, texts), encodings(hf_tok, texts)
-    if (why := loom_unsupported(gen)):
-        if b is None:
-            return hf_tok, "hf", "", f"{why}; {hf_src}'s tokenizer.json does not load in the tokenizers library either"
-        same = sum(_bos_free(x, y) for x, y in zip(a, b)) if a is not None else None
-        return hf_tok, "hf", "", (f"{why}: using {hf_src}'s" + (f" (they agree on {same}/{len(texts)} probe texts)"
-                                                                 if same is not None else ""))
     if a is None:
         return hf_tok, "hf", "", f"the generated tokenizer.json does not load: using {hf_src}'s"
     if b is None:
         return gen, "gguf", "", f"{hf_src}'s tokenizer.json does not load; not cross-checked"
     bad = [i for i, (x, y) in enumerate(zip(a, b)) if not _bos_free(x, y)]
+    if lookahead(gen) and not lookahead(hf_tok):
+        return hf_tok, "hf", "", (f"the generated regex has a lookahead (?=...), which loom-serve does not parse: using "
+                                  f"{hf_src}'s ({len(texts) - len(bad)}/{len(texts)} probe texts agree)")
     if not bad:
         return gen, "gguf", (f"agrees with {hf_src} on {len(texts)}/{len(texts)} probe texts"
                              + (f", with its lstrip/rstrip on {n} added tokens" if n else "")), None

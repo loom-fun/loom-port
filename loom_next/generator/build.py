@@ -308,6 +308,15 @@ def check_chat():
             "system_in_user: modeled for chat-only templates without a default system prompt"
         assert "system_suffix" not in chat, "system_in_user with a system_suffix is not modeled"
         assert not chat.get("tools_in_user"), "system_in_user with tools_in_user is not modeled"
+    if "system_in_last_user" in chat:
+        assert chat["call_format"] == "none" and not chat.get("default_system") and not instructions and not lead \
+            and not preamble and not chat.get("system_in_user"), \
+            "system_in_last_user: modeled for chat-only templates without a default or always-printed system block"
+        assert not cfg.get("vision"), "system_in_last_user with image input is not modeled (images render per message)"
+    if chat.get("user_think_off_marker"):
+        assert chat["thinking"] == "toggle", "user_think_off_marker without a thinking toggle"
+        assert not (chat.get("system_in_user") or chat.get("tools_in_user") or "system_in_last_user" in chat), \
+            "user_think_off_marker: modeled for user messages rendered on their own"
     assert not (lead and role_suffixes), "system_lead with role suffixes is not modeled"
     assert not (chat.get("calls_drop_content") and chat.get("history_think_off") == "close"), \
         "calls_drop_content with history_think_off is not modeled"
@@ -334,6 +343,7 @@ def chat_switches():
       no_tools                   chat-only (call_format "none"): tools are never rendered nor parsed
       role_suffixes              system blocks and assistant turns close with chat.system_suffix / assistant_suffix (Laguna)
       history_think_off_close    with thinking off every assistant turn shows think_close alone (history_think_off "close")
+      user_think_off_marker      with thinking off every user message ends with chat.user_think_off_marker (GLM '/nothink')
       history_suffix             the suffix opens with the turn's stop token (ChatML "<|im_end|>\\n"): a closed turn's
                                  canonical history ends after the stop, as loom-serve fed it
     """
@@ -421,7 +431,7 @@ B = lambda v: "true" if v else "false"
 CALL_FORMATS = {"none": 0, "hermes": 1, "qwen_xml": 2, "glm": 3, "pythonic": 4, "json": 5}   # none: chat-only; json: templates/control_json.loom
 # A chat format the generic control functions can't express (Glimmer's ATEM channels, harmony, Gemma 4):
 # chat/<call_format>.loom, whose public chat functions replace the generic ones (renamed
-# @generic_<fn>, still callable), and optionally chat/<call_format>_rodata.py (a rodata() returning its
+# @generic_<fn>, still callable), and optionally chat/<call_format>_rodata.py (a rodata(chat) returning its
 # string constants). In it, @@HEX_CHAT:<key>@@ is the hex of chat[<key>]; chat.base_call_format (default
 # hermes) is the tool-call format the generic functions use underneath. See chat/atem.loom.
 # Its lines may hold variants for what the derived chat block says (chat_variants: // @@IF_CHAT:KEY@@ markers).
@@ -475,11 +485,15 @@ for name in ("prepare", "control", "storage", "service"):
         rodata_py = custom_chat[:-len(".loom")] + "_rodata.py"
         if os.path.exists(rodata_py):
             sys.path.insert(0, os.path.dirname(rodata_py))
-            text += "\n" + __import__(os.path.basename(rodata_py)[:-3]).rodata()
+            text += "\n" + __import__(os.path.basename(rodata_py)[:-3]).rodata(chat)
         kit_chat = open(custom_chat, encoding="utf-8").read()
         if "@ch_" in kit_chat:   # a channel format (<|start|>HEADER<|message|>TEXT): templates/control_channels.loom
             text += "\n" + open(os.path.join(HERE, "templates", "control_channels.loom"), encoding="utf-8").read()
         text += "\n" + chat_variants(kit_chat)
+    if name == "control" and "system_in_last_user" in chat:   # templates/control_last_user.loom wraps the generic chat
+        for fn in ("chat_begin", "chat_message", "chat_end"):
+            text = text.replace(f"func.def public @{fn}(", f"func.def @generic_{fn}(")
+        text += open(os.path.join(HERE, "templates", "control_last_user.loom"), encoding="utf-8").read()
     if name == "control":
         text = re.sub(r"@@HEX_CHAT:(\w+)@@", lambda m: hx(chat.get(m.group(1), "")), text)
     if name == "storage" and (cfg.get("vision") or {}).get("mrope"):   # M-RoPE span offsets after the plan
