@@ -37,6 +37,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import traceback
 
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi, hf_hub_download, snapshot_download
@@ -54,6 +55,17 @@ CARD_FILES = {"README.md", "REPORT.md", "info.json"}
 LOOM_NEXT = ("generated with [loom-next](https://github.com/loom-fun/loom-next) (the generator alone, no LLM in "
              "the loop).")
 PY = sys.executable
+HF_AUTH = """import os, runpy, sys, urllib.request as u
+class Auth(u.BaseHandler):
+    def https_request(self, req):
+        if req.host == "huggingface.co" and os.environ.get("HF_TOKEN"):
+            req.add_unredirected_header("Authorization", "Bearer " + os.environ["HF_TOKEN"])
+        return req
+u.install_opener(u.build_opener(Auth()))
+sys.argv = sys.argv[1:]
+sys.path.insert(0, os.path.dirname(sys.argv[0]))
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 api = HfApi()
 lock = threading.Lock()
 sys.path.insert(0, SRC)
@@ -191,7 +203,8 @@ def lfs_meta(repo, rev, path):
 
 
 def prepare(work, out):
-    """The package without weights: parameter origins at each repo's current revision, model.json.lock from LFS metadata."""
+    """The package without weights: parameter origins at the revision port read (a repo it read at main: its current
+    revision), model.json.lock from LFS metadata."""
     port = json.load(open(os.path.join(work, "port.json"), encoding="utf-8"))
     pkg = os.path.join(work, "pkg")
     shutil.rmtree(out, ignore_errors=True)
@@ -205,9 +218,12 @@ def prepare(work, out):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(os.path.join(root, f), dst)
     where = {name: (port["repo"], path) for name, path in port["files"].items()}
+    revs = {port["repo"]: port["revision"]} if port.get("revision", "main") != "main" else {}
     for d in port.get("drafter_files", []):
         where[d["file"]] = (d["repo"], d["file"])
-    revs, origins, files = {}, {}, []
+        if d.get("revision"):
+            revs[d["repo"]] = d["revision"]
+    origins, files = {}, []
     card = json.load(open(os.path.join(out, "model.json"), encoding="utf-8"))
     for variant in card.get("variants", {}).values():
         for service in variant.get("services", {}).values():
@@ -236,9 +252,21 @@ def prepare(work, out):
         f.write("\n")
 
 
+def card_tool(script, *args):
+    """A loom-skills card script, its urllib requests to huggingface.co sent with HF_TOKEN: anonymous ones share the
+    runner's 500 API calls per 5 minutes, which a full build's cards exceed. A refused probe is retried."""
+    for wait in (60, 180, 0):
+        r = subprocess.run([PY, "-c", HF_AUTH, os.path.join(CARD_DIR, script), *args], capture_output=True, text=True)
+        if not r.returncode:
+            return
+        if not wait or "cannot read https://huggingface.co/" not in r.stderr:
+            raise RuntimeError(f"{script}: " + (r.stdout + r.stderr).strip()[-400:])
+        time.sleep(wait)
+
+
 def card(out, name, tags, quick_start):
-    subprocess.run([PY, os.path.join(CARD_DIR, "make_info.py"), "build", out, "--repo", f"{ORG}/{name}", "--gpus", GPUS,
-                    "--device-results", "none", "--report", "generated"], check=True, capture_output=True, text=True)
+    card_tool("make_info.py", "build", out, "--repo", f"{ORG}/{name}", "--gpus", GPUS,
+              "--device-results", "none", "--report", "generated")
     p = os.path.join(out, "info.json")
     info = json.load(open(p, encoding="utf-8"))
     for gpu, qs in quick_start.items():
@@ -248,7 +276,7 @@ def card(out, name, tags, quick_start):
     with open(p, "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1, sort_keys=True, ensure_ascii=False)
         f.write("\n")
-    subprocess.run([PY, os.path.join(CARD_DIR, "render_card.py"), out], check=True, capture_output=True, text=True)
+    card_tool("render_card.py", out)
     r = os.path.join(out, "README.md")
     s = re.sub(r"generated (on an .*? )?with the \[loom-skills\]\([^)]*\) workflow\.", LOOM_NEXT, open(r, encoding="utf-8").read(), count=1)
     open(r, "w", encoding="utf-8", newline="\n").write(s)
@@ -289,20 +317,25 @@ def do_target(e):
 
 
 def do_loomnext(e):
-    """The validated package: port with the recorded build settings and (no) vision; refused unless identical."""
+    """The validated package: port the recorded GGUF revision with the recorded build settings, drafter and (no)
+    vision; refused unless identical. The GGUF repo's main can move on (a re-upload in another layout) and drafters.json
+    with it."""
     slug, m = e["reference"], support.load()["models"][e["reference"]]
     work = os.path.join(WORK, e["name"])
     shutil.rmtree(work, ignore_errors=True)
-    repo = (m.get("evidence") or {}).get("repo") or corpus.main_file(m)["repo"]
+    main = corpus.main_file(m) or next(iter(m["files"].values()))
+    repo = (m.get("evidence") or {}).get("repo") or main["repo"]
+    rev = main.get("revision") or "main"
     code = f"""
 import sys; sys.argv = ['port']
-from loom_next import port as P, corpus, hf
+from loom_next import port as P, corpus, drafters, hf
 m = corpus.models()[{slug!r}]; v = corpus.validated_config({slug!r})
 P.build_args = lambda model_id, slug=None: corpus.build_args(m, slug)
+P.drafters.lookup = lambda repo: drafters.entry_of({slug!r}, v)
 pick = hf.pick_gguf
 P.hf.pick_gguf = lambda repo, quant, *r: (lambda f: (f[0], f[1] if 'vision' in v else None))(pick(repo, quant, *r))
 class A: pass
-a = A(); a.repo = {repo!r}; a.revision = "main"; a.quant = {os.path.basename(corpus.validated_config(slug)['gguf'])!r}
+a = A(); a.repo = {repo!r}; a.revision = {rev!r}; a.quant = {os.path.basename(corpus.validated_config(slug)['gguf'])!r}
 a.out = {work!r}; a.weights = None; a.tokenizer = None; a.unvalidated = True
 P.port(a)
 """
