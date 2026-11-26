@@ -234,10 +234,19 @@ Measured on one desktop (32-thread CPU, Windows), with no GPU involved.
 From the repo root (see the [setup](../README.md#setup)):
 
 ```bash
-python -m loom_next evaluate                          # as port builds: 54/68 (published 43/52, loom-next 11/16)
-python -m loom_next evaluate --use tuning,build       # 67/68 (published 52/52, loom-next 15/16: Qwen3-VL-30B's vision)
-python -m loom_next evaluate --use all                # the regression check: 68/68
+python -m loom_next evaluate --full                   # as port builds: 54/70 (published 43/52, loom-next 11/18)
+python -m loom_next evaluate --full --use all         # the whole reference set: 70/70
+python -m loom_next evaluate --use all                # the gate, run on every pull request: 43/43
 ```
+
+Without `--full` (or `--slugs`), `evaluate` rebuilds the gate: every model except the 27 that `loom_next/gate.json`
+lists as covered. Those 27 were chosen by measuring branch coverage of `loom_next/generator/` for every model's build,
+both with every validated input and as `port` builds, along with the kernel families of its package (block names with
+the numbers left out). The 43 kept reach all 22,374 branches and 1,105 kernel families the 70 reach, and every
+architecture keeps a model. What only the full run checks is the exact kernels: most of a model's blocks are
+specialized to its dimensions, and 25 of the 27 have measured per-model data (`choices/model/<slug>/` or a device's
+`results.json`) that only their own build reads. `report.yml` runs `--full` every 6 hours. `support.json` keeps all
+70: `port` reads it.
 
 Each run ends with a summary like:
 
@@ -249,5 +258,5 @@ port would stop for a review, judged as if new: 19/68 (4 of them not identical)
 not identical and not stopped: 10, 10 of them built from other inputs than the validated package (drafter, build settings, tuning, vision); unexplained: []
 ```
 
-`--slugs A,B` rebuilds only some models, and `--jobs N` sets the parallelism. Per-model results, with the inputs
+`--slugs A,B` rebuilds only those models, and `--jobs N` sets the parallelism. Per-model results, with the inputs
 each one lacked, are written to `evaluate_out/evaluate.json`.

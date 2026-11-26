@@ -1,0 +1,33 @@
+{
+ "about": "The models of loom_next/support.json that `evaluate` leaves out unless --full: every generator branch and kernel family their builds reach (with every validated input and as port builds) is also reached by the models it rebuilds, and every architecture keeps a model. They stay in support.json, which port reads, and the full evaluation in .github/workflows/report.yml rebuilds them. A model recorded later is rebuilt until it is listed here.",
+ "derived": "4206aa8",
+ "covered": [
+  "InternScience-Sage-A1.5-loom",
+  "XHToken-Spark-X2.5-4B-loom",
+  "bartowski-LFM3-1.7B-loom",
+  "bartowski-Nanbeige4.3-33B-loom",
+  "bartowski-Ornith-1.5-35B-A3B-loom",
+  "bartowski-Ornith-1.5-9B-loom",
+  "bartowski-Qwen2.5-1.5B-Instruct-loom",
+  "bartowski-Qwen2.5-32B-Instruct-loom",
+  "bartowski-Qwen2.5-7B-Instruct-loom",
+  "bartowski-gemma-2-2b-it-GGUF-loom",
+  "ggml-org-Qwen3-1.7B-loom",
+  "ggml-org-Qwen3-14B-loom",
+  "ggml-org-Qwen3-4B-loom",
+  "ggml-org-Qwen3.6-27B-loom",
+  "ggml-org-Qwen3.6-35B-A3B-loom",
+  "rippertnt-HyperCLOVAX-SEED-Text-Instruct-1.5B-loom",
+  "unsloth-LFM2-350M-GGUF-loom",
+  "unsloth-Ornith-1.0-9B-loom",
+  "unsloth-Qwen3-0.6B-loom",
+  "unsloth-Qwen3-30B-A3B-Instruct-2507-loom",
+  "unsloth-Qwen3-8B-loom",
+  "unsloth-Qwen3-VL-8B-Instruct-loom",
+  "unsloth-Qwen3.5-0.8B-loom",
+  "unsloth-Qwen3.5-35B-A3B-loom",
+  "unsloth-Qwen3.5-4B-loom",
+  "unsloth-gemma-4-12B-it-loom",
+  "unsloth-gemma-4-E4B-it-loom"
+ ]
+}
