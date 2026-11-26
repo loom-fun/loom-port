@@ -1595,12 +1595,16 @@ kernel.def export("{name}") @{name}(%n: index, %tokens: index) {{
 
 
 def mv(fmt, K, R=16, TG=1, swiglu=False, suffix="", iq=False, pair=False):
-    """_mv(), plus a gfx12 twin `<name>_rdna4` where gfx12 must differ. A full 1024-lane workgroup (K of 31745..32768)
-    must fit 8 waves per SIMD (<=192 VGPRs); the 16-token int8 kernel needs 207-208, which gfx1201 rejects
-    (AMDGPU/052). The twin takes the tokens in chunks of 8 (each token is computed independently, so the values are
-    identical); the gfx11 kernel keeps its text. dual_target.py selects between them."""
-    text = _mv(fmt, K, R, TG, swiglu, suffix, iq, pair)
+    """_mv(), taking the tokens of the 16-token int8 kernel in chunks of 8 where its workgroup has 29+ waves (K of
+    28673..32768): the 4 SIMDs of a workgroup processor must then hold 8 waves each (<=192 VGPRs), and the 16-token
+    body of q4_k, q5_0, q5_k and q6_k needs 201-215, which gfx1100, gfx1151 and gfx1201 all reject (AMDGPU/052;
+    Mistral-Small-24B q4_k K 32768, Qwen2.5-72B q5_0 K 29568). Each token is computed independently, so the values
+    are identical either way. q8_0 fits on all three and keeps one pass, plus its gfx12 twin `<name>_rdna4` in chunks
+    of 8 at a full 1024-lane workgroup (dual_target.py selects between them)."""
     groups = K // 32
+    if iq and TG == 16 and fmt != "q8_0" and groups <= 1024 and (groups + 31) // 32 > 28:
+        return _mv(fmt, K, R, TG, swiglu, suffix, iq, pair, chunk=8)
+    text = _mv(fmt, K, R, TG, swiglu, suffix, iq, pair)
     if iq and TG == 16 and groups <= 1024 and (groups + 31) // 32 * 32 >= 1024 and \
             os.environ.get("LOOM_RDNA4", "1").strip().lower() not in ("0", "off", "no", "false"):
         name = re.search(r'kernel\.def export\("([^"]+)"\) @', text).group(1)
