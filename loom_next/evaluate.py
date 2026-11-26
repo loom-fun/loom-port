@@ -1,9 +1,6 @@
-"""`evaluate`: rebuild the validated models (loom_next/support.json: the loom-fun packages and the ports loom-next
-recorded) from their GGUF headers with the generator alone and compare their kernels with the validated packages. The
-stops `port` would make are judged as if each model were new (against the other validated models).
-
-By default the gate: every validated model but those loom_next/gate.json lists as covered by the others (the same
-generator branches and kernel families). --full rebuilds every one of them.
+"""`evaluate`: rebuild every validated model (loom_next/support.json: the loom-fun packages and the ports loom-next
+recorded) from its GGUF header with the generator alone and compare its kernels with the validated package. The stops
+`port` would make are judged as if each model were new (against the other validated models).
 
 By default each model is built exactly as `port` builds it: its GGUF and mmproj headers, the added tokens of its GGUF
 vocabulary, build.py's default settings at the default device's budget, the drafter drafters.json records for its GGUF
@@ -29,14 +26,6 @@ from .triage import stops
 
 INPUTS = ("build", "drafter", "vision", "tuning", "model_id", "tokenizer")
 DRAFT_INPUTS = ("draft", "drafter", "assistant")
-GATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate.json")
-
-
-def gate():
-    """The models evaluate rebuilds by default: support.json's, those gate.json lists as covered left out."""
-    with open(GATE, encoding="utf-8") as f:
-        covered = set(json.load(f)["covered"])
-    return sorted(s for s in corpus.models() if s not in covered)
 
 
 def presets_diff(got, want):
@@ -143,12 +132,10 @@ def evaluate(a):
     use = set(INPUTS) if a.use == "all" else {u for u in a.use.split(",") if u}
     if use - set(INPUTS):
         raise SystemExit(f"--use: unknown {sorted(use - set(INPUTS))}; one of {', '.join(INPUTS)} or all")
-    slugs = [s for s in a.slugs.split(",") if s] or (sorted(corpus.models()) if a.full else gate())
+    slugs = [s for s in a.slugs.split(",") if s] or sorted(corpus.models())
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     print(f"validated inputs given back: {', '.join(sorted(use)) or 'none (exactly what port builds)'}")
-    print(f"models: {len(slugs)} of the {len(corpus.models())} validated"
-          + ("" if a.slugs or a.full else " (the gate: loom_next/gate.json's covered ones left out; --full for all)"))
     results, t0 = {}, time.time()
     with cf.ProcessPoolExecutor(a.jobs) as ex:
         for f in cf.as_completed([ex.submit(rebuild, s, out, use) for s in slugs]):

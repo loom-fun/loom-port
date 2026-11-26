@@ -17,8 +17,8 @@ from loom_next import gguf_header  # noqa: E402
 gguf_file = gguf_header.gguf_file
 HEADERS = os.path.join(ROOT, "corpus", "headers")
 CASES = {   # corpus dump -> what it covers
-    "unsloth-gemma-4-12B-it-loom/gguf/gemma-4-12b-it-Q4_K_M.gguf": "262k vocabulary, rope_freqs.weight",
-    "unsloth-gemma-4-12B-it-loom/gguf/gemma4-12B-it-DFlash-Q4_K_M.gguf": "DFlash drafter",
+    "unsloth-gemma-4-31B-it-loom/gguf/gemma-4-31B-it-Q4_K_M.gguf": "262k vocabulary, rope_freqs.weight",
+    "unsloth-gemma-4-31B-it-loom/gguf/gemma4-31b-it-dflash-Q4_K_M.gguf": "DFlash drafter",
     "bartowski-Ornith-1.5-122B-loom/gguf/Ornith-1.5-122B-Q4_K_M-00001-of-00002.gguf": "split GGUF, first part",
     "bartowski-Ornith-1.5-122B-loom/gguf/Ornith-1.5-122B-Q4_K_M-00002-of-00002.gguf": "split GGUF, second part",
     "ggml-org-Muse-Glimmer-30B-loom/gguf/mmproj-Muse-Glimmer-30B-BF16.gguf": "mmproj",

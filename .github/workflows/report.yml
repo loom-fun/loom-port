@@ -1,7 +1,6 @@
 name: report
 # Every 6 hours: re-check the claims of the report page (docs/index.html) and commit its data, docs/assets/report-data.js.
-#   reference  evaluate --full on the whole reference set (the PR gate rebuilds only loom_next/gate.json's subset):
-#              identical to the validated packages, with every input and as port builds
+#   reference  evaluate on the reference set: identical to the validated packages, with every input and as port builds
 #   coverage   port on every model of loom_next/targets.json on a DevLab Strix Halo runner, 10 at a time, timed
 #   hub        the loom-draft cards on Hugging Face, and their Strix Halo speed against the loom-fun cards
 #   publish    docs/build_data.py: a job that failed keeps its section of the previous data, marked with its last run
@@ -48,7 +47,7 @@ jobs:
       - run: pip install gguf numpy tokenizers requests jinja2 huggingface_hub
       - name: evaluate ${{ matrix.use && format('--use {0}', matrix.use) || '' }}
         run: >-
-          mkdir -p reference && python -m loom_next evaluate --full --jobs "$(nproc)" ${{ matrix.use && format('--use {0}', matrix.use) || '' }}
+          mkdir -p reference && python -m loom_next evaluate --jobs "$(nproc)" ${{ matrix.use && format('--use {0}', matrix.use) || '' }}
           --out "$RUNNER_TEMP/out" | tee reference/evaluate_${{ matrix.name }}.txt
       - name: collect
         run: |

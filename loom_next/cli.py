@@ -2,9 +2,8 @@
 
   python -m loom_next triage SPEC...           what is already done, and whether an LLM is needed (header only, seconds)
   python -m loom_next port ORG/REPO [options]  build the package (no LLM); stops when the generator can't be trusted
-  python -m loom_next evaluate [--slugs A,B | --full] [--use INPUTS]
-                                               rebuild the validated models as port would, and compare (the gate;
-                                               --full: every one)
+  python -m loom_next evaluate [--slugs A,B] [--use INPUTS]
+                                               rebuild the validated models as port would, and compare
   python -m loom_next record WORK --kernel-tests LOG --gates LOG
                                                add a port validated on hardware (real weights) to loom_next/support.json
   python -m loom_next support [--refresh [--packages DIR]]
@@ -43,8 +42,6 @@ def main():
                                                 "model of the same repo, e.g. one of its earlier GGUF layouts)")
     e = sub.add_parser("evaluate")
     e.add_argument("--slugs", default="")
-    e.add_argument("--full", action="store_true",
-                   help="every validated model, also those loom_next/gate.json lists as covered by the others")
     e.add_argument("--use", default="", help="validated inputs to give back, comma-separated: build, drafter, vision, "
                                              "tuning, model_id, tokenizer, or all (default: none, exactly what port builds)")
     e.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 2))

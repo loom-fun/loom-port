@@ -76,7 +76,7 @@
           <div class="sec-idx"><b>03</b> / reference set</div>
           <div>
             <h2>Every loom-fun model comes out of the generator unchanged.</h2>
-            <p>The reference set is the 57 models validated on a GPU: the 52 published on loom-fun and 5 that loom-next validated itself. <code>evaluate</code> rebuilds each one from its GGUF header and compares every kernel with the validated package. A loom-draft card whose kernels are loom-fun's carries loom-fun's Strix Halo measurement; one that differs is measured again on DevLab by <code>devlab-bench</code>.</p>
+            <p>The reference set is the 43 models validated on a GPU: 27 published on loom-fun and 16 that loom-next validated itself, one per architecture plus another only where it reaches generator code the first doesn't. <code>evaluate</code> rebuilds each one from its GGUF header and compares every kernel with the validated package. A loom-draft card whose kernels are loom-fun's carries loom-fun's Strix Halo measurement; one that differs is measured again on DevLab by <code>devlab-bench</code>.</p>
           </div>
         </div>
         <div id="refBody"></div>
@@ -127,7 +127,7 @@
             <p>Build only when every requirement was already validated on hardware by a reference model. Otherwise stop and list what an LLM or a person must do.</p>
           </div>
           <div>
-            <h3>two caveats on 52/52</h3>
+            <h3>two caveats on 43/43</h3>
             <p>Drafter models for speculative decoding aren't chosen automatically yet: they come from a list. That list also holds the tuning tweaks loom-skills found by benchmarking each model.</p>
           </div>
           <div>
