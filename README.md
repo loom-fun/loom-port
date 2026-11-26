@@ -212,6 +212,11 @@ python .github/scripts/draft_publish.py build && python .github/scripts/draft_pu
 python .github/scripts/draft_publish.py delete --yes && python .github/scripts/draft_publish.py retag
 ```
 
+`.github/workflows/draft-sync.yml` runs these steps after every merge to main that touches `loom_next/`, `corpus/` or
+the scripts, on a DevLab Strix Halo runner and with no LLM. A target that gets no verdict in a run (a timeout, a download
+error) keeps its repo. A plan that would delete more than 20 repos is refused; run the workflow by hand with a higher
+`max_delete` once the coverage is right. Use `dry_run` to see the plan and build states without changing loom-draft.
+
 ### The report page
 
 `docs/index.html` presents [report.md](report.md) with numbers that `report.yml` re-checks every 6 hours (or with

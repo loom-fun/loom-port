@@ -12,6 +12,7 @@ table, from the port log:
   chat       the only stops are about the chat block
   feature    a new feature of a known architecture (other `stop: port op` units)
   other      other generator warnings, a failed build, a timeout
+"stops" counts the port's stop lines: a model not ported with none (a timeout, a download error) has no verdict.
 """
 import argparse
 import collections
@@ -67,8 +68,10 @@ def one(m, root, timeout):
     shutil.rmtree(work, ignore_errors=True)
     status = "ok" if ok else ("needs_llm" if "needs an LLM" in log else ("timeout" if rc == "timeout" else "failed"))
     ported, reason, detail = classify(status, log)
+    stops = sum(ln.strip().startswith("stop: ") for ln in log.splitlines())
     return {"rank": m["rank"], "model": m["model"], "repo": m["q4_repo"], "arch": m.get("arch"), "status": status,
-            "ported": ported, "reason": reason, "detail": detail, "seconds": secs, "log_tail": log.strip()[-1500:]}
+            "ported": ported, "reason": reason, "detail": detail, "stops": stops, "seconds": secs,
+            "log_tail": log.strip()[-1500:]}
 
 
 def pct(xs, q):
@@ -109,7 +112,8 @@ def main():
                 r = fu.result()
             except Exception as e:  # noqa: BLE001
                 r = {"rank": m["rank"], "model": m["model"], "repo": m["q4_repo"], "arch": m.get("arch"),
-                     "status": "runner_error", "ported": False, "reason": "other", "detail": repr(e)[:160], "seconds": None}
+                     "status": "runner_error", "ported": False, "reason": "other", "detail": repr(e)[:160], "stops": 0,
+                     "seconds": None}
             rows.append(r)
             print(f"[{i}/{len(todo)}] {time.time() - t0:6.0f}s {'ported' if r['ported'] else r['reason']:9} "
                   f"{r['seconds'] or '-':>6}s #{r['rank']} {r['repo']}  {r['detail'] or ''}", flush=True)

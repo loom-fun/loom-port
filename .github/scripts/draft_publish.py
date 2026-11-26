@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Publish loom-draft from loom-next: the target set's models that port and the reference set, each tagged with its sets.
 
-  draft_publish.py plan --coverage COVERAGE.json   manifest.json: the repos loom-draft should hold; prints what would change
+  draft_publish.py plan --coverage COVERAGE.json [--max-delete N]
+                                                   manifest.json: the repos loom-draft should hold; prints what would change
   draft_publish.py build [--only A,B] [--jobs 10]  port / copy / rebuild, card, and compare with the live repo (no upload)
   draft_publish.py push --states new,programs [--only A,B] [--dry-run]
-                                                   upload the prepared repos whose state is listed (one commit each)
+                                                   upload the prepared repos whose state is listed (one commit each); exits 1
+                                                   if a wanted repo failed to build or upload
   draft_publish.py delete [--yes]                  delete the repos in neither set (a dry run without --yes)
   draft_publish.py retag                           set every repo's loom-target-set / loom-reference-set tags to its sets
 
 The sets: loom-target-set is every model of loom_next/targets.json that report_coverage.py (COVERAGE.json) ported, named
 <q4_repo without -GGUF, / as ->-loom; loom-reference-set is every model of loom_next/support.json, under its loom-fun name
-(loom-next records drop -GGUF). A model in both carries both tags.
+(loom-next records drop -GGUF). A model in both carries both tags. A target that COVERAGE.json gives no verdict (a timeout,
+an error before any stop line) keeps its repo as it is. .github/workflows/draft-sync.yml runs plan, build, push, retag and
+delete after every merge to main.
 
 Build states, against the live repo: new, programs (program/ differs: devlab-bench measures it again), package (other files
 differ; a new card would drop the repo's measurements while its programs, so its bench, stay), revision (only the upstream
@@ -23,6 +27,7 @@ results.json, work/, logs/, and srcp/ (a worktree of this checkout without corpu
 generator stamps its commit). LOOM_SKILLS is a loom-skills checkout (the card tools: skills/loom-benchmark/scripts/card).
 """
 import argparse
+import collections
 import concurrent.futures as cf
 import hashlib
 import json
@@ -65,21 +70,37 @@ def ref_name(slug, m):
 
 # -------------------------------------------------------------------------------------------------------------- plan
 
-def wanted(coverage):
-    """{lower name: entry} of the repos loom-draft should hold."""
+def unsettled(r):
+    """Not ported, with no verdict: a timeout, or a failure before any stop line (a download, the runner)."""
+    return (not r["ported"] and r["reason"] != "tokenizer"
+            and (r["status"] in ("timeout", "runner_error") or not r.get("stops", 1)))
+
+
+def wanted(coverage, have=()):
+    """{lower name: entry} of the repos loom-draft should hold. A target with no verdict that loom-draft already has is
+    held: kept as it is (not built, not deleted) until a run decides it."""
     targets = {m["rank"]: m for m in json.load(open(os.path.join(SRC, "loom_next", "targets.json"), encoding="utf-8"))["models"]}
     out = {}
     for r in json.load(open(coverage, encoding="utf-8"))["models"]:
-        if r["ported"]:
-            m = targets[r["rank"]]
-            n = draft_name(m["q4_repo"])
-            out.setdefault(n.lower(), {"name": n, "checkpoint": m["q4_repo"], "file": "Q4_K_M", "ranks": [], "tags": [T],
-                                       "reference": None})["ranks"].append(m["rank"])
+        m = targets[r["rank"]]
+        n = draft_name(m["q4_repo"])
+        if r["ported"] or (unsettled(r) and n.lower() in have):
+            e = out.setdefault(n.lower(), {"name": n, "checkpoint": m["q4_repo"], "file": "Q4_K_M", "ranks": [], "tags": [T],
+                                           "reference": None, "hold": True})
+            e["ranks"].append(m["rank"])
+            e["hold"] = e["hold"] and not r["ported"]
     for slug, m in support.load()["models"].items():
         n = ref_name(slug, m)
         e = out.setdefault(n.lower(), {"name": n, "ranks": [], "tags": []})
-        e.update(reference=slug, source=m["source"], tags=[R] + [t for t in e["tags"] if t != R])
+        e.update(reference=slug, source=m["source"], tags=[R] + [t for t in e["tags"] if t != R], hold=False)
     return out
+
+
+def summary(text):
+    print(text, flush=True)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(text + "\n")
 
 
 def live():
@@ -87,7 +108,8 @@ def live():
 
 
 def cmd_plan(a):
-    want, have = wanted(a.coverage), live()
+    have = live()
+    want = wanted(a.coverage, have)
     for k, e in want.items():
         e["exists"] = k in have
         if k in have:
@@ -98,9 +120,15 @@ def cmd_plan(a):
     create = sorted(e["name"] for e in want.values() if not e["exists"])
     retag = sorted((have[k][0], sorted(set(e["tags"]) - have[k][1]), sorted({R, T} & have[k][1] - set(e["tags"])))
                    for k, e in want.items() if k in have and {R, T} & have[k][1] != set(e["tags"]))
-    print(f"loom-draft holds {len(have)} repos; the sets: {len(want)} ({sum(T in e['tags'] for e in want.values())} target, "
-          f"{sum(R in e['tags'] for e in want.values())} reference)")
-    print(f"delete {len(delete)}: {delete}\ncreate {len(create)}: {create}\nretag {len(retag)} (add, remove): {retag}")
+    held = sorted(e["name"] for e in want.values() if e.get("hold"))
+    summary(f"## loom-draft plan\n\nloom-draft holds {len(have)} repos; the sets: {len(want)} "
+            f"({sum(T in e['tags'] for e in want.values())} target, {sum(R in e['tags'] for e in want.values())} reference)\n\n"
+            f"- delete {len(delete)}: {delete}\n- create {len(create)}: {create}\n"
+            f"- retag {len(retag)} (add, remove): {retag}\n- held (no verdict this run, kept as is) {len(held)}: {held}")
+    if a.max_delete is not None and len(delete) > a.max_delete:
+        summary(f"\n**Refused:** {len(delete)} repos to delete, more than --max-delete {a.max_delete}. "
+                "Check the coverage, then run again with a higher limit.")
+        sys.exit(2)
 
 
 def cmd_delete(a):
@@ -408,7 +436,8 @@ def kind(e):
 def cmd_build(a):
     ensure_srcp()
     entries = json.load(open(MANIFEST))
-    sel = [e for e in entries if (not a.only or e["name"] in a.only.split(",")) and not (a.missing and e["exists"])]
+    sel = [e for e in entries if (not a.only or e["name"] in a.only.split(",")) and not (a.missing and e["exists"])
+           and not e.get("hold")]
     fn = {"target": do_target, "loomfun": do_loomfun, "loomnext": do_loomnext}
 
     def one(e):
@@ -460,12 +489,23 @@ def cmd_push(a):
             r["push_error"] = repr(ex)[:300]
         save(n, r)
         print(f"  {n}: {r.get('pushed') or r.get('push_error')}", flush=True)
+    res = json.load(open(RESULTS))
+    states = collections.Counter(r.get("pushed_state", r["state"]) for r in res.values())
+    failed = sorted(n for n, r in res.items() if r["state"] in ("error", "stopped") or r.get("push_error"))
+    summary(f"\n## loom-draft build and push{' (dry run)' if a.dry_run else ''}\n\n"
+            + "".join(f"- {s}: {c}\n" for s, c in sorted(states.items()))
+            + f"\nuploaded ({a.states}): {sorted(n for n, r in res.items() if r.get('pushed'))}\n\n"
+            + "".join(f"- **{n}**: {res[n].get('push_error') or res[n].get('why')}\n" for n in failed))
+    if failed:
+        sys.exit(1)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("plan").add_argument("--coverage", required=True, help="report_coverage.py's output for loom_next/targets.json")
+    pl = sub.add_parser("plan")
+    pl.add_argument("--coverage", required=True, help="report_coverage.py's output for loom_next/targets.json")
+    pl.add_argument("--max-delete", type=int, help="exit 2 (after writing manifest.json) when more repos would be deleted")
     b = sub.add_parser("build"); b.add_argument("--only"); b.add_argument("--jobs", type=int, default=10)
     b.add_argument("--missing", action="store_true", help="only the repos loom-draft doesn't have yet")
     p = sub.add_parser("push"); p.add_argument("--states", required=True); p.add_argument("--only")

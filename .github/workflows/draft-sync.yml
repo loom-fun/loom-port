@@ -1,0 +1,122 @@
+name: draft-sync
+# After every merge to main that can change a package: bring loom-draft in line with main (.github/scripts/draft_publish.py,
+# no LLM in the loop).
+#   coverage  report_coverage.py: port on every model of loom_next/targets.json, which decides the loom-target-set
+#   plan      the repos loom-draft should hold: ported targets and loom_next/support.json's reference set; refused when it
+#             would delete more than max_delete repos (a broken coverage run must not empty loom-draft)
+#   build     port / copy each wanted repo and compare it with the live one: new, programs, package, revision, unchanged
+#   push      only new and programs: devlab-bench.yml measures a card again when its programs change, so a repo whose
+#             programs are the same is left as it is (its measurements stay)
+#   retag     loom-target-set / loom-reference-set (card files only), then delete the repos in neither set
+# A target with no verdict this run (a timeout, a download error) keeps its repo untouched.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "loom_next/**"
+      - "corpus/**"
+      - ".github/scripts/draft_publish.py"
+      - ".github/scripts/report_coverage.py"
+      - ".github/workflows/draft-sync.yml"
+  workflow_dispatch:
+    inputs:
+      max_delete:
+        description: refuse when more repos than this would be deleted
+        default: "20"
+      dry_run:
+        description: plan and build, upload / retag / delete nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# one at a time; merges that land during a run collapse into one more run on the newest main
+concurrency:
+  group: draft-sync
+  cancel-in-progress: false
+
+env:
+  LOOM_SKILLS_REF: 6facf9ad6acd3252746ab941da73dd4da7543710
+
+jobs:
+  sync:
+    runs-on: [strix-halo, devlab-dispatch, Linux, self-hosted]
+    timeout-minutes: 180
+    env:
+      HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
+      DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+      YES: ${{ !inputs.dry_run && '--yes' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: loom-fun/loom-skills
+          ref: ${{ env.LOOM_SKILLS_REF }}
+          path: loom-skills
+          persist-credentials: false
+      - name: work dir
+        run: |
+          work=$(mktemp -d "$RUNNER_TEMP/draft-sync.XXXXXX")
+          {
+            echo "WORK=$work"
+            echo "LOOM_DRAFT_DIR=$work"
+            echo "LOOM_NEXT_CACHE=$work/cache"
+            echo "LOOM_SKILLS=$GITHUB_WORKSPACE/loom-skills"
+            echo "PY=$work/venv/bin/python"
+          } >> "$GITHUB_ENV"
+      - name: python
+        run: |
+          python3 -m venv "$WORK/venv"
+          "$WORK/venv/bin/pip" install -q gguf numpy tokenizers requests jinja2 huggingface_hub
+      - name: checkout without the reference set
+        # port must not read corpus/ (evaluate's); draft_publish.py ports the targets from this worktree too
+        run: git worktree add --detach "$WORK/srcp" HEAD && rm -rf "$WORK/srcp/corpus"
+      - name: coverage (port the target set, no LLM)
+        working-directory: ${{ env.WORK }}/srcp
+        run: >-
+          "$PY" .github/scripts/report_coverage.py --jobs 10 -o "$WORK/coverage.json"
+      - name: plan
+        id: plan
+        run: >-
+          "$PY" .github/scripts/draft_publish.py plan --coverage "$WORK/coverage.json"
+          --max-delete "${{ inputs.max_delete || '20' }}"
+      - name: build and compare
+        run: >-
+          "$PY" .github/scripts/draft_publish.py build --jobs 10
+      - name: push new and programs
+        run: >-
+          "$PY" .github/scripts/draft_publish.py push --states new,programs $DRY_RUN
+      - name: retag
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' && !inputs.dry_run }}
+        run: >-
+          "$PY" .github/scripts/draft_publish.py retag
+      - name: delete the repos in neither set
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' }}
+        run: >-
+          "$PY" .github/scripts/draft_publish.py delete $YES
+      - name: collect
+        if: always()
+        run: |
+          mkdir -p draft-sync
+          cp -r "$WORK"/coverage.json "$WORK"/manifest.json "$WORK"/results.json "$WORK"/logs draft-sync/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: draft-sync
+          path: draft-sync
+          retention-days: 30
+      - name: clean up
+        if: always()
+        run: |
+          git worktree remove --force "$WORK/srcp" 2>/dev/null || true
+          git worktree prune
+          case "$WORK" in
+            "$RUNNER_TEMP"/draft-sync.*) rm -rf -- "$WORK" ;;
+          esac
