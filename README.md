@@ -187,6 +187,34 @@ a failure, so it is retried. Neither does a run that measured the card but faile
 card is measured once more, in case the upload was fixed since, and skipped only if that run fails to publish too.
 `gh workflow run devlab-bench.yml -f dry_run=true` lists what would start.
 
+### Refresh the target set and loom-draft
+
+The target set (`loom_next/targets.json`) is the top 500 chat LLMs from loom-skills' `rank_models.py`, one entry per
+model. `.github/scripts/targets_refresh.py` drops duplicates (the same Q4_K_M repo, model name or file) and models that
+don't write chat replies (classifiers, decision models, non-causal models), and keeps the first 500 that pass:
+
+```bash
+python rank_models.py --top 800 --max-gb 80 --pages 13 --trending-pages 4 -o ranked.json   # loom-skills skills/loom-fleet/scripts
+python .github/scripts/targets_refresh.py check ranked.json -o checked.json
+python .github/scripts/targets_refresh.py build ranked.json checked.json                   # writes loom_next/targets.json
+```
+
+loom-draft holds the target set's models that port (`report_coverage.py`'s result), tagged `loom-target-set`, and the
+reference set, tagged `loom-reference-set`. `.github/scripts/draft_publish.py` keeps it that way: `plan` lists the repos
+to create, delete and retag, `build` ports and compares each package with the live repo, and `push` uploads the new ones
+and those whose programs changed (other differences would replace a card's measurements without a new bench).
+
+```bash
+python .github/scripts/draft_publish.py plan --coverage coverage.json
+python .github/scripts/draft_publish.py build && python .github/scripts/draft_publish.py push --states new,programs
+python .github/scripts/draft_publish.py delete --yes && python .github/scripts/draft_publish.py retag
+```
+
+`.github/workflows/draft-sync.yml` runs these steps after every merge to main that touches `loom_next/`, `corpus/` or
+the scripts, on a DevLab Strix Halo runner and with no LLM. A target that gets no verdict in a run (a timeout, a download
+error) keeps its repo. A plan that would delete more than 20 repos is refused; run the workflow by hand with a higher
+`max_delete` once the coverage is right. Use `dry_run` to see the plan and build states without changing loom-draft.
+
 ### The report page
 
 `docs/index.html` presents [report.md](report.md) with numbers that `report.yml` re-checks every 6 hours (or with
