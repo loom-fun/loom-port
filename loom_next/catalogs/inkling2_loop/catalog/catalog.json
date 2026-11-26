@@ -1,0 +1,49 @@
+{
+ "source": {
+  "repo": "unsloth/Inkling-2-Mini-GGUF",
+  "revision": "8078d149286eec7193795413b9e0643da6d11fa1",
+  "file": "Inkling-2-Mini-UD-Q4_K_XL.gguf",
+  "extra": [
+   "dspark-Inkling-2-Mini-Q8_0.gguf",
+   "mmproj-F16.gguf"
+  ]
+ },
+ "match": {
+  "header_sha256": [
+   "5b94fb92f5d042aa90ac52cb15471c61ae2260999a6ea690afcb8261da025989"
+  ]
+ },
+ "variant": "gguf",
+ "preset": "chat",
+ "draft": {
+  "kind": "dflash"
+ },
+ "vision": {
+  "block": {
+   "family": "inkling2v",
+   "img_begin": "<|content_image|>",
+   "img_end": "",
+   "end_states": "format"
+  }
+ },
+ "llm_config": true,
+ "context": 262144,
+ "prefill_capacity": 4096,
+ "memory": {
+  "resident_weights_bytes": 17629760736,
+  "draft_weights_bytes": 503889952,
+  "vision_weights_bytes": 639348160,
+  "kv_bytes_per_position": 32768,
+  "draft_kv_bytes_per_position": 4096,
+  "recurrent_bytes_per_row": 182632448,
+  "workspace_gib": 4,
+  "note": "KV pool: the 8 full-attention layer visits only; the 40 sliding-window visits keep a 1025-position ring per row (recurrent_bytes_per_row, with the drafter's carry)"
+ },
+ "sdk": {
+  "hrx_loom": "0.2.0",
+  "source": "pypi",
+  "wheel_sha256": "5148f9e3a264af400ec4bae38bd7b06bf551d28cc33b7a61d67f7bcefa590438",
+  "hrx_system_sha": "0cd370f2baaa0cfef47cc23007f1a109906f8a52"
+ },
+ "tokenizer": "thinkingmachines/Inkling-2-Mini"
+}

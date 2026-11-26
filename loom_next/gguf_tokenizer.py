@@ -168,14 +168,36 @@ def _bos_free(a, b):
     return a == b or a[1:] == b or a == b[1:]
 
 
+LOOKAHEAD = re.compile(r"\(\?=")
+
+
+def loom_unsupported(tok):
+    """Why Loom's tokenizer can't load tok, or None. Its regex engine parses the negative lookahead `\\s+(?!\\S)` but not
+    a positive one, which llama.cpp's regexes for some pre-tokenizers use (GPT4O: `(?=[\\p{L}\\p{M}])([^a-z])` for the
+    Unicode letter classes std::regex lacks); loom-serve refuses the package ("unknown group type (?")."""
+    pre = tok.get("pre_tokenizer") or {}
+    for p in pre.get("pretokenizers", [pre]):
+        r = (p.get("pattern") or {}).get("Regex") or ""
+        if LOOKAHEAD.search(r):
+            return "llama.cpp's pre-tokenizer regexes use a positive lookahead, which Loom's tokenizer does not parse"
+    return None
+
+
 def pick(gen, gaps, hf_tok, hf_src):
     """Which tokenizer.json port ships when both exist. -> (tok, "gguf" | "hf", note, warning or None).
     They agree on probe(gen) (BOS aside): the GGUF's. They disagree: the HF one when the disagreement can come from what
     the GGUF does not record (gaps, or an HF normalizer, which no GGUF field carries); else the GGUF's, which is how the
-    model was quantized and how llama.cpp runs it. Either way the added tokens' lstrip/rstrip are the HF one's."""
+    model was quantized and how llama.cpp runs it. Either way the added tokens' lstrip/rstrip are the HF one's.
+    A GGUF tokenizer Loom can't load (loom_unsupported) is never shipped: the HF one is, with how far they agree."""
     gen, n = adopt_strip(gen, hf_tok)
     texts = probe(gen)
     a, b = encodings(gen, texts), encodings(hf_tok, texts)
+    if (why := loom_unsupported(gen)):
+        if b is None:
+            return hf_tok, "hf", "", f"{why}; {hf_src}'s tokenizer.json does not load in the tokenizers library either"
+        same = sum(_bos_free(x, y) for x, y in zip(a, b)) if a is not None else None
+        return hf_tok, "hf", "", (f"{why}: using {hf_src}'s" + (f" (they agree on {same}/{len(texts)} probe texts)"
+                                                                 if same is not None else ""))
     if a is None:
         return hf_tok, "hf", "", f"the generated tokenizer.json does not load: using {hf_src}'s"
     if b is None:

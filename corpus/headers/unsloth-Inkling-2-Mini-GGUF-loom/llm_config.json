@@ -1,7 +1,7 @@
 {
  "name": "Inkling-2-Mini",
- "arch": "inkling2",
- "gguf": "Inkling-2-Mini-UD-Q4_K_XL.gguf",
+ "arch": "inkling2_loop",
+ "gguf": "Inkling-2-Mini-UD-Q4_K_M.gguf",
  "hidden": 2304,
  "layers": 48,
  "heads": 24,
@@ -219,22 +219,10 @@
   "file": "dspark-Inkling-2-Mini-Q8_0.gguf",
   "gguf": "dspark-Inkling-2-Mini-Q8_0.gguf"
  },
- "draft": {
-  "kind": "dflash",
-  "depth": 3,
-  "gguf": "dspark-Inkling-2-Mini-Q8_0.gguf",
-  "layers": 3,
-  "kv_heads": 8,
-  "head_dim": 128,
-  "taps": 4,
-  "block_size": 8,
-  "dspark": true,
-  "policy": "draft_weights.loom",
-  "head_policy": "head_weights.loom"
- },
+ "draft": null,
  "generator": {
-  "commit": "unknown",
-  "dirty": null,
+  "commit": "28b5893da11c8e1fb849f91a671646c37dc3299e",
+  "dirty": true,
   "kit": "inkling2",
   "hrx_loom": "unknown"
  },
@@ -246,36 +234,18 @@
  },
  "resolved": {
   "scopes": [
-   "facet/drafted",
    "facet/moe",
-   "facet/sliding-window",
-   "model/unsloth-Inkling-2-Mini-GGUF-loom"
+   "facet/sliding-window"
   ],
-  "choices": {
-   "draft.propose.head_rows": {
-    "value": 65536,
-    "from": "model/unsloth-Inkling-2-Mini-GGUF-loom",
-    "evidence": "Strix Halo (gfx1151), UD-Q4_K_XL, DSpark drafter (dspark-Inkling-2-Mini-Q8_0.gguf), adaptive depth, elastic pool, context 131072. The proposals' head over all 201024 rows (g_head_mv_q8_p40) cost 1221 us per pass, 391 ms of a 400-token literal decode; the 65536 rows the drafter ranks highest (markov_w1 row norms + byte and added tokens; the same set as the loom-fun reference package's @dsp_head_map) cost 441 us, 147 ms, at the same acceptance. perf.py, thinking on: decode 50.47 -> 50.94 (52.18 with the BF16 markov_w1 gather), decode_2k 60.98 -> 73.2 / 67.51; thinking off: decode 50.55 -> 51.36 / 52.06, decode_2k 54.17 -> 63.36 / 70.28."
-   },
-   "draft.propose.head_rank": {
-    "value": "drafter",
-    "from": "model/unsloth-Inkling-2-Mini-GGUF-loom",
-    "evidence": "Strix Halo (gfx1151), UD-Q4_K_XL, DSpark drafter (dspark-Inkling-2-Mini-Q8_0.gguf), adaptive depth, elastic pool, context 131072. The proposals' head over all 201024 rows (g_head_mv_q8_p40) cost 1221 us per pass, 391 ms of a 400-token literal decode; the 65536 rows the drafter ranks highest (markov_w1 row norms + byte and added tokens; the same set as the loom-fun reference package's @dsp_head_map) cost 441 us, 147 ms, at the same acceptance. perf.py, thinking on: decode 50.47 -> 50.94 (52.18 with the BF16 markov_w1 gather), decode_2k 60.98 -> 73.2 / 67.51; thinking off: decode 50.55 -> 51.36 / 52.06, decode_2k 54.17 -> 63.36 / 70.28."
-   }
-  },
+  "choices": {},
   "devices": [
    "rdna3",
    "rdna4"
   ],
   "facets": [
-   "draft-dflash",
-   "drafted",
    "moe",
    "sliding-window"
   ],
-  "env": {
-   "PROPOSE_HEAD_RANK": "drafter",
-   "PROPOSE_HEAD_ROWS": "65536"
-  }
+  "env": {}
  }
 }

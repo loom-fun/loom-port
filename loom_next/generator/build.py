@@ -67,7 +67,7 @@ try:
 except model_config.ConfigError as e:
     sys.exit(str(e))
 import catalog  # noqa: E402  (an architecture with a catalog package: hand-written programs instead of generated ones)
-if (_cdir := catalog.find(cfg.get("arch"))):
+if (_cdir := catalog.find(cfg.get("arch"), cfg["gguf"])):
     catalog.build(a, cfg, _cdir, a.tokenizer)
     sys.exit(0)
 chat = cfg.get("chat")
@@ -89,6 +89,12 @@ if a.draft == "mtp" and not cfg.get("mtp"):
     sys.exit("--draft mtp: this GGUF has no NextN/MTP block (cfg.json has no 'mtp')")
 if a.draft == "dflash" and not a.drafter:
     sys.exit("--draft dflash needs the drafter GGUF (--drafter PATH or cfg.json drafter.gguf)")
+if a.draft == "dflash":
+    import gen_dflash  # noqa: E402
+    if (_why := gen_dflash.unsupported(a.drafter)):
+        print(f"speculative decoding off: {os.path.basename(a.drafter)}: {_why}")
+        a.draft = "none"
+        cfg.pop("drafter", None)
 _tuned = cfg.get("drafter") or {}
 _depth = a.draft_depth or (_tuned.get("depth") if _tuned.get("kind") == a.draft else None) or 3   # the tuned depth
 DRAFT = {"kind": a.draft, "depth": max(1, min(7, _depth))} if a.draft != "none" else None

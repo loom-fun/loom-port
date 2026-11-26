@@ -50,7 +50,7 @@ def triage(spec):
     for u in s["new_units"][:12]:
         print(f"           new  {u}")
 
-    kit = workspace.kit_of(arch)
+    kit = workspace.kit_of(arch, dumps[main_name]["header_sha256"])
     cfg, warns = inspect_dumps(dumps, main_name, blobs=blobs)
     if cfg is None:
         print(f"config  : inspect_gguf.py FAILED (kit {kit or 'none'}): {warns}")

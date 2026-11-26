@@ -75,6 +75,9 @@ def tokenizer(repo, d, header, accepted, tokens, merges, work):
             print(f"[3] no tokenizer.json: not generated from the GGUF ({why}) and none found on Hugging Face")
         return path
     if hf_tok is None:
+        if (why := gguf_tokenizer.loom_unsupported(gen)):
+            print(f"[3] no tokenizer.json: {why}, and none found on Hugging Face")
+            return None
         tok, note, warn = gen, "no Hugging Face tokenizer.json to cross-check", None
         if gaps:
             warn = f"the GGUF has no {', '.join(gaps)}: llama.cpp's default is used"
@@ -112,7 +115,7 @@ def port(a):
     print(f"    {arch}: {100 * s['have']:.0f}% of kernels already validated, {100 * s['regen']:.0f}% re-specialized, "
           f"{100 * s['new']:.0f}% new {s['new_units']}")
 
-    kit = workspace.kit_of(arch)
+    kit = workspace.kit_of(arch, dumps[main_name]["header_sha256"])
     cfg, warns = inspect_dumps(dumps, main_name, work)
     if cfg is None:
         if s["new_units"]:   # never validated: the generator can't read it, and port would stop for these anyway
@@ -144,7 +147,9 @@ def port(a):
         json.dump({"added_tokens": added}, open(os.path.join(work, "tokenizer_min.json"), "w"), separators=(",", ":"))
         print(f"[3] tokenizer_min.json: {len(added)} added tokens from the GGUF vocabulary (serving needs a full tokenizer.json)")
 
-    if mmproj_f:
+    if kit == "catalog":
+        print("[4] vision: as the catalog package has it")
+    elif mmproj_f:
         cfg, note = workspace.vision(work, cfg, a.repo, os.path.basename(mmproj_f))
         print(f"[4] vision: {'yes, ' if 'vision' in cfg else 'no, '}{note}")
     cfg["model_id"] = model_id = a.repo.split("/")[-1].lower().removesuffix("-gguf")
@@ -157,6 +162,14 @@ def port(a):
         print(f"[4] drafter: {drafters.describe(drafter)} (measured for {drafter['slug']})")
     else:
         print(f"[4] drafter: build.py's default ({'the GGUF MTP block' if cfg.get('mtp') else 'none'}), none measured for {a.repo}")
+    extra_files = []
+    if kit == "catalog":   # the files the catalog package's variant names (its drafter, its projector) from the same repo
+        cat = workspace.catalog_meta(arch)
+        extra_files = [f for f in (cat.get("source") or {}).get("extra", []) if not os.path.exists(os.path.join(work, f))]
+        for f in extra_files:
+            gguf_header.write_stub(gguf_header.dump(hf.url(a.repo, f, rev), gguf_header.CACHE), os.path.join(work, f), gguf_header.CACHE)
+        if extra_files:
+            print(f"[4] catalog package files: {', '.join(extra_files)}")
     print(f"[4] build settings: build.py's defaults at the {workspace.build_memory_gib()} GiB budget")
 
     rc, o = workspace.build(work, cfg, build_args(model_id, slug=slug))
@@ -164,6 +177,10 @@ def port(a):
         errs = [ln for ln in o.splitlines() if re.match(r"\w+(Error|Exception|Interrupt)\b", ln)]
         sys.exit("[5] build.py failed: " + (f"{errs[0]}\n" if errs else "") + o.strip()[-600:])
     b = sizing(o)
+    for ln in o.splitlines():
+        if ln.startswith("speculative decoding off:"):
+            print(f"[5] {ln}")
+    drafter_files = [(repo, f) for repo, f in drafter_files if os.path.exists(os.path.join(work, "pkg", "parameter", f))]
     json.dump({"repo": a.repo, "revision": rev, "files": {os.path.basename(p): p for p in split + ([mmproj_f] if mmproj_f else [])},
                "main": main_name, "arch": arch, "kit": kit, "model_id": model_id,
                "drafter_files": [{"repo": repo, "file": f, **({"revision": drev(repo)} if drev(repo) != "main" else {})}
@@ -189,4 +206,6 @@ def port(a):
         print(f"    weights: {dst}")
     for repo, f in drafter_files:
         print(f"    drafter: pkg/parameter/{f} is a header stub; the real file is {hf.url(repo, f, drev(repo))}")
+    for f in extra_files:
+        print(f"    catalog: pkg/parameter/{f} is a header stub; the real file is {hf.url(a.repo, f, rev)}")
     print(f"    package: {os.path.join(work, 'pkg')}")

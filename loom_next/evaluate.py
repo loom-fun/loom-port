@@ -77,7 +77,7 @@ def rebuild(slug, out, use):
         cfg, warns = workspace.inspect(work, main)
         if cfg is None:
             return slug, {"error": "inspect: " + warns[-1][-200:]}, time.time() - t0
-        res = {"kit": workspace.kit_of(m["arch"]), "warnings": warns, "chat": bool(cfg.get("chat")), "config_diff": corpus.config_diff(cfg, pcfg)}
+        res = {"kit": workspace.kit_of(m["arch"], corpus.header(m["files"][main])["header_sha256"]), "warnings": warns, "chat": bool(cfg.get("chat")), "config_diff": corpus.config_diff(cfg, pcfg)}
         if "vision" in use:
             cfg.update({k: pcfg[k] for k in ("vision",) if k in pcfg})
         elif (mm := next((n for n in m["files"] if "mmproj" in n.lower()), None)):
@@ -85,7 +85,7 @@ def rebuild(slug, out, use):
         repo = (corpus.main_file(m) or next(iter(m["files"].values())))["repo"]
         if "drafter" in use:
             cfg.update({k: pcfg[k] for k in DRAFT_INPUTS if k in pcfg})
-        elif (drafter := drafters.lookup(repo)):
+        elif (drafter := drafters.lookup(repo)) and all(f in m["files"] for _, f in drafters.files(drafter)):
             cfg = drafters.apply(cfg, drafter)
         model_id = m["model_id"] if "model_id" in use else repo.split("/")[-1].lower().removesuffix("-gguf")
         cfg["model_id"] = pcfg["model_id"] if "model_id" in use and "model_id" in pcfg else model_id

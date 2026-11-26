@@ -21,7 +21,7 @@ import kits  # noqa: E402
 # Architectures whose RoPE type and layout the generator was checked against (llama.cpp src/models/<arch>.cpp).
 KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3", "qwen3moe",
                "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3",
-               "flint", "lfm2", "lfm2moe", "lfm3", "inkling2", "glm4", "gemma2", "smollm3", "granitemoe", "nemotron_h", "nemotron_h_moe",
+               "flint", "lfm2", "lfm2moe", "lfm3", "inkling2_loop", "glm4", "gemma2", "smollm3", "granitemoe", "nemotron_h", "nemotron_h_moe",
                "deepseek2"}
 
 path, out = sys.argv[1], sys.argv[2]
@@ -39,7 +39,7 @@ arch = field("general.architecture")
 KIT = kits.of(arch)
 # An architecture with a catalog package (catalogs/qwen4exp) serves hand-written programs: the generator's kernel coverage
 # warnings (architecture, head_dim, formats) don't apply to it.
-CATALOG = catalog.find(arch) is not None
+CATALOG = catalog.find(arch, path) is not None
 A = lambda k, d=None: field(f"{arch}.{k}", d)
 tensors = {}
 for t in ALL_TENSORS:
@@ -66,6 +66,16 @@ _blocks = {int(t.name.split(".")[1]) for t in ALL_TENSORS if t.name.startswith("
 if not _nextn and _np and not _blocks & set(range(BLOCKS - _np, BLOCKS)):
     L = BLOCKS - _np
     print(f"NextN: {_np} block(s) counted in block_count but absent from the file: a {L}-layer trunk, no MTP")
+# inkling2_loop (llama.cpp src/models/inkling2-loop.cpp): block_count counts the physical blocks, and the core
+# [loop.start, loop.end) runs loop.count times. The kit unrolls the passes into L layer visits, each with its own KV
+# plane and conv state (gen_inkling2.loop_layer), so every per-layer list below is per visit.
+if KIT == "inkling2":
+    from gen_inkling2 import loop_layer
+    _loop = {"loops": A("loop.count", 1), "core_start": A("loop.start", 0), "core_end": A("loop.end", 0)}
+    L = BLOCKS + (_loop["loops"] - 1) * (_loop["core_end"] - _loop["core_start"])
+    if A("loop.varying", False):
+        print("WARNING: unsupported inkling2_loop variant: a varying loop count (loop.varying); the kit unrolls a fixed "
+              "number of passes (agent port)")
 vocab = tensors["token_embd.weight"]["shape"][1]
 template = field("tokenizer.chat_template", "") or ""
 eos = field("tokenizer.ggml.eos_token_id")
@@ -123,6 +133,8 @@ for _g in sorted(g for g in {h // max(cfg["kv_heads"], 1) for h in (layer_heads 
 # architecture when the GGUF has none; full attention on layers i % n == n - 1 (dense_first: i % n == 0).
 SWA_PERIOD = {"gemma3": (6, False), "gemma2": (2, False), "gpt-oss": (2, False), "mellum": (4, False), "laguna": (4, True)}
 pat = A("attention.sliding_window_pattern")
+if KIT == "inkling2" and isinstance(pat, list) and len(pat) == BLOCKS:
+    pat = [pat[loop_layer(_loop, il)] for il in range(L)]
 if cfg["sliding_window"] and isinstance(pat, list) and len(pat) in (L, BLOCKS):
     pat = pat[:L]
     cfg["sliding_layers"] = [i for i, sl in enumerate(pat) if sl]
@@ -371,9 +383,9 @@ if _m2:
               "group width % 32 (agent port)")
     print(f"Mamba2: {len(_m2)} layers;", _g)
 # Blocks with one sublayer (nemotron_h: each block is a Mamba2, attention or FFN layer): a block without a token mixer
-# or without an FFN, from the tensors it has. inkling2's block_count counts layer visits: the later visits reuse the
-# physical layers' tensors.
-_nb = 1 + max(int(n.split(".")[1]) for n in tensors if n.startswith("blk.")) if KIT == "inkling2" else L
+# or without an FFN, from the tensors it has. inkling2's L counts layer visits: the later visits reuse the physical
+# blocks' tensors.
+_nb = BLOCKS if KIT == "inkling2" else L
 _blk = {i: {k.split(".", 2)[2] for k in tensors if k.startswith(f"blk.{i}.")} for i in range(_nb)}
 _no_mix = [i for i in range(_nb) if not any(n.startswith(("attn_q", "attn_qkv", "ssm_", "shortconv")) for n in _blk[i])]
 _no_ffn = [i for i in range(_nb) if not any(n.startswith("ffn_") and n != f"{cfg.get('ffn_norm_tensor', 'ffn_norm')}.weight"
@@ -492,24 +504,22 @@ MOE_DEFAULTS = {"qwen3moe": {"gating": 1, "norm_weights": True}, "qwen35moe": {"
                 "nemotron_h_moe": {"gating": 2, "norm_weights": True, "act": "relu2"},
                 # deepseek2 GGUFs without expert_gating_func: softmax (sigmoid for GLM-4.7 Lite), unnormalized weights
                 "deepseek2": {"gating": 2 if BLOCKS in (47, 48) and vocab == 154880 else 1, "norm_weights": False},
-                # inkling2: sigmoid router with selection bias, normalized weights, LLM_FFN_SITU (betas from the GGUF below)
-                "inkling2": {"gating": 2, "norm_weights": True, "act": "situ"}}
+                # inkling2_loop: sigmoid router with selection bias, normalized weights, LLM_FFN_SITU (betas from the GGUF below)
+                "inkling2_loop": {"gating": 2, "norm_weights": True, "act": "situ"}}
 if KIT == "inkling2":
-    # llama.cpp src/models/inkling2.cpp: block_count counts layer visits (the looped core unrolled), each with its own KV
-    # and conv state; the embedding and head are padded past the vocabulary; no RoPE (relative-position bias instead)
-    _phys = 1 + max(int(n.split(".")[1]) for n in tensors if n.startswith("blk."))
-    cfg["inkling2"] = {"physical_layers": _phys, "loops": A("num_loops", 1), "core_start": A("loop.core_start", 0),
-                       "core_end": A("loop.core_end", 0), "gate_rank": A("loop.gate_rank", 0), "block": A("attn_res.block_size"),
+    # llama.cpp src/models/inkling2.cpp: the embedding and head are padded past the vocabulary; no RoPE (relative-position
+    # bias instead); L visits of the BLOCKS physical blocks (above), each with its own KV and conv state
+    cfg["inkling2"] = {"physical_layers": BLOCKS, **_loop, "gate_rank": A("loop.gate_rank", 0), "block": A("attn_res.block_size"),
                        "conv": A("shortconv.l_cache"), "nrel": A("attention.relative_length"), "extent": A("attention.relative_extent"),
                        "window": A("attention.sliding_window"), "qk_clip": A("attention.qk_clip"), "rel_clip": A("attention.relative_clip"),
                        "log_floor": A("attention.log_scale_floor"), "log_alpha": A("attention.log_scale_alpha"),
-                       "swa_pattern": [bool(x) for x in A("attention.sliding_window_pattern")]}
+                       "swa_pattern": [bool(x) for x in pat]}
     cfg["vocab"] = A("vocab_size_unpadded") or cfg["vocab"]
     cfg["logit_softcap"] = A("final_logit_softcapping")
     cfg["kv_layers"] = L
     cfg["attn_gate"] = False   # the kit's own attention kernels apply attn_gate, attn_sink_proj and the clips
     cfg["qk_norm"] = False
-    print(f"inkling2: {L} visits of {_phys} layers (core [{cfg['inkling2']['core_start']}, {cfg['inkling2']['core_end']}) "
+    print(f"inkling2: {L} visits of {BLOCKS} layers (core [{cfg['inkling2']['core_start']}, {cfg['inkling2']['core_end']}) "
           f"x {cfg['inkling2']['loops']}), vocab {cfg['vocab']} of {vocab} rows")
 if KIT == "lfm2moe":
     # LFM2 / LFM2-MoE: short-conv layers (head_count_kv == 0) carry a conv history instead of KV;

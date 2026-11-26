@@ -24,14 +24,24 @@ def sh(cmd, cwd, env=None):
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
-def kit_of(arch):
-    """What the generator does for ARCH: its kit (generator/kits.py), "catalog" (a catalog package), or None (the base)."""
-    if os.path.isfile(os.path.join(CATALOGS, arch or "-", "catalog", "catalog.json")):
-        return "catalog"
+def kit_of(arch, header_sha=None):
+    """What the generator does for ARCH: its kit (generator/kits.py), "catalog" (a catalog package matching the GGUF
+    header, catalog.json "match"), or None (the base)."""
+    cj = os.path.join(CATALOGS, arch or "-", "catalog", "catalog.json")
+    if os.path.isfile(cj):
+        with open(cj, encoding="utf-8") as f:
+            shas = (json.load(f).get("match") or {}).get("header_sha256")
+        if not shas or header_sha is None or header_sha in shas:
+            return "catalog"
     spec = importlib.util.spec_from_file_location("loom_next_kits", os.path.join(GENERATOR, "kits.py"))
     kits = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(kits)
     return kits.of(arch)
+
+
+def catalog_meta(arch):
+    with open(os.path.join(CATALOGS, arch, "catalog", "catalog.json"), encoding="utf-8") as f:
+        return json.load(f)
 
 
 def build_memory_gib():

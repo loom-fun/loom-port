@@ -1,12 +1,13 @@
-"""Inkling-2 (llama.cpp src/models/inkling2.cpp, unsloth fork b12588-mix-c0c3de8): kernels and the layer program
-gen_llm.py splices between its prologue (embedding, normalized by token_embd_norm) and its head.
+"""Inkling-2 (GGUF arch inkling2_loop: llama.cpp src/models/inkling2.cpp and inkling2-loop.cpp, upstream 44c20b1c0):
+kernels and the layer program gen_llm.py splices between its prologue (embedding, normalized by token_embd_norm) and
+its head.
 
 The model has no RoPE: positions enter through a learned relative-position bias (attn_rel R, attn_rel_bias table,
 d = query - key < extent) and log-scaled queries on the full-attention layers. Every layer visit:
   * reads its inputs as an attention over the depth (mix: softmax of rms(state) . query / sqrt(H) over the earlier
     block outputs and the current state; cfg inkling2.block, attn_res_query / ffn_res_query),
-  * in passes 2.. of the looped core [core_start, core_end), takes messages from the previous pass (mix over its
-    blocks with loop_res_query / loop_kv_res_query rows) through a gated controller (loop_*_down/gain/forget),
+  * in passes 2.. of the looped core [core_start, core_end), takes messages from the previous pass (one mix over its
+    blocks with the layer's loop_msg_query rows q, k, v, ffn) through a gated controller (loop_{q,k,v,ffn}_ctrl_*),
   * convolves K, V (with input-dependent taps on full-attention layers), the attention output and the FFN output
     causally over the last l_cache - 1 inputs, which live in the recurrent slots (gen_gdn.SLOT protocol),
   * attends with a per-head sink logit (attn_sink_proj), an output gate, and a sliding window on the SWA visits,
@@ -344,12 +345,11 @@ def _store_f16(G, val, buf16, sbuf, w=None):
     return t + _store_scales(p, sbuf, f"%{p}first")
 
 
-def mix_kernel4(G, eps, N, Q, weighted, q8=False, split=0, f16=False):
-    """mix_kernel in the vec4 layout (ROWS4). split: queries 0..split-1 from %query, the rest from %query2 (both at row
-    qrow): two mixes of the same states in one launch (the loop bank's res and kv-res queries)."""
+def mix_kernel4(G, eps, N, Q, weighted, q8=False, f16=False):
+    """mix_kernel in the vec4 layout (ROWS4)."""
     H, S, NC = G["H"], _g4(G)[0], _g4(G)[1]
-    name = mix_name(N, Q, weighted, q8, split, f16)
-    params = ("%qrow_arg: index, " + ", ".join(f"%s{n}: buffer" for n in range(N)) + ", %query: buffer, " + ("%query2: buffer, " if split else "")
+    name = mix_name(N, Q, weighted, q8, f16)
+    params = ("%qrow_arg: index, " + ", ".join(f"%s{n}: buffer" for n in range(N)) + ", %query: buffer, "
               + ", ".join(f"%o{j}: buffer" for j in range(Q)) + "".join(f", %w{j}: buffer" for j in range(Q) if weighted)
               + "".join(f", %oq{j}: buffer" for j in range(Q) if q8)
               + "".join(f", %oh{j}: buffer, %scales_o{j}: buffer" for j in range(Q) if f16))
@@ -362,8 +362,7 @@ def mix_kernel4(G, eps, N, Q, weighted, q8=False, split=0, f16=False):
     for n in range(N):
         t.append(_load4(G, f"s{n}", f"x{n}") + _rms4(G, f"x{n}", f"S{n}"))
     for j in range(Q):
-        qb, qj, qn = ("query2", j - split, Q - split) if split and j >= split else ("query", j, split or Q)
-        t.append(_load4(G, qb, f"q{j}", rows=f"{qn}x", idx=f"{qj}, ", off="%qoff"))
+        t.append(_load4(G, "query", f"q{j}", rows=f"{Q}x", idx=f"{j}, ", off="%qoff"))
         for n in range(N):
             acc = "%zero_f"
             for c in range(NC):
@@ -398,8 +397,8 @@ def mix_kernel4(G, eps, N, Q, weighted, q8=False, split=0, f16=False):
     return "".join(t)
 
 
-def mix_name(N, Q, weighted, q8=False, split=0, f16=False):
-    return (f"g_ik_mix_n{N}_q{Q}" + (f"_s{split}" if split else "") + ("_w" if weighted else "") + ("_q8" if q8 else "")
+def mix_name(N, Q, weighted, q8=False, f16=False):
+    return (f"g_ik_mix_n{N}_q{Q}" + ("_w" if weighted else "") + ("_q8" if q8 else "")
             + ("_f16" if f16 else ""))
 
 
@@ -1951,7 +1950,7 @@ USED = set()   # (kind, args) of the kernels program() launched
 
 # GGUF f32 tensors that hold bf16 values (llama.cpp's converter upcasts the bf16 router and loop-controller matrices;
 # checked on unsloth/Inkling-2-Mini-GGUF UD-Q4_K_XL: every element's low 16 bits are zero): gen_llm.BF16_EXACT
-BF16_EXACT = (r"blk\.\d+\.ffn_gate_inp\.weight$", r"blk\.\d+\.loop_(attn|k|v|mlp)_(down|gain|forget)\.weight$")
+BF16_EXACT = (r"blk\.\d+\.ffn_gate_inp\.weight$", r"blk\.\d+\.loop_(q|k|v|ffn)_ctrl_(down|gain|forget)\.weight$")
 
 
 def flash2_env(cfg):
@@ -1971,9 +1970,6 @@ def kernels(g):
     for kind, args in sorted(USED, key=repr):
         if kind == "mix":
             T.append(mix_kernel(G, eps, *args))
-        elif kind == "mix2":
-            N, Q, split = args
-            T.append(mix_kernel4(G, eps, N, Q, False, False, split))
         elif kind == "norm":
             T.append(norm_kernel(G, eps, *args))
         elif kind == "cat":
@@ -2089,24 +2085,13 @@ def program(g):
         assert weights
         return t + f"  scf.if %gemm {{\n{launch(True, '    ')}  }} else {{\n{launch(False, '    ')}{gap_rows(outs, q8)}  }}\n"
 
-    def mix_pair(states, qtensors, qrow, outs):
-        """Two 2-query mixes of the same states (query tensors qtensors, row qrow of each) as one launch."""
-        N = len(states)
-        USED.add(("mix2", (N, 4, 2)))
-        qvs = [f"%ik_q_{q.replace('.', '_')}" for q in qtensors]
-        t = "".join(fpar(qv, q) for qv, q in zip(qvs, qtensors))
-        args = ["%t", f"%ik_c{qrow}"] + list(states) + qvs + list(outs)
-        types = ["index", "index"] + ["buffer"] * N + [f"view<{tbytes(q) // 4}xf32>" for q in qtensors] + ["buffer"] * 4
-        consts.add(qrow)
-        return t + f"  kernel.launch @{mix_name(N, 4, False, False, 2)}[%t]({', '.join(args)}) : [index]({', '.join(types)})\n"
-
     def control(il, b, a, m, module, w, outbuf):
         """outbuf = rmsnorm(control(a, m)) * w (llama.cpp control() with the next input norm), and its int8 copy (PQ).
         IK_F16_FUSE: prefill epochs write the GEMM operands (cat's and outbuf's f16 rows and scales) from g_ik_cat_f16
         and g_ik_ctrl*_f16: the caller emits no g_row_scale_f16 for outbuf."""
         USED.add(("cat", ()))
-        nmod = ("attn", "k", "v", "mlp")[module]
-        dn, gn, fn = (f"{b}loop_{nmod}_{x}.weight" for x in ("down", "gain", "forget"))
+        nmod = ("q", "k", "v", "ffn")[module]
+        dn, gn, fn = (f"{b}loop_{nmod}_ctrl_{x}.weight" for x in ("down", "gain", "forget"))
         vd, vg, vf = (f"%ik_l{x}_{il}_{module}" for x in ("d", "g", "f"))
         t = par(vd, dn) + par(vg, gn) + par(vf, fn)
         cat = f"kernel.launch @g_ik_cat[%t](%t, {a}, {m}, %ik_cat) : [index](index, buffer, buffer, buffer)\n"
@@ -2182,13 +2167,8 @@ def program(g):
                     st["blocks"], st["cur"] = list(st["prelude_blocks"]), st["prelude_cur"]
             if pss > 0:
                 msgs = True
-                row = 2 * (ip - cs)
                 bank = st["bank"] + [st["bank_last"]]
-                if ROWS4:
-                    T.append(mix_pair(bank, ("loop_res_query.weight", "loop_kv_res_query.weight"), row, ["%ik_mq", "%ik_mm", "%ik_mk", "%ik_mv"]))
-                else:
-                    T.append(mix(bank, "loop_res_query.weight", row, 2, ["%ik_mq", "%ik_mm"]))
-                    T.append(mix(bank, "loop_kv_res_query.weight", row, 2, ["%ik_mk", "%ik_mv"]))
+                T.append(mix(bank, b + "loop_msg_query.weight", 0, 4, ["%ik_mq", "%ik_mk", "%ik_mv", "%ik_mm"]))
         st["inp"] = st["cur"]
         inp = st["cur"]
         if il in taps:
