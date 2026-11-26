@@ -8,7 +8,7 @@ Q4_K_M repo an earlier rank already has are ported once, and share that result (
 A model is ported when port builds it with a full tokenizer.json. Every other model gets the reason of report.md's
 table, from the port log:
   arch       a new architecture (a `stop: port op arch:X` line)
-  tokenizer  built, but no tokenizer.json matching the GGUF vocabulary was found (tokenizer_min.json only)
+  tokenizer  built, but with no tokenizer.json: not generated from the GGUF, none found on Hugging Face (tokenizer_min.json only)
   chat       the only stops are about the chat block
   feature    a new feature of a known architecture (other `stop: port op` units)
   other      other generator warnings, a failed build, a timeout
@@ -33,7 +33,7 @@ def classify(status, log):
     """(ported, reason, detail) of one port log."""
     if status == "ok":
         if "[3] tokenizer_min.json" in log:
-            return False, "tokenizer", "no tokenizer.json matching the GGUF vocabulary"
+            return False, "tokenizer", "no tokenizer.json: not generated from the GGUF, none on Hugging Face"
         return True, None, None
     stops = [ln.strip()[len("stop: "):] for ln in log.splitlines() if ln.strip().startswith("stop: ")]
     archs = [s.split("arch:", 1)[1] for s in stops if s.startswith("port op arch:")]

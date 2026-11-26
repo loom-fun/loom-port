@@ -53,6 +53,14 @@ def test_spm():
     assert gt.generate(spm())[2] == ["tokenizer.ggml.add_space_prefix"]   # llama.cpp's default (a prefix space) taken
 
 
+def test_phi3_rstrip():
+    """llama.cpp's model-name rule: a Phi-3's special tokens (but <s>, <unk>, <|endoftext|>) eat the whitespace after."""
+    tok, _, _ = gt.generate(spm(**{"general.name": "Phi3"}))
+    assert [(a["content"], a["rstrip"]) for a in tok["added_tokens"]] == [("<s>", False), ("</s>", True)]
+    assert ids(tok, "</s>\n ab") == [2, 7]
+    assert not any(a["rstrip"] for a in gt.generate(spm(**{"general.name": "Phi 3.5 Mini"}))[0]["added_tokens"])
+
+
 def test_bpe():
     tok, why, gaps = gt.generate(bpe())
     assert why is None and gaps == []
@@ -84,6 +92,10 @@ def test_pick():
     other["normalizer"] = {"type": "NFKC"}
     tok, which, _, warn = gt.pick(gen, [], other, "org/m")
     assert (tok, which) == (other, "hf") and "normalizes (NFKC)" in warn
+    hf = json.loads(json.dumps(gen))
+    hf["added_tokens"][0]["rstrip"] = True   # no GGUF field records it: the HF tokenizer's wins
+    tok, which, note, warn = gt.pick(gen, [], hf, "org/m")
+    assert (tok, which, warn) == (hf, "gguf", None) and "lstrip/rstrip on 1 added tokens" in note
 
 
 HEADERS = os.path.join(ROOT, "corpus", "headers")

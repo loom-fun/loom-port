@@ -9,7 +9,8 @@ written as tokenizer.json components:
   gemma4                 BPE with byte fallback over ' ' -> U+2581 text, no byte-level encoding
 The pre-tokenizer names, flags and regexes are llama-vocab.cpp's, at the commit llama_vocab.json pins (refresh it with
 `python -m loom_next.gguf_tokenizer --refresh [COMMIT]`). Control and user-defined tokens (types 3, 4) are added tokens.
-No post-processor: Loom adds BOS from the chat block, not the tokenizer.
+No post-processor: Loom adds BOS from the chat block, not the tokenizer. Their lstrip/rstrip, which no GGUF field
+records, follow llama.cpp's model-name rules (Phi-3: rstrip), or the Hugging Face tokenizer.json port cross-checks with.
 """
 import json
 import os
@@ -68,6 +69,28 @@ def _bpe(vocab, merges, byte_fallback, ignore_merges=False, unk=None, fuse_unk=F
 def generate(g):
     """g: a parsed GGUF header (gguf_file.GGUF). -> (tokenizer.json dict, None, gaps) or (None, why not, []).
     gaps: what the GGUF does not record, for which llama.cpp's default was taken."""
+    tok, why, gaps = _generate(g)
+    name = (g.get("general.name", errors="replace") or "").lower()
+    if tok and ("phi-3" in name or "phi3" in name):   # llama-vocab.cpp sets token attributes by model name
+        for a in tok["added_tokens"]:
+            a["rstrip"] = a["content"] not in ("<unk>", "<s>", "<|endoftext|>")
+    return tok, why, gaps
+
+
+def adopt_strip(gen, hf_tok):
+    """gen with the lstrip/rstrip of hf_tok's added tokens of the same id and content (no GGUF field records them;
+    llama.cpp guesses them from the model name). -> (tok, how many tokens changed)."""
+    flags = {(a["id"], a["content"]): (a.get("lstrip", False), a.get("rstrip", False)) for a in hf_tok.get("added_tokens", [])}
+    tok, n = json.loads(json.dumps(gen)), 0
+    for a in tok["added_tokens"]:
+        f = flags.get((a["id"], a["content"]))
+        if f and f != (a["lstrip"], a["rstrip"]):
+            a["lstrip"], a["rstrip"] = f
+            n += 1
+    return tok, n
+
+
+def _generate(g):
     model = g.get("tokenizer.ggml.model")
     if "tokenizer.ggml.tokens" not in g:
         return None, "no tokenizer.ggml.tokens", []
@@ -125,8 +148,9 @@ def generate(g):
 
 
 def probe(tok):
-    """PROBE plus two texts around the vocabulary's first special added tokens."""
-    return PROBE + [f"Hi{a['content']}there" for a in tok["added_tokens"] if a.get("special")][:2]
+    """PROBE plus texts around the vocabulary's first two special added tokens, with and without whitespace after them."""
+    sp = [a["content"] for a in tok["added_tokens"] if a.get("special")][:2]
+    return PROBE + [f"Hi{t}there" for t in sp] + [f"Hi{t}\n there" for t in sp]
 
 
 def encodings(tok, texts):
@@ -148,7 +172,8 @@ def pick(gen, gaps, hf_tok, hf_src):
     """Which tokenizer.json port ships when both exist. -> (tok, "gguf" | "hf", note, warning or None).
     They agree on probe(gen) (BOS aside): the GGUF's. They disagree: the HF one when the disagreement can come from what
     the GGUF does not record (gaps, or an HF normalizer, which no GGUF field carries); else the GGUF's, which is how the
-    model was quantized and how llama.cpp runs it."""
+    model was quantized and how llama.cpp runs it. Either way the added tokens' lstrip/rstrip are the HF one's."""
+    gen, n = adopt_strip(gen, hf_tok)
     texts = probe(gen)
     a, b = encodings(gen, texts), encodings(hf_tok, texts)
     if a is None:
@@ -157,7 +182,8 @@ def pick(gen, gaps, hf_tok, hf_src):
         return gen, "gguf", "", f"{hf_src}'s tokenizer.json does not load; not cross-checked"
     bad = [i for i, (x, y) in enumerate(zip(a, b)) if not _bos_free(x, y)]
     if not bad:
-        return gen, "gguf", f"agrees with {hf_src} on {len(texts)}/{len(texts)} probe texts", None
+        return gen, "gguf", (f"agrees with {hf_src} on {len(texts)}/{len(texts)} probe texts"
+                             + (f", with its lstrip/rstrip on {n} added tokens" if n else "")), None
     first = f"{len(bad)}/{len(texts)} probe texts differ from {hf_src} (first {texts[bad[0]][:24]!r}: {a[bad[0]][:8]} vs {b[bad[0]][:8]})"
     norm = hf_tok.get("normalizer")
     if gaps:

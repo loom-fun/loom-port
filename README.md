@@ -119,7 +119,11 @@ The package is written to `out/<repo>-loom`. Options:
 
 * `--out DIR` sets the output folder.
 * `--weights FILE.gguf` adds the real weights. Without it, the package contains a header-only placeholder.
-* `--tokenizer FILE` uses a specific `tokenizer.json`. By default it is found automatically.
+* `--tokenizer FILE` uses a specific `tokenizer.json`. By default it is generated from the GGUF's own vocabulary with
+  llama.cpp's tokenization rules (`loom_next/gguf_tokenizer.py`), and checked against the base model's `tokenizer.json`
+  on Hugging Face. When the two disagree, `port` prints a warning and keeps one: the Hugging Face file when the
+  disagreement can come from what the GGUF does not record (no `tokenizer.ggml.pre`, no
+  `tokenizer.ggml.add_space_prefix`, or a normalizer), the GGUF's otherwise.
 * `--unvalidated` builds even when `port` would stop. Use it only to validate a new architecture on hardware (below).
 
 A model whose GGUF repo has an entry in `loom_next/drafters.json` is built with the drafter measured for it: a DFlash
