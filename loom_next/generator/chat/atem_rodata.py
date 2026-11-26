@@ -24,5 +24,5 @@ S = {
  "k_reasoning": "reasoning_content", "k_description": "description", "k_parameters": "parameters", "k_type": "type", "k_text": "text",
  "t_to_self": "to=self", "t_to_user": "to=user", "t_to": "to=", "a_dot": ".",
 }
-def rodata():
+def rodata(chat=None):
     return "\n".join(f'global.rodata.def @{k} = bytes("{v.encode().hex()}")\n' for k, v in S.items())

@@ -94,9 +94,10 @@ def load_template(source):
 
 
 class Template:
-    def __init__(self, text, bos="", eos=""):
+    def __init__(self, text, bos="", eos="", drop_system=False):
         self.t = environment().from_string(text)
         self.bos, self.eos = bos, eos
+        self.drop_system = drop_system   # render as if a leading system message were absent (system_last_user)
         # llama.cpp's typed-content normalization: a template that reads content only as a list of parts (SmolVLM2)
         # is given every string content as [{"type": "text", "text": content}].
         self.typed_content = False
@@ -117,6 +118,8 @@ class Template:
             self.merge_system = True
 
     def raw(self, messages, tools=None, gen=False, **kw):
+        if self.drop_system and messages and messages[0]["role"] == "system":
+            messages = messages[1:]
         return self.t.render(messages=messages, tools=tools, add_generation_prompt=gen,
                              bos_token=self.bos, eos_token=self.eos, **kw)
 
@@ -148,8 +151,11 @@ def calls_msg(content, calls, reasoning=None):
 
 
 def between(text, a, b, start=0):
-    i = text.index(a, start) + len(a)
-    return text[i:text.index(b, i)]
+    i = text.find(a, start)
+    j = text.find(b, i + len(a)) if i >= 0 else -1
+    if j < 0:
+        raise ProbeError(f"{b if i >= 0 else a!r} not found{' after ' + repr(a) if i >= 0 else ''} in the render: {text[:160]!r}")
+    return text[i + len(a):j]
 
 
 # loom-serve's reasoning effort levels (chat_reasoning's efforts bitmap bit / default value).
@@ -383,14 +389,26 @@ def literal_lead(text):
     return text[:i].rstrip() if text[i:i + 3] in ("{%-", "{{-", "{#-") else text[:i]
 
 
+def reads_messages(template_text):
+    """Whether TEMPLATE_TEXT is a chat template at all: Jinja that reads `messages` (a GGUF may carry a plain-text prompt
+    format with placeholders instead: '<im_start>system\\n{system_message}...')."""
+    import jinja2.meta
+    try:
+        return "messages" in jinja2.meta.find_undeclared_variables(environment().parse(template_text))
+    except jinja2.TemplateError:
+        return False
+
+
 def derive(template_text, bos="", eos=""):
+    if not reads_messages(template_text):
+        raise ProbeError("the chat template never reads the messages (not a Jinja chat template): " + repr(template_text[:80]))
     if is_harmony(template_text):
-        return harmony_chat(), ["OpenAI harmony channel format: chat/harmony.loom renders the conversation (no 'Current date' line)"]
+        return harmony_chat(template_text, bos, eos)
     if is_inkling(template_text):
         return inkling_chat(Template(template_text, bos, eos)), [
             "Inkling message format: the model writes its own turn headers; the generation prompt prefills "
             "'<|message_model|><|content_thinking|>' (deliberate), the thinking-effort message follows the system message; chat-only"]
-    chat, notes = derive_lead(template_text, bos, eos)
+    chat, notes = derive_lead(template_text, bos, eos, system_last_user(template_text, bos, eos))
     if not chat.get("terminal") and eos:
         # No text closes an assistant turn (GLM-4-0414): the model ends it with its EOS token, the terminal marker.
         chat["terminal"] = eos
@@ -398,10 +416,34 @@ def derive(template_text, bos="", eos=""):
     return chat, notes
 
 
-def derive_lead(template_text, bos="", eos=""):
+def system_last_user(template_text, bos="", eos=""):
+    """The text between the system message and the user message's when the template prints the first system message at
+    the start of the last user message (Mistral v3 / Tekken: '[INST]' + SYS + '\\n\\n' + TEXT + '[/INST]', wherever the
+    last user message is), else None: a render with the system message equals the render without it whose last user
+    message opens with SYS + that text."""
+    T = Template(template_text, bos, eos)
+    sys_m, u1, a1 = ({"role": "system", "content": "SYSPROBE"}, {"role": "user", "content": "USERPROBE1"},
+                     {"role": "assistant", "content": "ASSTPROBE1"})
+    try:
+        r = T.raw([sys_m, u1, a1, {"role": "user", "content": "USERPROBE2"}])
+        if not ("ASSTPROBE1" in r and "SYSPROBE" in r[r.index("ASSTPROBE1"):] and "USERPROBE2" in r[r.index("SYSPROBE"):]):
+            return None
+        sep = between(r, "SYSPROBE", "USERPROBE2")
+        moved = lambda *m, last: T.raw(list(m) + [{"role": "user", "content": "SYSPROBE" + sep + last}])
+        if r == moved(u1, a1, last="USERPROBE2") and T.raw([sys_m, u1]) == moved(last="USERPROBE1"):
+            return sep
+    except (ProbeError, TypeError, jinja2.TemplateError):
+        pass
+    return None
+
+
+def derive_lead(template_text, bos="", eos="", last_user=None):
     """derive_with(), or, when that fails or does not verify, the same with the template's literal lead as the bos: a
     template that prints fixed text once at the start of every prompt (GLM-4-0414's '[gMASK]<sop>', Phi-4-reasoning's
-    fixed system block, neither the GGUF's BOS token) reads as a malformed default system block."""
+    fixed system block, neither the GGUF's BOS token) reads as a malformed default system block. LAST_USER: the
+    separator system_last_user() found."""
+    if last_user is not None:
+        return derive_last_user(template_text, bos, eos, last_user)
     try:
         chat, notes, err = *derive_with(template_text, bos, eos), None
     except (ProbeError, ValueError) as e:
@@ -425,6 +467,19 @@ def derive_lead(template_text, bos="", eos=""):
     return lead_chat, lead_notes
 
 
+def derive_last_user(template_text, bos, eos, separator):
+    """derive_with() for a template that prints the system message in the last user turn (system_last_user): the block
+    of the conversation without the system message (which then reads as llama.cpp's merge polyfill, dropped here),
+    plus system_in_last_user, SEPARATOR (templates/control_last_user.loom)."""
+    chat, notes = derive_with(template_text, bos, eos, drop_system=True)
+    chat.pop("system_in_user", None)
+    chat.pop("system_in_user_trim", None)
+    chat["system_in_last_user"] = separator
+    notes = [n for n in notes if "system_in_user" not in n]
+    notes.append(f"the system message opens the last user message, then {separator!r} (system_in_last_user)")
+    return chat, notes
+
+
 def verifies(template_text, chat, bos, eos):
     try:
         return all(ok is not False for _, ok, _ in verify(template_text, chat, bos, eos))
@@ -432,9 +487,28 @@ def verifies(template_text, chat, bos, eos):
         return False
 
 
-def derive_with(template_text, bos="", eos="", bos_token=None):
-    """derive() with BOS text BOS (the template's bos_token: BOS_TOKEN when given)."""
-    T = Template(template_text, bos if bos_token is None else bos_token, eos)
+def user_think_off_marker(T, chat, notes):
+    """GLM-4.5/4.6: with thinking off every user message ends with a fixed marker ('/nothink'), unless its text already
+    does. Sets chat["user_think_off_marker"] when renders of one and two user turns show exactly that."""
+    def tail(text, **kw):
+        r = T.render([{"role": "user", "content": text}], **kw)
+        return r[r.index(text) + len(text):]
+    on, off = tail("USERPROBE1", enable_thinking=True), tail("USERPROBE1", enable_thinking=False)
+    if on == off or not off.endswith(on) or not on.startswith(chat["suffix"]):
+        return
+    marker = off[:len(off) - len(on)]
+    turns = lambda **kw: T.render([{"role": "user", "content": "USERPROBE1"}, {"role": "assistant", "content": "ASSTPROBE1"},
+                                   {"role": "user", "content": "USERPROBE2"}], **kw)
+    marked = turns(enable_thinking=True).replace("USERPROBE1", "USERPROBE1" + marker).replace("USERPROBE2", "USERPROBE2" + marker)
+    if marker.strip() != marker or tail("USERPROBE1" + marker, enable_thinking=False) != on or turns(enable_thinking=False) != marked:
+        return
+    chat["user_think_off_marker"] = marker
+    notes.append(f"with thinking off every user message ends with {marker!r} (user_think_off_marker)")
+
+
+def derive_with(template_text, bos="", eos="", bos_token=None, drop_system=False):
+    """derive() with BOS text BOS (the template's bos_token: BOS_TOKEN when given); DROP_SYSTEM: Template's."""
+    T = Template(template_text, bos if bos_token is None else bos_token, eos, drop_system)
     if "<|turn>" in template_text and "<|tool_call>call:" in template_text:
         return derive_gemma4(T, bos)
     notes = []
@@ -442,7 +516,7 @@ def derive_with(template_text, bos="", eos="", bos_token=None):
     # BOS: emitted by the control program at the very start when the template prints it.
     # Decided with a sentinel: a GGUF whose bos id is the template's own role tag (MiniCPM-V: <|im_start|>) starts every
     # render with that text although the template never prints bos_token.
-    sentinel = Template(template_text, "BOSPROBE", eos)
+    sentinel = Template(template_text, "BOSPROBE", eos, drop_system)
     first = sentinel.render([{"role": "user", "content": "USERPROBE1"}])
     # ... but a template that prints the BOS text itself, once, at the start (Laguna: '〈|EOS|〉') does print it.
     turns = sentinel.render([{"role": "user", "content": "USERPROBE1"}, {"role": "assistant", "content": "ASSTPROBE1"},
@@ -557,6 +631,8 @@ def derive_with(template_text, bos="", eos="", bos_token=None):
             return full[full.index("USERPROBE1") + len("USERPROBE1") + len(chat["suffix"]):]
         return full[len(T.render(user1, **kw)):]
     g_default, g_on, g_off = gen(), gen(enable_thinking=True), gen(enable_thinking=False)
+    if g_on != g_off:
+        user_think_off_marker(T, chat, notes)
     # Reasoning in history (agent loop: assistant after the last user query, followed by a tool result).
     agent = lambda m, **kw: T.render([{"role": "user", "content": "USERPROBE1"}, m,
                                       {"role": "tool", "tool_call_id": "call_0", "content": "TOOLPROBE1"}], tools=TOOLS, **kw)
@@ -631,6 +707,13 @@ def derive_with(template_text, bos="", eos="", bos_token=None):
         chat["history_think_off"] = "close"
         notes.append(f"reasoning shows in history only with thinking on; with it off every assistant turn renders "
                      f"{chat['think_close']!r} alone (history_think_off)")
+    elif chat["think_open"] and g_on != g_off and "REASONPROBE" in mid_r:
+        # The same with thinking on by default (Laguna-S-2.1): the default render above shows the reasoning.
+        off = between(agent(calls_msg("ASSTPROBE1", [CALL1], reasoning="REASONPROBE"), enable_thinking=False), "USERPROBE1", "ASSTPROBE1")
+        if off == chat["suffix"] + chat["assistant_prefix"] + chat["think_close"]:
+            chat["history_think_off"] = "close"
+            notes.append(f"with thinking off every assistant turn renders {chat['think_close']!r} alone, "
+                         f"its reasoning dropped (history_think_off)")
     # ... but some keep an empty think block there (MiniCPM-V 4.6/4.7: <think>\n\n</think>\n\n). Present only then.
     if chat["history_think_scope"] == "after_last_query" and chat["think_open"]:
         empty = chat["assistant_prefix"] + chat.get("think_empty", chat["think_open"] + chat["think_close"])
@@ -660,6 +743,8 @@ def derive_with(template_text, bos="", eos="", bos_token=None):
     chat["thinking_default"] = bool(thinks and (not toggle or g_default == g_on))
     chat["starts_in_reasoning"] = bool(thinks)
     chat["think_end"] = chat["think_close"].strip() or "</think>"
+    if chat["thinking"] != "toggle" and chat.pop("user_think_off_marker", None):   # only a thinking toggle sets it
+        notes[:] = [n for n in notes if "(user_think_off_marker)" not in n]
     base, said = dict(chat), len(notes)
     try:
         return tools_block(T, chat, notes, bos, kw0)
@@ -922,6 +1007,14 @@ def simulate(chat, messages, tools=None, gen=False, enable_thinking=None, reason
     if chat.get("call_format") == "atem":
         return atem_simulate(chat, messages, tools, gen, enable_thinking)
     tools = None if chat.get("call_format") == "none" else tools   # a chat-only block ignores tools, as its template does
+    if "system_in_last_user" in chat and messages and messages[0]["role"] == "system":
+        # The system message's text opens the last user message (templates/control_last_user.loom).
+        text = lambda m: m["content"] if isinstance(m.get("content"), str) else "".join(
+            p.get("text", "") for p in m.get("content") or [] if p.get("type") == "text")
+        system, messages = text(messages[0]), list(messages[1:])
+        last = max([i for i, m in enumerate(messages) if m["role"] == "user"], default=None)
+        if last is not None:
+            messages[last] = {**messages[last], "content": system + chat["system_in_last_user"] + text(messages[last])}
     trim = (lambda s: s.strip()) if chat["trim_content"] else (lambda s: s)
     out = chat.get("bos", "")
     first_system = messages and messages[0]["role"] == "system" and isinstance(messages[0]["content"], str)
@@ -1003,7 +1096,10 @@ def simulate(chat, messages, tools=None, gen=False, enable_thinking=None, reason
             sep = chat["content_call_separator"] if text and calls else ""
             out += chat["assistant_prefix"] + think + text + sep + calls + asst_suffix(chat)
         elif role == "user":
-            out += chat["user_prefix"] + text + chat["suffix"]
+            marker = chat.get("user_think_off_marker", "") if not on else ""
+            raw = m.get("content") or ""
+            raw = raw if isinstance(raw, str) else "".join(p.get("text", "") for p in raw)
+            out += chat["user_prefix"] + text + ("" if raw.endswith(marker) else marker) + chat["suffix"]
         else:
             out += chat["system_prefix"] + text + sys_suffix(chat)
         prior = role
@@ -1585,9 +1681,69 @@ def is_harmony(template_text):
     return all(s in template_text for s in ("<|channel|>analysis<|message|>", "<|call|>", "render_tool_namespace"))
 
 
-def harmony_chat():
+def harmony_chat(template_text=None, bos="", eos=""):
     """The chat block of the harmony format: chat/harmony.loom renders and parses everything; the generic fields
-    describe it for the benchmark scripts and the card (and drive gen_llm's stop-token restore)."""
+    describe it for the benchmark scripts and the card (and drive gen_llm's stop-token restore). With TEMPLATE_TEXT,
+    what the template's own spelling changes (harmony_variant), present only when it differs from the gpt-oss one."""
+    chat = harmony_base()
+    notes = ["OpenAI harmony channel format: chat/harmony.loom renders the conversation (no 'Current date' line)"]
+    if template_text:
+        harmony_variant(Template(template_text, bos, eos), chat, notes)
+    return chat, notes
+
+
+def harmony_variant(T, chat, notes):
+    """The template's system block (model identity, knowledge cutoff: llm-jp-4's 'You are LLM-jp-4, ...'), and what
+    OpenAI's original gpt-oss template does unlike the Unsloth-fixed one (gpt-oss-safeguard, gpt-oss fine-tunes,
+    llm-jp-4): '\\n\\n' after the developer instructions even without tools (harmony_instructions_close), tool results
+    as JSON strings (tool_content_json), an earlier answer that had reasoning in the final channel
+    (harmony_history_final)."""
+    T.t.environment.globals["strftime_now"] = lambda fmt: "@@DATE@@"
+    msgs = lambda *m: _h_template_messages(list(m))
+    user = {"role": "user", "content": "USERPROBE1"}
+    system_open, developer_open = "<|start|>system<|message|>", "<|start|>developer<|message|>"
+
+    def block(r, open_):
+        if open_ not in r:
+            raise ProbeError(f"harmony: no {open_!r} block: {r[:200]!r}")
+        return between(r, open_, "<|end|>").replace("Current date: @@DATE@@\n", "")
+
+    sys_block = block(T.render(msgs(user), gen=True, reasoning_effort="medium"), system_open)
+    if sys_block.count("Reasoning: medium") != 1:
+        raise ProbeError(f"harmony: the system block does not state the reasoning effort once: {sys_block!r}")
+    head, tail = sys_block.split("Reasoning: medium")
+    system = head + "Reasoning: {effort}" + tail
+    if system != HARMONY_SYSTEM:
+        chat["harmony_system"], chat["default_system"] = system, system.format(effort="medium")
+        notes.append(f"harmony system block {head[:60]!r}... (harmony_system)")
+    with_tools = block(T.render(msgs(user), tools=TOOLS, gen=True, reasoning_effort="medium"), system_open)
+    if not with_tools.startswith(sys_block):
+        raise ProbeError(f"harmony: tools change the system block beyond a closing note: {with_tools!r}")
+    if with_tools[len(sys_block):] != HARMONY_TOOLS_NOTE:
+        chat["harmony_tools_note"] = with_tools[len(sys_block):]
+    instructions = "# Instructions\n\nSYSPROBE"
+    dev = block(T.render(msgs({"role": "system", "content": "SYSPROBE"}, user), gen=True), developer_open)
+    if not dev.startswith(instructions):
+        raise ProbeError(f"harmony: unexpected developer block: {dev!r}")
+    close = dev[len(instructions):]
+    dev_tools = block(T.render(msgs({"role": "system", "content": "SYSPROBE"}, user), tools=TOOLS, gen=True), developer_open)
+    if not dev_tools.startswith(instructions + (close or "\n\n") + "# Tools\n\n"):
+        raise ProbeError(f"harmony: developer instructions and tools joined as {dev_tools[:200]!r} (not modeled)")
+    if close:
+        chat["harmony_instructions_close"] = close
+        notes.append(f"developer instructions close with {close!r} even without tools (harmony_instructions_close)")
+    result = T.render(msgs(user, calls_msg("", [CALL1]), {"role": "tool", "tool_call_id": "call_0", "content": "TOOLPROBE1"}), tools=TOOLS)
+    if '"TOOLPROBE1"' in result:
+        chat["tool_content_json"] = True
+        notes.append("tool results are printed as JSON strings")
+    early = T.render(msgs(user, {"role": "assistant", "content": "ASSTPROBE1", "reasoning_content": "REASONPROBE"},
+                          {"role": "user", "content": "USERPROBE2"}), gen=True)
+    if "<|channel|>final<|message|>ASSTPROBE1" in early:
+        chat["harmony_history_final"] = True
+        notes.append("an earlier answer with reasoning renders in the final channel, its reasoning dropped (harmony_history_final)")
+
+
+def harmony_base():
     return {
         "bos": "", "system_prefix": "<|start|>system<|message|>", "suffix": "<|end|>", "user_prefix": "<|start|>user<|message|>",
         "assistant_prefix": "<|start|>assistant<|channel|>final<|message|>",
@@ -1691,15 +1847,17 @@ def _h_args(args):
 
 def harmony_simulate(chat, messages, tools=None, gen=False, enable_thinking=None, reasoning_effort=None):
     effort = reasoning_effort if reasoning_effort in HARMONY_EFFORTS else chat.get("reasoning_effort_default", "medium")
-    out = "<|start|>system<|message|>" + HARMONY_SYSTEM.format(effort=effort) + (HARMONY_TOOLS_NOTE if tools else "") + "<|end|>"
+    note = chat.get("harmony_tools_note", HARMONY_TOOLS_NOTE) if tools else ""
+    out = "<|start|>system<|message|>" + chat.get("harmony_system", HARMONY_SYSTEM).format(effort=effort) + note + "<|end|>"
     loop = messages
     dev = ""
     if messages and messages[0]["role"] in ("system", "developer"):
         dev, loop = _h_text(messages[0].get("content")), messages[1:]
+    close = chat.get("harmony_instructions_close", "")
     if dev or tools:
-        out += "<|start|>developer<|message|>" + ("# Instructions\n\n" + dev if dev else "")
+        out += "<|start|>developer<|message|>" + ("# Instructions\n\n" + dev + close if dev else "")
         if tools:
-            out += ("\n\n" if dev else "") + "# Tools\n\n" + _h_tools(tools)
+            out += ("\n\n" if dev and not close else "") + "# Tools\n\n" + _h_tools(tools)
         out += "<|end|>"
     last_call = None
     for i, m in enumerate(loop):
@@ -1718,7 +1876,7 @@ def harmony_simulate(chat, messages, tools=None, gen=False, enable_thinking=None
                 out += ("<|start|>assistant to=functions." + fn["name"] + "<|channel|>commentary json<|message|>"
                         + _h_args(fn["arguments"]) + "<|call|>")
                 last_call = fn["name"]
-            elif thinking is not None:   # the template renders such a turn's content in the analysis channel
+            elif thinking is not None and not chat.get("harmony_history_final"):   # the content in the analysis channel
                 out += "<|start|>assistant<|channel|>analysis<|message|>" + _h_text(m.get("content")) + "<|end|>"
                 last_call = None
             else:
@@ -1726,8 +1884,8 @@ def harmony_simulate(chat, messages, tools=None, gen=False, enable_thinking=None
                 last_call = None
         elif role == "tool":
             c = m.get("content")
-            out += ("<|start|>functions." + (last_call or "") + " to=assistant<|channel|>commentary<|message|>"
-                    + (c if isinstance(c, str) else json.dumps(c, ensure_ascii=False)) + "<|end|>")
+            text = json.dumps(c, ensure_ascii=False) if not isinstance(c, str) or chat.get("tool_content_json") else c
+            out += "<|start|>functions." + (last_call or "") + " to=assistant<|channel|>commentary<|message|>" + text + "<|end|>"
         elif role == "user":
             out += "<|start|>user<|message|>" + _h_text(m.get("content")) + "<|end|>"
     if gen:
@@ -1798,9 +1956,10 @@ HARMONY_CONVERSATIONS = [
 ]
 
 
-def _h_template_messages(msgs):
+def _h_template_messages(msgs, object_arguments=False):
     """The messages as llama.cpp's gpt-oss handler hands them to the template: reasoning_content -> thinking,
-    a call turn with reasoning loses its content; text parts joined (the template concatenates strings)."""
+    a call turn with reasoning loses its content; text parts joined (the template concatenates strings); with
+    OBJECT_ARGUMENTS, string call arguments parsed to objects (llama.cpp's requires_object_arguments)."""
     out = []
     for m in msgs:
         m = dict(m)
@@ -1810,20 +1969,37 @@ def _h_template_messages(msgs):
             m["thinking"] = m.pop("reasoning_content")
             if m.get("tool_calls"):
                 m.pop("content", None)
+        if object_arguments and m.get("tool_calls"):
+            m["tool_calls"] = [{**c, "function": {**c["function"], "arguments": json.loads(c["function"]["arguments"])}}
+                               if isinstance(c.get("function", {}).get("arguments"), str) else c for c in m["tool_calls"]]
         out.append(m)
     return out
+
+
+def requires_object_arguments(T):
+    """llama.cpp's capability probe (minja requires_object_arguments): a template that prints string call arguments
+    other than verbatim (OpenAI's gpt-oss: arguments|tojson) is handed them parsed to objects."""
+    def render(arguments):
+        call = calls_msg("", [{"name": "ipython", "arguments": arguments}])
+        try:
+            return T.raw([{"role": "user", "content": "Hey"}, call], tools=TOOLS)
+        except (ProbeError, TypeError, jinja2.TemplateError):
+            return ""
+    needle = '"argument_needle":'
+    return needle not in render('{"argument_needle": "x"}') and needle in render({"argument_needle": "x"})
 
 
 def harmony_verify(template_text, chat, bos="", eos=""):
     T = Template(template_text, bos, eos)
     T.t.environment.globals["strftime_now"] = lambda fmt: "@@DATE@@"
+    object_arguments = requires_object_arguments(T)
     results = []
     for name, msgs, tools in CONVERSATIONS + HARMONY_CONVERSATIONS:
         for effort in (None,) + tuple(e for e in HARMONY_EFFORTS if e != chat.get("reasoning_effort_default")):
             label = name + (f" (reasoning_effort={effort})" if effort else "")
             try:
                 kw = {"reasoning_effort": effort} if effort else {}
-                ref = T.render(_h_template_messages(msgs), tools=tools, gen=True, **kw).replace("Current date: @@DATE@@\n", "")
+                ref = T.render(_h_template_messages(msgs, object_arguments), tools=tools, gen=True, **kw).replace("Current date: @@DATE@@\n", "")
             except ProbeError as e:
                 results.append((label, None, f"template refuses: {e}"))
                 continue
