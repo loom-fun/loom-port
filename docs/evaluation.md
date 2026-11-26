@@ -157,8 +157,10 @@ published models, that makes 19/68.
 
 No published package. Its inputs:
 
-* **The model's files:** the GGUF header (and the mmproj header) read over HTTP, and a `tokenizer.json` from the base
-  model's repo whose added tokens match the GGUF vocabulary.
+* **The model's files:** the GGUF header (and the mmproj header) read over HTTP. The `tokenizer.json` is generated from
+  the GGUF vocabulary as llama.cpp tokenizes (the rules of `llama-vocab.cpp` at the commit `loom_next/llama_vocab.json`
+  pins), and cross-checked against the base model's `tokenizer.json` on Hugging Face, which is used instead where the
+  GGUF does not record enough or can't be generated.
 * **The generator:** `loom_next/generator/` (with the architecture's kit code), `loom_next/catalogs/`, `loom_next/choices/` (rules per architecture,
   facet and device; a model node only applies to the model whose slug it names), `loom_next/support.json`, the
   record of what was validated on hardware, and `loom_next/drafters.json`, the drafter measured for each GGUF repo.

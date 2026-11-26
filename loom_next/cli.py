@@ -29,7 +29,7 @@ def main():
     p.add_argument("--quant", default=None, help="the GGUF quant (default: the one drafters.json measured the repo with, else Q4_K_M)")
     p.add_argument("--revision", default="main", help="the GGUF repo's revision (a commit pins the exact files)")
     p.add_argument("--out", default=None, help="output directory (default out/<repo>-loom)")
-    p.add_argument("--tokenizer", default=None, help="full HF tokenizer.json (default: found from the GGUF's base model)")
+    p.add_argument("--tokenizer", default=None, help="full HF tokenizer.json (default: generated from the GGUF, checked against the base model's)")
     p.add_argument("--weights", default=None, help="the real GGUF: placed in pkg/parameter/ instead of the header stub")
     p.add_argument("--unvalidated", action="store_true",
                    help="build despite the stops, to validate the package on hardware (then `record` it); not trusted")
