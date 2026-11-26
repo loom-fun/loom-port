@@ -21,7 +21,7 @@ import kits  # noqa: E402
 # Architectures whose RoPE type and layout the generator was checked against (llama.cpp src/models/<arch>.cpp).
 KNOWN_ARCHS = {"llama", "mistral", "granite", "qwen2", "qwen3", "qwen35", "qwen3next", "gemma3", "gemma4", "phi3", "qwen3moe",
                "qwen35moe", "gpt-oss", "spark2_5", "mellum", "laguna", "qwen2vl", "qwen3vl", "qwen3vlmoe", "muse-glimmer", "mistral3",
-               "flint", "lfm2", "lfm2moe", "lfm3", "inkling2", "glm4", "gemma2", "smollm3", "granitemoe", "nemotron_h", "nemotron_h_moe",
+               "flint", "lfm2", "lfm2moe", "lfm3", "inkling2", "inkling2_loop", "glm4", "gemma2", "smollm3", "granitemoe", "nemotron_h", "nemotron_h_moe",
                "deepseek2"}
 
 path, out = sys.argv[1], sys.argv[2]
@@ -66,6 +66,18 @@ _blocks = {int(t.name.split(".")[1]) for t in ALL_TENSORS if t.name.startswith("
 if not _nextn and _np and not _blocks & set(range(BLOCKS - _np, BLOCKS)):
     L = BLOCKS - _np
     print(f"NextN: {_np} block(s) counted in block_count but absent from the file: a {L}-layer trunk, no MTP")
+# inkling2 counts layer visits in block_count (the looped core unrolled). inkling2_loop (upstream inkling2-loop.cpp)
+# counts the physical blocks and runs the core [loop.start, loop.end) loop.count times: L is unrolled here, so every
+# per-layer list below is per visit as for inkling2.
+if KIT == "inkling2" and arch == "inkling2_loop":
+    from gen_inkling2 import loop_layer
+    _loop = {"loops": A("loop.count", 1), "core_start": A("loop.start", 0), "core_end": A("loop.end", 0)}
+    L = BLOCKS + (_loop["loops"] - 1) * (_loop["core_end"] - _loop["core_start"])
+    if A("loop.varying", False):
+        print("WARNING: unsupported inkling2_loop variant: a varying loop count (loop.varying); the kit unrolls a fixed "
+              "number of passes (agent port)")
+elif KIT == "inkling2":
+    _loop = {"loops": A("num_loops", 1), "core_start": A("loop.core_start", 0), "core_end": A("loop.core_end", 0)}
 vocab = tensors["token_embd.weight"]["shape"][1]
 template = field("tokenizer.chat_template", "") or ""
 eos = field("tokenizer.ggml.eos_token_id")
@@ -123,6 +135,8 @@ for _g in sorted(g for g in {h // max(cfg["kv_heads"], 1) for h in (layer_heads 
 # architecture when the GGUF has none; full attention on layers i % n == n - 1 (dense_first: i % n == 0).
 SWA_PERIOD = {"gemma3": (6, False), "gemma2": (2, False), "gpt-oss": (2, False), "mellum": (4, False), "laguna": (4, True)}
 pat = A("attention.sliding_window_pattern")
+if KIT == "inkling2" and isinstance(pat, list) and len(pat) == BLOCKS < L:
+    pat = [pat[loop_layer(_loop, il)] for il in range(L)]
 if cfg["sliding_window"] and isinstance(pat, list) and len(pat) in (L, BLOCKS):
     pat = pat[:L]
     cfg["sliding_layers"] = [i for i, sl in enumerate(pat) if sl]
@@ -502,17 +516,17 @@ MOE_DEFAULTS = {"qwen3moe": {"gating": 1, "norm_weights": True}, "qwen35moe": {"
                 # deepseek2 GGUFs without expert_gating_func: softmax (sigmoid for GLM-4.7 Lite), unnormalized weights
                 "deepseek2": {"gating": 2 if BLOCKS in (47, 48) and vocab == 154880 else 1, "norm_weights": False},
                 # inkling2: sigmoid router with selection bias, normalized weights, LLM_FFN_SITU (betas from the GGUF below)
-                "inkling2": {"gating": 2, "norm_weights": True, "act": "situ"}}
+                "inkling2": {"gating": 2, "norm_weights": True, "act": "situ"},
+                "inkling2_loop": {"gating": 2, "norm_weights": True, "act": "situ"}}
 if KIT == "inkling2":
-    # llama.cpp src/models/inkling2.cpp: block_count counts layer visits (the looped core unrolled), each with its own KV
-    # and conv state; the embedding and head are padded past the vocabulary; no RoPE (relative-position bias instead)
+    # llama.cpp src/models/inkling2.cpp: L layer visits (the looped core unrolled, above), each with its own KV and conv
+    # state; the embedding and head are padded past the vocabulary; no RoPE (relative-position bias instead)
     _phys = 1 + max(int(n.split(".")[1]) for n in tensors if n.startswith("blk."))
-    cfg["inkling2"] = {"physical_layers": _phys, "loops": A("num_loops", 1), "core_start": A("loop.core_start", 0),
-                       "core_end": A("loop.core_end", 0), "gate_rank": A("loop.gate_rank", 0), "block": A("attn_res.block_size"),
+    cfg["inkling2"] = {"physical_layers": _phys, **_loop, "gate_rank": A("loop.gate_rank", 0), "block": A("attn_res.block_size"),
                        "conv": A("shortconv.l_cache"), "nrel": A("attention.relative_length"), "extent": A("attention.relative_extent"),
                        "window": A("attention.sliding_window"), "qk_clip": A("attention.qk_clip"), "rel_clip": A("attention.relative_clip"),
                        "log_floor": A("attention.log_scale_floor"), "log_alpha": A("attention.log_scale_alpha"),
-                       "swa_pattern": [bool(x) for x in A("attention.sliding_window_pattern")]}
+                       "swa_pattern": [bool(x) for x in pat]}
     cfg["vocab"] = A("vocab_size_unpadded") or cfg["vocab"]
     cfg["logit_softcap"] = A("final_logit_softcapping")
     cfg["kv_layers"] = L

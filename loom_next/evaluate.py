@@ -85,7 +85,7 @@ def rebuild(slug, out, use):
         repo = (corpus.main_file(m) or next(iter(m["files"].values())))["repo"]
         if "drafter" in use:
             cfg.update({k: pcfg[k] for k in DRAFT_INPUTS if k in pcfg})
-        elif (drafter := drafters.lookup(repo)):
+        elif (drafter := drafters.lookup(repo)) and all(f in m["files"] for _, f in drafters.files(drafter)):
             cfg = drafters.apply(cfg, drafter)
         model_id = m["model_id"] if "model_id" in use else repo.split("/")[-1].lower().removesuffix("-gguf")
         cfg["model_id"] = pcfg["model_id"] if "model_id" in use and "model_id" in pcfg else model_id

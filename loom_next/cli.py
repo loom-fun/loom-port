@@ -38,6 +38,8 @@ def main():
     r.add_argument("--kernel-tests", required=True, help="run_kernel_tests.sh output: must end N/N passed")
     r.add_argument("--gates", required=True, help="loom-benchmark gates.sh output: must say GATES PASS")
     r.add_argument("--device", default="gfx1151", help="the GPU the evidence comes from")
+    r.add_argument("--slug", default=None, help="the support.json entry (default <repo>-loom; another one keeps a recorded "
+                                                "model of the same repo, e.g. one of its earlier GGUF layouts)")
     e = sub.add_parser("evaluate")
     e.add_argument("--slugs", default="")
     e.add_argument("--use", default="", help="validated inputs to give back, comma-separated: build, drafter, vision, "
