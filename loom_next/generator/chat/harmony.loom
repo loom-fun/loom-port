@@ -526,14 +526,24 @@ func.def public @chat_begin(%request: buffer, %tools: buffer) -> (buffer, i64) {
   %dev_length = buffer.length %dev
   %has_dev = index.cmp ne, %dev_length, %origin : offset
   %instructions = global.load @h_instructions : buffer
+  // @@IF_CHAT:harmony_instructions_close@@
+  // OpenAI's original template closes the instructions with a blank line, tools or not (chat.harmony_instructions_close).
+  %instructions_close = global.load @h_instructions_close : buffer
+  %dev_text = func.call @join4(%instructions, %dev, %instructions_close, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+  // @@ELSE_CHAT@@
   %dev_text = func.call @join(%instructions, %dev) : (buffer, buffer) -> (buffer)
+  // @@END_CHAT@@
   %dev_part = scf.select %has_dev, %dev_text, %empty : buffer
   %tools_text = scf.if %has_tools -> (buffer) {
     %ns = func.call @h_tools(%tools, %tool_fields, %tool_count) : (buffer, buffer, i64) -> (buffer)
     %head = global.load @h_tools_head : buffer
+    // @@IF_CHAT:harmony_instructions_close@@
+    %v = func.call @join4(%empty, %head, %ns, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+    // @@ELSE_CHAT@@
     %blank = global.load @h_blank : buffer
     %gap = scf.select %has_dev, %blank, %empty : buffer
     %v = func.call @join4(%gap, %head, %ns, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+    // @@END_CHAT@@
     scf.yield %v : buffer
   } else {
     scf.yield %empty : buffer
@@ -574,7 +584,13 @@ func.def public @chat_begin(%request: buffer, %tools: buffer) -> (buffer, i64) {
         // a string content as is, anything else as its JSON text
         %content_string = scalar.cmpi eq, %tc, %string_type : i64
         %raw_content = func.call @json_range(%request, %bc, %lc) : (buffer, i64, i64) -> (buffer)
+        // @@IF_CHAT:tool_content_json@@
+        // ... a string as its JSON literal (OpenAI's original template: content|tojson)
+        %quoted = func.call @json_quote(%content) : (buffer) -> (buffer)
+        %tool_text = scf.select %content_string, %quoted, %raw_content : buffer
+        // @@ELSE_CHAT@@
         %tool_text = scf.select %content_string, %content, %raw_content : buffer
+        // @@END_CHAT@@
         %h = func.call @join4(%result_open, %call_name, %result_mid, %tool_text) : (buffer, buffer, buffer, buffer) -> (buffer)
         %v = func.call @join(%h, %end) : (buffer, buffer) -> (buffer)
         scf.yield %v, %call_name : buffer, buffer
@@ -620,9 +636,14 @@ func.def public @chat_begin(%request: buffer, %tools: buffer) -> (buffer, i64) {
             %v = func.call @join(%head, %call) : (buffer, buffer) -> (buffer)
             scf.yield %v, %name : buffer, buffer
           } else {
+            // @@IF_CHAT:harmony_history_final@@
+            // OpenAI's original template: the final channel, the reasoning dropped (chat.harmony_history_final)
+            %v = func.call @join4(%final_open, %content, %end, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+            // @@ELSE_CHAT@@
             // with reasoning the template prints the turn's content in the analysis channel
             %open = scf.select %has_thinking, %analysis_open, %final_open : buffer
             %v = func.call @join4(%open, %content, %end, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+            // @@END_CHAT@@
             scf.yield %v, %empty : buffer, buffer
           }
           scf.yield %p4, %n4 : buffer, buffer

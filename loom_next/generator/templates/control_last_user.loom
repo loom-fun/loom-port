@@ -1,0 +1,157 @@
+
+// ---- The system message in the last user turn (chat.system_in_last_user; Mistral v3 / Tekken: '[INST]SYS\n\nTEXT[/INST]')
+// Appended to control.loom by build.py, which renames the generic chat_begin/chat_message/chat_end to @generic_*.
+// The template prints the first system message's text, then chat.system_in_last_user, at the start of the last user
+// message, wherever that is: chat_begin renders the whole conversation, each message through @generic_chat_message
+// with the system message left out and its text opening the last user message's. Python model: chat_probe.simulate.
+
+global.rodata.def @last_user_separator = bytes("@@HEX_CHAT:system_in_last_user@@")
+
+global.rodata.def @last_user_reasoning_key = bytes("726561736f6e696e675f636f6e74656e74")
+
+global.rodata.def @last_user_type_key = bytes("74797065")
+
+global.rodata.def @last_user_text_key = bytes("74657874")
+
+// Content of the message at r[b, b+l): a JSON string, or the concatenated "text" parts of an array (any other part is
+// refused, as @text_parts does); anything else is empty.
+func.def @last_user_content(%r: buffer, %b: i64, %l: i64) -> (buffer) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %zero64 = scalar.constant 0 : i64
+  %array_type = scalar.constant 3 : i64
+  %empty = global.load @empty : buffer
+  %content_key = global.load @content_key : buffer
+  %found, %cb, %cl, %ct = func.call @json_lookup(%r, %b, %l, %content_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
+  %is_string = scalar.cmpi eq, %ct, %zero64 : i64
+  %is_array = scalar.cmpi eq, %ct, %array_type : i64
+  %use_string = scalar.andi %found, %is_string : i1
+  %use_array = scalar.andi %found, %is_array : i1
+  %result = scf.if %use_string -> (buffer) {
+    %v = func.call @json_key(%r, %cb, %cl) : (buffer, i64, i64) -> (buffer)
+    scf.yield %v : buffer
+  } else {
+    %w = scf.if %use_array -> (buffer) {
+      %elements, %et, %ec = func.call @members_range(%r, %cb, %cl) : (buffer, i64, i64) -> (buffer, i32, i64)
+      %bounded = scalar.assume %ec [range(%ec, 0, 2147483647)] : i64
+      %extent = index.cast %bounded : i64 to index
+      %records = buffer.view %elements[%origin] : buffer -> view<[%extent]x5xi64>
+      %type_key = global.load @last_user_type_key : buffer
+      %text_key = global.load @last_user_text_key : buffer
+      %joined = scf.for %i = [%c0 to %extent step %c1](%acc = %empty : buffer) -> (buffer) {
+        %pb = view.load %records[%i, 2] : view<[%extent]x5xi64> -> i64
+        %pl = view.load %records[%i, 3] : view<[%extent]x5xi64> -> i64
+        %ft, %bt, %lt, %tt = func.call @json_lookup(%r, %pb, %pl, %type_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
+        %kind = func.call @json_key(%r, %bt, %lt) : (buffer, i64, i64) -> (buffer)
+        %is_text = func.call @equal(%kind, %text_key) : (buffer, buffer) -> (i1)
+        func.call @check(%is_text) : (i1)
+        %fx, %bx, %lx, %tx = func.call @json_lookup(%r, %pb, %pl, %text_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
+        %piece = func.call @json_key(%r, %bx, %lx) : (buffer, i64, i64) -> (buffer)
+        %j = func.call @join(%acc, %piece) : (buffer, buffer) -> (buffer)
+        scf.yield %j : buffer
+      }
+      scf.yield %joined : buffer
+    } else {
+      scf.yield %empty : buffer
+    }
+    scf.yield %w : buffer
+  }
+  func.return %result : buffer
+}
+
+func.def public @chat_begin(%request: buffer, %tools: buffer) -> (buffer, i64) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %zero64 = scalar.constant 0 : i64
+  %one64 = scalar.constant 1 : i64
+  %false = scalar.constant false : i1
+  %empty = global.load @empty : buffer
+  %head, %head_state = func.call @generic_chat_begin(%request, %tools) : (buffer, buffer) -> (buffer, i64)
+  %request_bytes = buffer.length %request
+  %request_length = index.cast %request_bytes : offset to i64
+  %messages_key = global.load @messages_key : buffer
+  %fm, %bm, %lm, %tm = func.call @json_lookup(%request, %zero64, %request_length, %messages_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
+  %array_type = scalar.constant 3 : i64
+  %is_array = scalar.cmpi eq, %tm, %array_type : i64
+  %has_messages = scalar.andi %fm, %is_array : i1
+  %text, %state = scf.if %has_messages -> (buffer, i64) {
+    %elements, %etype, %ecount = func.call @members_range(%request, %bm, %lm) : (buffer, i64, i64) -> (buffer, i32, i64)
+    %bounded = scalar.assume %ecount [range(%ecount, 0, 2147483647)] : i64
+    %extent = index.cast %bounded : i64 to index
+    %records = buffer.view %elements[%origin] : buffer -> view<[%extent]x5xi64>
+    %role_key = global.load @role_key : buffer
+    %system_role = global.load @system : buffer
+    %assistant_role = global.load @assistant : buffer
+    %reasoning_key = global.load @last_user_reasoning_key : buffer
+    %separator = global.load @last_user_separator : buffer
+    %last = func.call @last_user(%request, %bm, %lm) : (buffer, i64, i64) -> (i64)
+    %nonempty = index.cmp ult, %c0, %extent : index
+    // The first message: a system message whose text opens the last user message.
+    %first_system, %system_text = scf.if %nonempty -> (i1, buffer) {
+      %m0 = index.assume %c0 [lt(%c0, %extent)] : index
+      %b0 = view.load %records[%m0, 2] : view<[%extent]x5xi64> -> i64
+      %l0 = view.load %records[%m0, 3] : view<[%extent]x5xi64> -> i64
+      %fr0, %br0, %lr0, %tr0 = func.call @json_lookup(%request, %b0, %l0, %role_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
+      %role0 = func.call @json_key(%request, %br0, %lr0) : (buffer, i64, i64) -> (buffer)
+      %is_system = func.call @equal(%role0, %system_role) : (buffer, buffer) -> (i1)
+      %body = func.call @last_user_content(%request, %b0, %l0) : (buffer, i64, i64) -> (buffer)
+      scf.yield %is_system, %body : i1, buffer
+    } else {
+      scf.yield %false, %empty : i1, buffer
+    }
+    %rendered, %final_state = scf.for %i = [%c0 to %extent step %c1](%acc = %head : buffer, %st = %head_state : i64) -> (buffer, i64) {
+      %mb = view.load %records[%i, 2] : view<[%extent]x5xi64> -> i64
+      %ml = view.load %records[%i, 3] : view<[%extent]x5xi64> -> i64
+      %index = index.cast %i : index to i64
+      %is_first = index.cmp eq, %i, %c0 : index
+      %skip = scalar.andi %is_first, %first_system : i1
+      %piece, %next = scf.if %skip -> (buffer, i64) {
+        scf.yield %empty, %st : buffer, i64
+      } else {
+        %fr, %br, %lr, %tr = func.call @json_lookup(%request, %mb, %ml, %role_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
+        %role = func.call @json_key(%request, %br, %lr) : (buffer, i64, i64) -> (buffer)
+        %content = func.call @last_user_content(%request, %mb, %ml) : (buffer, i64, i64) -> (buffer)
+        %ordinal = scalar.addi %index, %one64 : i64
+        %is_last = scalar.cmpi eq, %ordinal, %last : i64
+        %opens = scalar.andi %is_last, %first_system : i1
+        %prefixed = func.call @join4(%system_text, %separator, %content, %empty) : (buffer, buffer, buffer, buffer) -> (buffer)
+        %shown = scf.select %opens, %prefixed, %content : buffer
+        // An assistant message's reasoning_content (host field bit 1).
+        %is_assistant = func.call @equal(%role, %assistant_role) : (buffer, buffer) -> (i1)
+        %fq, %bq, %lq, %tq = func.call @json_lookup(%request, %mb, %ml, %reasoning_key) : (buffer, i64, i64, buffer) -> (i1, i64, i64, i64)
+        %reasoning_string = scalar.cmpi eq, %tq, %zero64 : i64
+        %has_reasoning0 = scalar.andi %fq, %reasoning_string : i1
+        %has_reasoning = scalar.andi %has_reasoning0, %is_assistant : i1
+        %reasoning = scf.if %has_reasoning -> (buffer) {
+          %v = func.call @json_key(%request, %bq, %lq) : (buffer, i64, i64) -> (buffer)
+          scf.yield %v : buffer
+        } else {
+          scf.yield %empty : buffer
+        }
+        %fields = scf.select %has_reasoning, %one64, %zero64 : i64
+        %fragment, %after, %media, %media_count = func.call @generic_chat_message(%empty, %role, %shown, %empty, %empty, %reasoning, %empty, %st, %index, %fields, %zero64) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, i64, i64, i64, i64) -> (buffer, i64, buffer, i64)
+        scf.yield %fragment, %after : buffer, i64
+      }
+      %joined = func.call @join(%acc, %piece) : (buffer, buffer) -> (buffer)
+      scf.yield %joined, %next : buffer, i64
+    }
+    scf.yield %rendered, %final_state : buffer, i64
+  } else {
+    scf.yield %head, %head_state : buffer, i64
+  }
+  func.return %text, %state : buffer, i64
+}
+
+// Every message was rendered by chat_begin.
+func.def public @chat_message(%raw: buffer, %role: buffer, %content: buffer, %parts: buffer, %frames: buffer, %reasoning: buffer, %calls: buffer, %state: i64, %ordinal: i64, %fields: i64, %part_count: i64) -> (buffer, i64, buffer, i64) {
+  %zero64 = scalar.constant 0 : i64
+  %empty = global.load @empty : buffer
+  func.return %empty, %state, %empty, %zero64 : buffer, i64, buffer, i64
+}
+
+func.def public @chat_end(%state: i64) -> (buffer, i64) {
+  %prompt, %output_state = func.call @generic_chat_end(%state) : (i64) -> (buffer, i64)
+  func.return %prompt, %output_state : buffer, i64
+}

@@ -78,6 +78,8 @@ def tokenizer(repo, d, header, accepted, tokens, merges, work):
         tok, note, warn = gen, "no Hugging Face tokenizer.json to cross-check", None
         if gaps:
             warn = f"the GGUF has no {', '.join(gaps)}: llama.cpp's default is used"
+        if gguf_tokenizer.lookahead(gen):
+            warn = "the generated regex has a lookahead (?=...), which loom-serve does not parse"
     else:
         tok, which, note, warn = gguf_tokenizer.pick(gen, gaps, hf_tok, src)
         if which == "hf":

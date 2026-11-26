@@ -2,9 +2,8 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import chat_probe as c
-_head, _tail = c.HARMONY_SYSTEM.split("{effort}")
 S = {
- "h_system_open": "<|start|>system<|message|>" + _head, "h_system_tail": _tail, "h_tools_note": c.HARMONY_TOOLS_NOTE,
+ "h_tools_note": c.HARMONY_TOOLS_NOTE,
  "ch_close": "<|end|>", "ch_start": "<|start|>", "ch_message": "<|message|>", "h_call": "<|call|>",
  "h_developer_open": "<|start|>developer<|message|>", "h_instructions": "# Instructions\n\n", "h_tools_head": "# Tools\n\n",
  "h_blank": "\n\n", "h_user_open": "<|start|>user<|message|>",
@@ -32,5 +31,17 @@ S = {
 }
 
 
-def rodata():
-    return "\n".join(f'global.rodata.def @{k} = bytes("{v.encode().hex()}")\n' for k, v in S.items())
+def strings(chat=None):
+    """S with the system block the template spells (chat.harmony_system, chat.harmony_tools_note: the gpt-oss one when
+    absent) and the developer instructions' closing text (chat.harmony_instructions_close, present only then)."""
+    chat = chat or {}
+    head, tail = chat.get("harmony_system", c.HARMONY_SYSTEM).split("{effort}")
+    s = {"h_system_open": "<|start|>system<|message|>" + head, "h_system_tail": tail, **S,
+         "h_tools_note": chat.get("harmony_tools_note", c.HARMONY_TOOLS_NOTE)}
+    if chat.get("harmony_instructions_close"):
+        s["h_instructions_close"] = chat["harmony_instructions_close"]
+    return s
+
+
+def rodata(chat=None):
+    return "\n".join(f'global.rodata.def @{k} = bytes("{v.encode().hex()}")\n' for k, v in strings(chat).items())

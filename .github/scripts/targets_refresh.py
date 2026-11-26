@@ -12,7 +12,8 @@ check, per entry in rank order:
                (SHA256: mirrors keep the original file) an earlier one has. Of two entries with one file, the source model
                keeps the earlier rank over a repo that only hosts the file.
   exclusions   the Q4_K_M file has size 0 on the Hub; the header is unreadable or has no general.architecture or no chat
-               template; a non-LLM or drafter architecture; or the model doesn't write chat replies:
+               template (or one that never reads the messages: a plain-text prompt format); a non-LLM or drafter
+               architecture; or the model doesn't write chat replies:
                  - a classifier or decision model: a classifier/decision head or pooling in the GGUF, decision-model or
                    classification tags or pipelines on the source model or the GGUF repo, a classification problem_type
                  - a non-causal model: GGUF attention.causal = false, a diffusion architecture, an encoder-decoder or
@@ -28,6 +29,8 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "loom_next", "generator"))
+import chat_probe  # noqa: E402
 
 VARIANT = re.compile(r"(-gguf|-bf16|-fp16|-qat.*|-mobile.*|-unquantized)$", re.I)
 NON_LLM_ARCH = {"t5", "t5encoder", "bert", "nomic-bert", "jina-bert-v2", "clip", "ltxv", "wan", "flux", "sd3", "sdxl", "cosmos",
@@ -72,8 +75,11 @@ def gguf_reasons(g):
         reasons.append(f"drafter architecture {arch}")
     elif arch in NON_LLM_ARCH or "diffusion" in arch:
         reasons.append(f"non-LLM architecture {arch}")
-    if not (g.get("tokenizer.chat_template", "", errors="replace") or "").strip():
+    template = (g.get("tokenizer.chat_template", "", errors="replace") or "").strip()
+    if not template:
         reasons.append(f"no chat template ({arch})")
+    elif not chat_probe.reads_messages(template):
+        reasons.append(f"no chat template: tokenizer.chat_template never reads the messages ({arch})")
     keys = list(g.keys())
     if any(k.endswith(".attention.causal") and g.get(k) is False for k in keys):
         reasons.append("non-causal (GGUF attention.causal = false)")

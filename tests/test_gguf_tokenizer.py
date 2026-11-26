@@ -98,6 +98,15 @@ def test_pick():
     assert (tok, which, warn) == (hf, "gguf", None) and "lstrip/rstrip on 1 added tokens" in note
 
 
+def test_pick_lookahead():
+    tekken, _, _ = gt.generate(bpe(**{"tokenizer.ggml.pre": "tekken"}))
+    assert gt.lookahead(tekken) and not gt.lookahead(gt.generate(bpe())[0])
+    hf = json.loads(json.dumps(tekken))
+    hf["pre_tokenizer"]["pretokenizers"][0]["pattern"]["Regex"] = r"[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+|\s+"
+    tok, which, _, warn = gt.pick(tekken, [], hf, "org/m")
+    assert (tok, which) == (hf, "hf") and "lookahead" in warn
+
+
 HEADERS = os.path.join(ROOT, "corpus", "headers")
 
 
