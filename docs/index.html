@@ -10,9 +10,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/styles.css?v=9">
+  <link rel="stylesheet" href="assets/styles.css?v=10">
   <script src="assets/report-data.js?v=6"></script>
-  <script src="assets/navbar.js?v=6"></script>
+  <script src="assets/navbar.js?v=7"></script>
   <script src="assets/footer.js?v=3"></script>
 </head>
 <body data-page="report">
@@ -126,54 +126,18 @@
         <div class="sec-head">
           <div class="sec-idx"><b>03</b> / speedup</div>
           <div>
-            <h2>Average speedup over llama.cpp, by workload.</h2>
-            <p>Every converted model above that has a Strix Halo measurement, on decode and prefill (pp) separately. One dot per model for each workload, on a log scale centred on parity with llama.cpp ROCm on the same weights. The bold tick and the right-hand column are the average: the geometric mean over the models.</p>
+            <h2 id="speedHead">Faster decode + 50% faster prefill than llama.cpp.</h2>
+            <p>Every converted model above that has a Strix Halo measurement, on prompt processing (pp) and decode separately. One dot per model for each workload, on a log scale centred on parity with llama.cpp ROCm on the same weights. The bold tick and the right-hand column are the average: the geometric mean over the models.</p>
           </div>
         </div>
         <div id="speedBody"></div>
       </div>
     </section>
 
-    <section class="sec" id="strategy">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-idx"><b>04</b> / strategy</div>
-          <div>
-            <h2>What it costs a user to run a model.</h2>
-            <p>With agentic generation, anything not already on Hugging Face costs an agent run. With programmatic generation, every known architecture, including new sizes, quantizations and fine-tunes, is built in seconds during download. Only a new architecture still needs an agent, which extends the generator once for everyone.</p>
-          </div>
-        </div>
-        <div class="tbl-wrap">
-          <table class="tbl static cost">
-            <thead><tr><th>scenario</th><th>today: agentic generation</th><th class="hl">loom-next: programmatic generation</th></tr></thead>
-            <tbody>
-              <tr><td>previously converted model</td><td>download from Hugging Face <span class="tag">free</span></td><td class="hl">generated during download <span class="tag">free</span></td></tr>
-              <tr><td>variant of a known model (size, quant, fine-tune)</td><td class="lo">agent run <span class="tag">high time · high cost</span></td><td class="hl">generated during download <span class="tag">free</span></td></tr>
-              <tr><td>new, unseen architecture</td><td class="lo">agent run <span class="tag">high time · high cost</span></td><td class="lo">agent extends the generator <span class="tag">high time · high cost</span></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="fine">From report.md; not measured. A middle path keeps agentic generation for core models and uses programmatic generation only for variants. This page tests whether all of it can be programmatic.</p>
-      </div>
-    </section>
-
-    <section class="sec" id="criteria">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-idx"><b>05</b> / criteria</div>
-          <div>
-            <h2>When the strategy is feasible.</h2>
-            <p>The four success criteria from the report, each checked against the latest data. The proof of concept has to show at least 80% of llama.cpp's model coverage, with a path to 95-100%.</p>
-          </div>
-        </div>
-        <div class="panel crit"><div class="gate-list" id="criteriaList"></div></div>
-      </div>
-    </section>
-
     <section class="sec" id="coverage">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>06</b> / coverage</div>
+          <div class="sec-idx"><b>04</b> / coverage</div>
           <div>
             <h2>How much of the target set builds with no LLM.</h2>
             <p id="covLede">The target set is the 500 most-used chat LLMs on Hugging Face with a Q4_K_M GGUF that fits a 128 GB machine. Each model goes through <code>port</code>. A model is ported when <code>port</code> builds it with a full tokenizer, using only what the reference set covers. It isn't proven on a GPU until it runs there.</p>
@@ -186,7 +150,7 @@
     <section class="sec" id="time">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>07</b> / conversion time</div>
+          <div class="sec-idx"><b>05</b> / conversion time</div>
           <div>
             <h2>Seconds per model, on a Strix Halo.</h2>
             <p>The whole target set is ported on a DevLab Strix Halo runner, 10 models at a time, as in the original experiment. A port reads only the GGUF header and builds the package. No GPU is used and no weights are downloaded, so the time fits inside a model download.</p>
@@ -196,30 +160,26 @@
       </div>
     </section>
 
-    <section class="sec" id="faq">
+    <section class="sec" id="limitations">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>08</b> / how and what's open</div>
+          <div class="sec-idx"><b>06</b> / limitations</div>
           <div>
-            <h2>What made it work, and what's left.</h2>
+            <h2>Limitations.</h2>
           </div>
         </div>
         <div class="ix-facts">
           <div>
-            <h3>agent fixes, folded in</h3>
-            <p>The fixes agents kept making were folded into the generator, which keeps the optimizations learned from running the skill on many models.</p>
+            <h3>one quantization: Q4_K_M</h3>
+            <p>Every experiment here used Q4_K_M GGUFs. We still need to find out how well the approach generalizes to other quantizations.</p>
           </div>
           <div>
-            <h3>a rule, not judgment</h3>
-            <p>Build only when every requirement was already validated on hardware by a reference model. Otherwise stop and list what an LLM or a person must do.</p>
+            <h3>one platform: Ryzen AI Halo</h3>
+            <p>Every model was converted and measured on Ryzen AI Halo (Strix Halo). We still need to see how the approach extends to other hardware architectures.</p>
           </div>
           <div>
-            <h3>two caveats on 43/43</h3>
-            <p>Drafter models for speculative decoding aren't chosen automatically yet: they come from a list. That list also holds the tuning tweaks loom-skills found by benchmarking each model.</p>
-          </div>
-          <div>
-            <h3>open: tokenizers</h3>
-            <p>Not every original model ships a <code>tokenizer.json</code>; some uploads used one found by hand. Building it from the GGUF, as llama.cpp does, would make this step programmatic too.</p>
+            <h3>accuracy: beyond llama.cpp parity</h3>
+            <p>Today a generated model is checked end to end against llama.cpp on the same weights. That shows the two agree, not that either is accurate. We still need deeper accuracy tests, such as perplexity and task benchmarks, and checks at long context.</p>
           </div>
         </div>
       </div>
@@ -227,6 +187,6 @@
   </main>
 
   <div class="footer-placeholder"></div>
-  <script src="assets/report.js?v=8"></script>
+  <script src="assets/report.js?v=11"></script>
 </body>
 </html>

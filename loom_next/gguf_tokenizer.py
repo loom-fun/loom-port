@@ -176,13 +176,31 @@ def lookahead(tok):
     return any("(?=" in runtime_regex((p.get("pattern") or {}).get("Regex", "")) for p in pre.get("pretokenizers", [pre]))
 
 
+def adopt_added(hf_tok, gen):
+    """hf_tok plus gen's added tokens past every id hf_tok knows (dolphin-2.9.1-mixtral's <|im_end|>, its EOS and chat
+    terminal, and <|im_start|> are GGUF ids 32000/32001 on a 32000-piece HF vocabulary). -> (tok, how many were added)."""
+    known = set(hf_tok["model"].get("vocab", {}).values()) | {a["id"] for a in hf_tok.get("added_tokens", [])}
+    contents = set(hf_tok["model"].get("vocab", {})) | {a["content"] for a in hf_tok.get("added_tokens", [])}
+    top = max(known, default=-1)
+    extra = [a for a in gen["added_tokens"] if a["id"] > top and a["content"] not in contents]
+    if not extra:
+        return hf_tok, 0
+    tok = json.loads(json.dumps(hf_tok))
+    tok["added_tokens"] = tok.get("added_tokens", []) + extra
+    return tok, len(extra)
+
+
 def pick(gen, gaps, hf_tok, hf_src):
     """Which tokenizer.json port ships when both exist. -> (tok, "gguf" | "hf", note, warning or None).
     They agree on probe(gen) (BOS aside): the GGUF's. They disagree: the HF one when the disagreement can come from what
     the GGUF does not record (gaps, or an HF normalizer, which no GGUF field carries); else the GGUF's, which is how the
     model was quantized and how llama.cpp runs it. The HF one whenever only the GGUF's has a lookahead (lookahead()).
-    Either way the added tokens' lstrip/rstrip are the HF one's."""
+    Either way the added tokens' lstrip/rstrip are the HF one's, and the HF one gets the GGUF's added tokens past its ids
+    (adopt_added)."""
     gen, n = adopt_strip(gen, hf_tok)
+    hf_tok, n_added = adopt_added(hf_tok, gen)
+    if n_added:
+        hf_src = f"{hf_src} (+{n_added} GGUF added tokens)"
     texts = probe(gen)
     a, b = encodings(gen, texts), encodings(hf_tok, texts)
     if a is None:
