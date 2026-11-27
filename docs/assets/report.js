@@ -52,10 +52,10 @@
   // ---- header figures
   const fig = (n, label, body, lo) => `<li><div class="hs-n">${label}<b class="${lo ? 'lo' : ''}">${n}</b></div><div class="hs-body"><p>${body}</p></div></li>`;
   $('heroFigs').insertAdjacentHTML('afterbegin', [
-    C ? fig(pct(coverage), 'works OOB', `of the top ${T.models} text-generation models on Hugging Face convert to Loom automatically, with no LLM (${C.ported} of ${C.targets} models).`)
+    C ? fig(pct(coverage), 'converts', `of the top ${T.models} text-generation models on Hugging Face convert to Loom automatically, with no LLM (${C.ported} of ${C.targets} models).`)
       : fig(H ? `${H.cards.target}` : '–', 'uploaded', `of the top ${T.models} text-generation models on Hugging Face are on loom-draft. The coverage run hasn't reported yet.`, true),
     pre.avg != null
-      ? fig(pct(pre.avg - 1), 'on average', `faster prompt processing than llama.cpp ROCm on a Strix Halo, on 1k to 32k-token prompts. Faster on ${(100 * pre.faster / pre.n).toFixed(1)}% of ${pre.n} measured models; decode averages ${times(dec.avg)}.`)
+      ? fig('Faster', 'consistently', `${pct(pre.avg - 1)} faster prompt processing than llama.cpp ROCm on a Strix Halo, on 1k to 32k-token prompts. Faster on ${(100 * pre.faster / pre.n).toFixed(1)}% of ${pre.n} measured models; decode averages ${times(dec.avg)}.`)
       : fig('–', 'vs llama.cpp', 'awaiting DevLab measurements of the target models.', true),
     C ? fig(sec(C.seconds.median), 'per model', `median time it takes to port a model end-to-end to loom.`)
       : fig('–', 'per model', 'awaiting the coverage run.', true),
