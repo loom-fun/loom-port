@@ -112,6 +112,9 @@ def test_pick_hf_adopts_gguf_added():
     assert [(a["id"], a["content"]) for a in tok["added_tokens"]] == [(1, "<s>"), (2, "</s>"), (8, "<|im_end|>"), (9, "<|im_start|>")]
     assert ids(tok, "ab<|im_end|>") == [6, 8] and len(hf["added_tokens"]) == 2   # hf itself is not modified
     assert gt.adopt_added(gen, gen) == (gen, 0)   # nothing past the HF ids: the HF tokenizer as it is
+    uni = {"added_tokens": [], "model": {"type": "Unigram", "vocab": [[t, 0.0] for t in g["tokenizer.ggml.tokens"][:8]]}}
+    tok, n = gt.adopt_added(uni, gen)   # a Unigram vocabulary is a list of [piece, score] by id (llm-jp)
+    assert n == 2 and [a["id"] for a in tok["added_tokens"]] == [8, 9]
 
 
 def test_pick_lookahead():
