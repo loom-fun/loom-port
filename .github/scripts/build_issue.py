@@ -7,7 +7,9 @@
   build_issue.py follow                         reads Claude Code's stream-json on stdin, prints its text and tool calls
   build_issue.py publish --issue N --branch B --base SHA --base-ref main --work DIR --exit CODE
       the branch has commits: push it and open a PR (ready when DIR/status says complete and Claude exited 0, else a
-      draft), then comment on the issue; no commits: comment with DIR/pr.md (why it was declined or what failed).
+      draft), then comment on the issue; no commits: comment with DIR/pr.md (why it was declined or what failed), and
+      close the issue as not planned when DIR/status says declined (a closed issue keeps trending_issues.py from
+      opening the model again).
       Removes the label either way, so adding it again starts a new run.
   build_issue.py comment --issue N TEXT
 
@@ -119,9 +121,13 @@ def cmd_publish(a):
                              f"{'' if ready else f'; {why}'}).")
             print(p["html_url"])
         else:
-            comment(a.issue, f"No PR: Claude Code committed nothing ({why}, [run]({RUN_URL})).\n\n"
+            declined = status == "declined" and a.exit == 0
+            comment(a.issue, f"No PR: Claude Code committed nothing ({why}, [run]({RUN_URL}))."
+                             + (" Closing as not planned." if declined else "") + "\n\n"
                              + (f"**{title}**\n\n{body}" if pr else ""))
-            print(f"no commits ({why})")
+            if declined:
+                api(f"repos/{REPO}/issues/{a.issue}", "PATCH", {"state": "closed", "state_reason": "not_planned"})
+            print(f"no commits ({why}){'; closed the issue' if declined else ''}")
     finally:
         try:
             api(f"repos/{REPO}/issues/{a.issue}/labels/{urllib.parse.quote(LABEL)}", "DELETE")
