@@ -36,10 +36,10 @@ missing, instead of guessing.
 
 ```bash
 pip install git+https://github.com/loom-fun/loom-next
-
-loom-next triage <org>/<repo>-GGUF    # will it port with no LLM? (header only, seconds)
-loom-next port   <org>/<repo>-GGUF    # build the package (Q4_K_M by default) into out/<org>-<repo>-GGUF-loom/
+loom-next port <org>/<repo>-GGUF    # Q4_K_M by default; writes out/<org>-<repo>-GGUF-loom/
 ```
+
+If the model needs something no validated model has, `port` stops before building and lists what is missing.
 
 Pass `--weights model.gguf` to `port` to include the real weights, then serve the package with Loom 0.2.0 (Linux):
 
