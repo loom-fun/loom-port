@@ -10,6 +10,9 @@
     whose programs are the loom-fun card's carries the loom-fun session itself (same source): that is "same programs",
     not a measurement. Only loom-draft sessions from a source the loom-fun card doesn't have count as "measured";
   * how many target cards devlab-bench has measured so far, and their speedups.
+
+Each loom-draft card with a measurement also keeps its speedup per timed metric (metrics / draft_metrics), for the
+page's per-workload chart.
 """
 import argparse
 import concurrent.futures as cf
@@ -63,6 +66,10 @@ def score(metrics, keys):
     return geomean([metrics[k][0] / metrics[k][1] for k in keys])
 
 
+def per_metric(metrics):
+    return {k: round(metrics[k][0] / metrics[k][1], 3) for k in sorted(metrics, key=TIMED.index)}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--support", default=os.path.join("loom_next", "support.json"))
@@ -89,12 +96,14 @@ def main():
         keys = sorted(set(dm) & set(fm), key=TIMED.index)
         if keys:
             row |= {"kind": "measured", "metrics": keys, "draft_speedup": round(score(dm, keys), 3),
-                    "fun_speedup": round(score(fm, keys), 3), "draft_devlab": d_dl, "fun_devlab": f_dl}
+                    "fun_speedup": round(score(fm, keys), 3), "draft_devlab": d_dl, "fun_devlab": f_dl,
+                    "draft_metrics": per_metric(dm)}
             row["ratio"] = round(row["draft_speedup"] / row["fun_speedup"], 3)
         elif draft_programs and draft_programs <= fun_programs:
             row["kind"] = "same_programs"
             if fm:
                 row["fun_speedup"] = round(score(fm, list(fm)), 3)
+                row["draft_metrics"] = per_metric(fm)
         pairs.append(row)
     ratios = [p["ratio"] for p in pairs if "ratio" in p]
     kinds = {k: sum(p["kind"] == k for p in pairs) for k in ("measured", "same_programs", "none")}
@@ -103,7 +112,7 @@ def main():
     for repo in cards["target"]:
         m, dl = headline(infos.get(repo))
         if m:
-            targets.append({"repo": repo, "speedup": round(score(m, list(m)), 3), "devlab": dl})
+            targets.append({"repo": repo, "speedup": round(score(m, list(m)), 3), "devlab": dl, "metrics": per_metric(m)})
     t_speed = [t["speedup"] for t in targets]
 
     out = {
