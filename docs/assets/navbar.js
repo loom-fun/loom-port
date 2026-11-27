@@ -10,10 +10,9 @@ function createNavbar() {
           ${link('#how', 'How it works')}
           ${link('#models', 'Models')}
           ${link('#speedup', 'Speedup')}
-          ${link('#strategy', 'Strategy')}
-          ${link('#criteria', 'Criteria')}
           ${link('#coverage', 'Coverage')}
           ${link('#time', 'Conversion time')}
+          ${link('#limitations', 'Limitations')}
         </nav>
         <div class="nav-ext">
           <a href="https://github.com/loom-fun/loom-next" target="_blank" rel="noopener">loom-next ↗</a>

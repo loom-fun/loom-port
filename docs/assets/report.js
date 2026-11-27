@@ -2,7 +2,6 @@
 
 (() => {
   const D = window.REPORT_DATA || {};
-  const GOAL = { coverage: 0.80, seconds: 60, ratio: 0.95 };   // the success criteria's thresholds
   const REASONS = [
     ['arch', 'New architecture', 'Port kernels: an agent extends the generator once per architecture'],
     ['tokenizer', 'No tokenizer.json found', 'Build the tokenizer from the GGUF, as llama.cpp does'],
@@ -26,8 +25,6 @@
   const C = cov && cov.data, H = hub && hub.data;
   const T = D.targets || { models: 500 };
   const coverage = C ? C.ported / C.targets : null;
-  const ratio = H ? H.reference.ratio_median : null;
-
   // ---- models on loom-draft: every card with a Strix Halo measurement, best first, and their per-workload speedups
   const models = (() => {
     if (!H) return [];
@@ -114,7 +111,8 @@
       return { key, group, label, detail, rs, avg: geomean(rs.map(([, r]) => r)), wins: rs.filter(([, r]) => r > 1.005).length };
     });
     const vals = rows.flatMap(r => r.rs.map(([, v]) => v));
-    const LO = Math.min(0.45, ...vals.map(v => v / 1.05)), HI = Math.max(2.1, ...vals.map(v => v * 1.05));
+    const CAP = 10, onScale = vals.filter(v => v >= 1 / CAP && v <= CAP);
+    const LO = Math.min(0.45, ...onScale.map(v => v / 1.05)), HI = Math.max(2.1, ...onScale.map(v => v * 1.05));
     const W = 1000, L = 210, R = 128, top = 34, rowH = 30, Hh = top + rows.length * rowH + 26, vx = W - R + 16;
     const X = v => L + (Math.log(Math.max(LO, Math.min(HI, v))) - Math.log(LO)) / (Math.log(HI) - Math.log(LO)) * (W - R - L);
     let b = `<rect x="${L}" y="${top - 6}" width="${(X(1) - L).toFixed(1)}" height="${rows.length * rowH + 4}" class="zone-lo"/>`
@@ -133,35 +131,26 @@
         + `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" class="ax-row"/>`;
       w.rs.forEach(([m, r], j) => {
         const jy = y + ((j % 5) - 2) * 3;
+        if (r > HI || r < LO) {
+          const x = X(r), d = r > HI ? 1 : -1;
+          b += `<path d="M${(x - 3 * d).toFixed(1)} ${(jy - 4).toFixed(1)}L${(x + 3 * d).toFixed(1)} ${jy.toFixed(1)}L${(x - 3 * d).toFixed(1)} ${(jy + 4).toFixed(1)}Z" class="pt ${r < 1 ? 'pt-lo' : ''}"><title>${esc(m.name)}: ${times(r)} (off scale)</title></path>`;
+          return;
+        }
         b += `<rect x="${(X(r) - 3).toFixed(1)}" y="${(jy - 3).toFixed(1)}" width="6" height="6" class="pt ${r < 1 ? 'pt-lo' : ''}"><title>${esc(m.name)}: ${times(r)}</title></rect>`;
       });
       if (w.avg != null) b += `<line x1="${X(w.avg)}" x2="${X(w.avg)}" y1="${y - 11}" y2="${y + 11}" class="med med-live"/>`;
       b += `<text x="${vx}" y="${y + 4}" class="ax-v">${times(w.avg)}</text><text x="${W - 8}" y="${y + 4}" class="ax-t" text-anchor="end">${w.wins}/${w.rs.length}</text>`;
     });
     b += `<text x="${vx}" y="${top - 14}" class="ax-t">average</text><text x="${W - 8}" y="${top - 14}" class="ax-t" text-anchor="end">wins</text>`;
+    if (pre.avg > 1) $('speedHead').textContent = $('speedHead').textContent.replace(/\d+%/, `${Math.round(20 * (pre.avg - 1)) * 5}%`);
     $('speedBody').innerHTML = kv([
+      [times(pre.avg), `average prompt processing (pp) speedup, faster on ${pre.faster} of ${pre.n} models`],
       [times(dec.avg), `average decode speedup, faster on ${dec.faster} of ${dec.n} models`],
-      [times(pre.avg), `average prefill (pp) speedup, faster on ${pre.faster} of ${pre.n} models`],
     ]) + `<div class="panel chart-panel"><div class="panel-head"><span>Strix Halo speedup · loom ÷ llama.cpp ROCm</span><span>${vals.length} measurements · ${measured.length} models</span></div>`
       + `<div class="chart-body"><svg class="chart c-strip" viewBox="0 0 ${W} ${Hh}">${b}</svg></div></div>`
-      + `<p class="fine">A model's decode or prefill average is the geometric mean of its speedups over the workloads in that group it measured; the headline figures average those over the models. Measured from each card's DevLab sessions; a card with the same programs as its loom-fun card carries loom-fun's measurement.</p>`
+      + `<p class="fine">A model's decode or prefill average is the geometric mean of its speedups over the workloads in that group it measured; the headline figures average those over the models. Measured from each card's DevLab sessions; a card with the same programs as its loom-fun card carries loom-fun's measurement. Speedups beyond ${CAP}× either way are drawn as arrows at the edge of the axis.</p>`
       + staleNote('hub');
   }
-
-  // ---- criteria
-  const crit = (state, name, value) => `<div class="gate-row"><span class="badge ${state}">${state}</span><b>${name}</b><span>${value}</span></div>`;
-  const stoppedCount = C ? C.targets - C.ported - (C.reasons.tokenizer || 0) : null;
-  $('criteriaList').innerHTML = [
-    crit(!C ? 'pending' : C.seconds.median <= GOAL.seconds ? 'pass' : 'fail', 'Model conversion time is negligible',
-      C ? `median ${sec(C.seconds.median)}, slowest ${sec(C.seconds.max)} per model; the whole set in ${Math.round(C.wall_seconds / 60)} min (goal: median under ${GOAL.seconds} s)` : 'awaiting the coverage run'),
-    crit(!H ? 'pending' : (ratio == null || ratio >= GOAL.ratio) && H.reference.kinds.same_programs + H.reference.kinds.measured > 0 ? 'pass' : 'fail',
-      'Performance equal to or better than agentic generation',
-      H ? `${H.reference.kinds.same_programs} of ${H.reference.published} loom-fun models get the exact same programs; ${H.reference.kinds.measured} with different programs were re-measured: median ${times(ratio)} of loom-fun's speedup (goal: at least ${times(GOAL.ratio)})` : 'awaiting the Hugging Face check'),
-    crit('pass', 'No LLM step in programmatic generation',
-      `port makes no LLM call; it stops and lists what's needed instead${C ? ` (${stoppedCount} of ${C.targets} target models stopped this run)` : ''}`),
-    crit(!C ? 'pending' : coverage >= GOAL.coverage ? 'pass' : 'pending', 'At least 80% of llama.cpp model coverage',
-      C ? `${C.ported}/${C.targets} = ${pct(coverage)} of the target models, all of them GGUFs llama.cpp runs (goal: ${pct(GOAL.coverage)}, then 95-100%)` : 'awaiting the coverage run'),
-  ].join('');
 
   // ---- 04 coverage
   if (!C) {
