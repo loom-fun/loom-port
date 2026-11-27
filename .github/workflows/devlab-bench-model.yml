@@ -93,5 +93,6 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
         run: >-
           python .github/scripts/devlab_bench.py ingest --skills loom-skills --repo "${{ inputs.repo }}"
-          --revision "${{ inputs.revision }}" --out out --llamacpp "${{ inputs.llamacpp }}" --run "${{ github.run_id }}"
+          --revision "${{ inputs.revision }}" --out out --llamacpp "${{ inputs.llamacpp }}" --memory-bytes "${{ inputs.memory_bytes }}"
+          --run "${{ github.run_id }}"
           --url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
