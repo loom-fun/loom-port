@@ -638,16 +638,20 @@ def route_prefill_live(H, E, KU, gating, norm, bias, wty="f32", scale=1.0):
     return "\n" + text
 
 
-def row_scale_tiles(row_scale):
+def row_scale_tiles(row_scale, k=None):
     """g_row_scale_f16_tiles: the generator's g_row_scale_f16 over the bucketed expert rows (max_tiles x 64), skipping
     the rows of unused tiles (tile_info expert < 0; g_moe_gdn skips those tiles). max_tiles is sized for the worst
-    case (t*KU/64 + E tiles), so most of them are unused."""
+    case (t*KU/64 + E tiles), so most of them are unused. k: the expert FFN width; one below g_row_scale_f16's range
+    minimum of 256 (Whittle-MoE: 192) gets k's assumption relaxed to multiples of 64 (the vector<4> loops need only 4)."""
     text = row_scale[row_scale.index('kernel.def export("g_row_scale_f16")'):]
     def rep(a, b):
         nonlocal text
         assert text.count(a) == 1, a
         text = text.replace(a, b)
     rep('export("g_row_scale_f16") @g_row_scale_f16(', 'export("g_row_scale_f16_tiles") @g_row_scale_f16_tiles(')
+    if k and k < 256:
+        assert k % 64 == 0, k
+        rep("[range(%k_arg, 256, 65536), multiple_of(%k_arg, 256)]", "[range(%k_arg, 64, 65536), multiple_of(%k_arg, 64)]")
     rep("%scales: buffer, %x16: buffer) {", "%scales: buffer, %x16: buffer, %tile_info: buffer) {")
     rep("  %row = index.assume %row_id [lt(%row_id, %rows)] : index\n", f"""  %row = index.assume %row_id [lt(%row_id, %rows)] : index
   %rt_zero = index.constant 0 : offset
