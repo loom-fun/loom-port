@@ -17,6 +17,12 @@
 
 ---
 
+> [!IMPORTANT]
+> **This project is an experiment, not a product.** It roughly explores the feasibility of, and the different ways in
+> which, a lookup-and-specialize compiler can be built. It is not aimed at becoming the central Loom compiler, but at
+> serving as a reference design others can use and iterate on. We encourage you to fork it and build your own
+> variations.
+
 [Loom](https://loom-fun.dev) is an MLIR-like intermediate representation that is very friendly to LLMs. Loom models
 are often significantly faster than llama.cpp, but each one usually takes an AI agent hours to port.
 
@@ -71,9 +77,6 @@ verdict : NO LLM - build, then the golden/e2e check (every kernel has a validate
 ```
 
 ## Limitations
-
-loom-next is an experiment, not a product: a reference design for a lookup-and-specialize compiler that others can
-fork and build on.
 
 - **One quantization: Q4_K_M.** Every experiment used Q4_K_M GGUFs. We still need to find out how well the approach
   generalizes to other quantizations.
