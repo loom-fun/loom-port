@@ -113,7 +113,9 @@ This installs the `loom-next` command, enough for `triage` and `port` from any f
 loom-next triage unsloth/Qwen3-32B-GGUF
 ```
 
-This shows how much is already done and whether an LLM is needed.
+This shows how much is already done and whether an LLM is needed. It is optional: `port` runs the same checks and
+stops before building, but `triage` adds the kernel breakdown and the chat-template probes, and takes several models at
+once.
 
 ### Port a model
 

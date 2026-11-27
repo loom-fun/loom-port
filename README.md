@@ -24,22 +24,21 @@ are often significantly faster than llama.cpp, but each one usually takes an AI 
 on hardware in another model, the package is generated on the spot. If not, loom-next stops and lists exactly what is
 missing, instead of guessing.
 
-- **80%** of the top 500 chat models on Hugging Face convert with no LLM (399 of 500).
-- **52% faster prompt processing** than llama.cpp ROCm on a Strix Halo, on average over 339 models. Decode is 1.13×
-  faster.
-- **~6 seconds** median to port a model, with no GPU and no weight download.
-- **340+ converted models** published on [Hugging Face](https://huggingface.co/loom-draft).
+- **~80%** of the top 500 chat models on Hugging Face convert with no LLM.
+- **~50% faster prompt processing** than llama.cpp ROCm on a Strix Halo on average, with faster decode too.
+- **Seconds per model**, with no GPU and no weight download.
+- **300+ converted models** published on [Hugging Face](https://huggingface.co/loom-draft).
 
-<sub>Numbers from the <a href="https://improved-fortnight-5yrqgm6.pages.github.io/">live report</a>, re-checked every 6 hours.</sub>
+<sub>Up-to-date numbers are in the <a href="https://improved-fortnight-5yrqgm6.pages.github.io/">live report</a>, re-checked every 6 hours.</sub>
 
 ## Quick start
 
 ```bash
 pip install git+https://github.com/loom-fun/loom-next
-
-loom-next triage <org>/<repo>-GGUF    # will it port with no LLM? (header only, seconds)
-loom-next port   <org>/<repo>-GGUF    # build the package (Q4_K_M by default) into out/<org>-<repo>-GGUF-loom/
+loom-next port <org>/<repo>-GGUF    # Q4_K_M by default; writes out/<org>-<repo>-GGUF-loom/
 ```
+
+If the model needs something no validated model has, `port` stops before building and lists what is missing.
 
 Pass `--weights model.gguf` to `port` to include the real weights, then serve the package with Loom 0.2.0 (Linux):
 
@@ -84,7 +83,7 @@ fork and build on. Current limits:
 ## Learn more
 
 - [Guide](docs/guide.md): every command, the reference and target sets, adding an architecture, and the automation.
-- [Evaluation](docs/evaluation.md): how the generator is tested against the 43 reference models, and its limits.
+- [Evaluation](docs/evaluation.md): how the generator is tested against the reference models, and its limits.
 - [Live report](https://improved-fortnight-5yrqgm6.pages.github.io/): coverage, speedup and conversion time, re-checked
   every 6 hours.
 
