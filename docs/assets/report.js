@@ -51,7 +51,7 @@
 
   // ---- header figures
   const fig = (n, label, body, lo) => `<li><div class="hs-n">${label}<b class="${lo ? 'lo' : ''}">${n}</b></div><div class="hs-body"><p>${body}</p></div></li>`;
-  $('heroFigs').innerHTML = [
+  $('heroFigs').insertAdjacentHTML('afterbegin', [
     C ? fig(pct(coverage), 'works OOB', `of the top ${T.models} text-generation models on Hugging Face convert to Loom automatically, with no LLM (${C.ported} of ${C.targets} models).`)
       : fig(H ? `${H.cards.target}` : '–', 'uploaded', `of the top ${T.models} text-generation models on Hugging Face are on loom-draft. The coverage run hasn't reported yet.`, true),
     pre.avg != null
@@ -59,7 +59,7 @@
       : fig('–', 'vs llama.cpp', 'awaiting DevLab measurements of the target models.', true),
     C ? fig(sec(C.seconds.median), 'per model', `median time it takes to port a model end-to-end to loom.`)
       : fig('–', 'per model', 'awaiting the coverage run.', true),
-  ].join('');
+  ].join(''));
   const stamps = ['reference', 'coverage', 'hub'].map(k => !D[k] ? `${k} <span class="faint">not run yet</span>`
     : `${k} ${D[k].run ? `<a href="${esc(D[k].run)}" target="_blank" rel="noopener">${day(D[k].date)}</a>` : `${day(D[k].date)} (local seed)`}`
       + (D[k].stale ? ' <span class="stale">(stale)</span>' : ''));

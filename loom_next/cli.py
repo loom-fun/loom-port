@@ -1,32 +1,33 @@
 """loom-next: port GGUF models to Loom with the package generator alone, and stop where it can't be trusted.
 
-  python -m loom_next triage SPEC...           what is already done, and whether an LLM is needed (header only, seconds)
-  python -m loom_next port ORG/REPO [options]  build the package (no LLM); stops when the generator can't be trusted
-  python -m loom_next evaluate [--slugs A,B] [--use INPUTS]
-                                               rebuild the validated models as port would, and compare
-  python -m loom_next record WORK --kernel-tests LOG --gates LOG
-                                               add a port validated on hardware (real weights) to loom_next/support.json
-  python -m loom_next support [--refresh [--packages DIR]]
-                                               what the generator is trusted to build (the validated models)
-  python -m loom_next drafters [--import-corpus]
-                                               the drafter each model decodes with (measured on hardware)
-  python -m loom_next regress run MODELS.json --out DIR | regress compare BASE NEW
-                                               port a model list (tests/models300.json) and compare package by package
+  loom-next triage SPEC...           what is already done, and whether an LLM is needed (header only, seconds)
+  loom-next port ORG/REPO [options]  build the package (no LLM); stops when the generator can't be trusted
+  loom-next evaluate [--slugs A,B] [--use INPUTS]
+                                     rebuild the validated models as port would, and compare
+  loom-next record WORK --kernel-tests LOG --gates LOG
+                                     add a port validated on hardware (real weights) to loom_next/support.json
+  loom-next support [--refresh [--packages DIR]]
+                                     what the generator is trusted to build (the validated models)
+  loom-next drafters [--import-corpus]
+                                     the drafter each model decodes with (measured on hardware)
+  loom-next regress run MODELS.json --out DIR | regress compare BASE NEW
+                                     port a model list (tests/models300.json) and compare package by package
 
 SPEC is ORG/REPO[:FILE.gguf] on Hugging Face, or a validated model's slug of support.json (judged as if it were new).
+`python -m loom_next` is the same command, from a clone without installing.
 """
 import argparse
 import os
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="python -m loom_next", description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(prog="loom-next", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("triage")
     t.add_argument("spec", nargs="+")
     p = sub.add_parser("port")
     p.add_argument("repo")
-    p.add_argument("--quant", default=None, help="the GGUF quant (default: the one drafters.json measured the repo with, else Q4_K_M)")
+    p.add_argument("--quant", default=None, help="the GGUF quant (default Q4_K_M, or the one drafters.json measured the repo with)")
     p.add_argument("--revision", default="main", help="the GGUF repo's revision (a commit pins the exact files)")
     p.add_argument("--out", default=None, help="output directory (default out/<repo>-loom)")
     p.add_argument("--tokenizer", default=None, help="full HF tokenizer.json (default: generated from the GGUF, checked against the base model's)")
