@@ -8,6 +8,7 @@ function createNavbar() {
         <a class="wordmark" href="index.html" aria-label="loom-next report"><img src="assets/logo.svg" alt="">loom-next</a>
         <nav class="nav-links">
           ${link('#how', 'How it works')}
+          ${link('#models', 'Models')}
           ${link('#strategy', 'Strategy')}
           ${link('#criteria', 'Criteria')}
           ${link('#reference', 'Reference set')}

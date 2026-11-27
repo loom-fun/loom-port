@@ -146,7 +146,7 @@ jobs:
           ${{ inputs.limit && inputs.limit != '0' && '--partial-coverage' || '' }}
       - name: commit and push
         run: |
-          git add docs/assets/report-data.js
+          git add docs/assets/report-data.js docs/assets/avatars
           if git diff --cached --quiet; then echo "No changes."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

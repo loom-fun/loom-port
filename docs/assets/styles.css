@@ -548,6 +548,16 @@ details.more { margin-top: 12px; font: 12px var(--mono); color: var(--dim); }
 details.more summary { cursor: pointer; color: var(--faint); }
 details.more .tbl-wrap { margin-top: 8px; max-height: 420px; overflow-y: auto; }
 @media (max-width: 1000px) { .sec-cols { grid-template-columns: minmax(0, 1fr); } }
+.mx-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-content: start; max-height: 252px; overflow-y: auto; border: 1px solid var(--line-2); border-top: none; background: var(--panel); font: 12.5px var(--mono); }
+.mx-list a { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 12px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--fg); transition: background .1s; }
+.mx-list a:hover { background: #151515; color: var(--hi); }
+.mx-list .mx-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--sans); font-size: 13px; }
+.mx-list a:hover .mx-n { text-decoration: underline; text-underline-offset: 3px; }
+.mx-list .av { width: 16px; height: 16px; margin-right: 0; }
+.mx-list small { font-size: 10.5px; color: var(--faint); border: 1px solid var(--line-2); padding: 0 4px; }
+.mx-list b { font-weight: 500; color: var(--hi); }
+.mx-list b.lo { color: var(--dim); }
+.mx-empty { grid-column: 1 / -1; padding: 28px; text-align: center; color: var(--dim); }
 .how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line-2); background: var(--panel); }
 .how > div { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-right: 1px solid var(--line-2); }
 .how > div:last-child { border-right: none; }

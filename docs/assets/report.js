@@ -29,12 +29,13 @@
   const ratio = H ? H.reference.ratio_median : null;
 
   // ---- header figures
+  const best = H && H.target && H.target.cards ? H.target.cards.reduce((b, c) => (c.speedup != null && (!b || c.speedup > b.speedup) ? c : b), null) : null;
   const fig = (n, label, body, lo) => `<li><div class="hs-n">${label}<b class="${lo ? 'lo' : ''}">${n}</b></div><div class="hs-body"><p>${body}</p></div></li>`;
   $('heroFigs').innerHTML = [
     C ? fig(pct(coverage), 'works OOB', `of the top ${T.models} text-generation models on Hugging Face convert to Loom automatically, with no LLM (${C.ported} of ${C.targets} models).`)
       : fig(H ? `${H.cards.target}` : '–', 'uploaded', `of the top ${T.models} text-generation models on Hugging Face are on loom-draft. The coverage run hasn't reported yet.`, true),
-    H && H.target && H.target.measured
-      ? fig(times(H.target.speedup_median), 'vs llama.cpp', `median speedup over llama.cpp ROCm on a Strix Halo, across ${H.target.measured} measured models (faster on ${H.target.faster}).`)
+    best
+      ? fig(times(best.speedup), 'up to', `faster than llama.cpp ROCm on a Strix Halo. Faster on ${(100 * H.target.faster / H.target.measured).toFixed(1)}% of measured models, with a median of ${times(H.target.speedup_median)}.`)
       : fig('–', 'vs llama.cpp', 'awaiting DevLab measurements of the target models.', true),
     C ? fig(sec(C.seconds.median), 'per model', `median time it takes to port a model end-to-end to loom.`)
       : fig('–', 'per model', 'awaiting the coverage run.', true),
@@ -43,6 +44,49 @@
     : `${k} ${D[k].run ? `<a href="${esc(D[k].run)}" target="_blank" rel="noopener">${day(D[k].date)}</a>` : `${day(D[k].date)} (local seed)`}`
       + (D[k].stale ? ' <span class="stale">(stale)</span>' : ''));
   $('stamp').innerHTML = `last validated (UTC): ${stamps.join(' · ')}`;
+
+  // ---- models on loom-draft
+  if (!H) {
+    $('modelsBody').innerHTML = awaiting('the Hugging Face check');
+  } else {
+    const byRepo = new Map((H.target.cards || []).map(c => [c.repo, { repo: c.repo, speedup: c.speedup }]));
+    H.reference.pairs.filter(p => p.draft).forEach(p => {
+      const repo = `loom-draft/${p.model}`;
+      byRepo.set(repo, { repo, speedup: p.draft_speedup ?? p.fun_speedup ?? byRepo.get(repo)?.speedup, ref: true });
+    });
+    const models = [...byRepo.values()].filter(m => m.speedup != null).sort((a, b) => b.speedup - a.speedup)
+      .map(m => ({ ...m, name: m.repo.replace(/^loom-draft\//, '').replace(/-loom$/, '') }));
+    const AVATARS = D.avatars || {};
+    const orgs = Object.keys(AVATARS).sort((a, b) => b.length - a.length);
+    const avatar = name => {
+      const org = orgs.find(o => name.startsWith(`${o}-`));
+      if (!org) return '<span class="av av-na"></span>';
+      return AVATARS[org]
+        ? `<img class="av" src="${esc(AVATARS[org])}" alt="" title="${esc(org)}" loading="lazy" referrerpolicy="no-referrer">`
+        : `<span class="av av-na" title="${esc(org)}">${esc(org.charAt(0).toUpperCase())}</span>`;
+    };
+    $('modelsBody').innerHTML = `<label class="board-search"><span>&gt;</span><input type="search" id="mxQ" placeholder="search ${models.length} models, e.g. qwen, gemma, 8b" autocomplete="off" spellcheck="false"><span class="bs-count" id="mxCount"></span></label>`
+      + `<div class="mx-list" id="mxList"></div>`
+      + `<p class="fine">loom-draft holds ${H.cards.target} target and ${H.cards.reference} reference models (some are both); the rest have no Strix Halo measurement yet. <small class="faint">ref</small> marks a reference model. <a href="https://huggingface.co/loom-draft" target="_blank" rel="noopener">Browse all on Hugging Face ↗</a></p>`;
+    const draw = () => {
+      const q = $('mxQ').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = models.filter(m => q.every(w => m.name.toLowerCase().includes(w)));
+      $('mxCount').textContent = `${hits.length}/${models.length}`;
+      $('mxList').innerHTML = hits.length
+        ? hits.map(m => `<a href="https://huggingface.co/${esc(m.repo)}" target="_blank" rel="noopener" title="${esc(m.repo)}">${avatar(m.name)}<span class="mx-n">${esc(m.name)}</span>${m.ref ? '<small>ref</small>' : ''}<b class="${m.speedup < 1 ? 'lo' : ''}">${times(m.speedup)}</b></a>`).join('')
+        : '<div class="mx-empty">no model matches</div>';
+    };
+    $('mxQ').addEventListener('input', draw);
+    $('mxList').addEventListener('error', e => {
+      if (e.target.tagName !== 'IMG') return;
+      const na = document.createElement('span');
+      na.className = 'av av-na';
+      na.title = e.target.title;
+      na.textContent = e.target.title.charAt(0).toUpperCase();
+      e.target.replaceWith(na);
+    }, true);
+    draw();
+  }
 
   // ---- criteria
   const crit = (state, name, value) => `<div class="gate-row"><span class="badge ${state}">${state}</span><b>${name}</b><span>${value}</span></div>`;
@@ -123,7 +167,7 @@
       [`${C.ported}/${C.targets}`, `target models ported (${pct(coverage)})`],
       [`${C.not_ported}`, 'not ported yet: the reasons and their fixes are below', true],
       [H ? `${H.cards.target}` : '–', 'target models uploaded to loom-draft'],
-      [t ? `${t.measured}` : '–', t && t.measured ? `of them measured on DevLab: median ${times(t.speedup_median)} over llama.cpp, faster on ${t.faster}` : 'measured on DevLab so far', true],
+      [t ? `${t.measured}` : '–', t && t.measured ? `of them measured on our dev lab: median ${times(t.speedup_median)} over llama.cpp, faster on ${t.faster}` : 'measured on DevLab so far', true],
     ]) + staleNote('coverage') + (C.partial ? '<p class="fine stale">This run covered only part of the target set.</p>' : '')
       + stack + `<div class="tbl-legend"><span><i class="sw ported"></i>ported ${C.ported}</span>${
         REASONS.map(([k, l], i) => (C.reasons[k] ? `<span><i class="sw r${i}"></i>${l.toLowerCase()} ${C.reasons[k]}</span>` : '')).join('')}</div>`
