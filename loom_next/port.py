@@ -68,6 +68,12 @@ def tokenizer(repo, d, header, accepted, tokens, merges, work):
     src, path = hf.find_tokenizer(repo, d, accepted, tokens, merges)
     hf_tok = json.load(open(path, encoding="utf-8")) if path else None
     rules = f"llama.cpp {gguf_tokenizer.table()['commit'][:7]}"
+
+    def write(tok):
+        out = os.path.join(work, "tokenizer_min.json")
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(tok, f, ensure_ascii=False, separators=(",", ":"))
+        return out
     if gen is None:
         if src:
             print(f"[3] tokenizer.json from {src} (not generated from the GGUF: {why})")
@@ -84,10 +90,8 @@ def tokenizer(repo, d, header, accepted, tokens, merges, work):
         tok, which, note, warn = gguf_tokenizer.pick(gen, gaps, hf_tok, src)
         if which == "hf":
             print(f"[3] tokenizer.json from {src}, not the GGUF's ({rules})\n    warning: {warn}")
-            return path
-    out = os.path.join(work, "tokenizer_min.json")
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(tok, f, ensure_ascii=False, separators=(",", ":"))
+            return path if tok is hf_tok else write(tok)
+    out = write(tok)
     print(f"[3] tokenizer.json generated from the GGUF ({rules})" + (f": {note}" if note else "")
           + (f"\n    warning: {warn}" if warn else ""))
     return out
