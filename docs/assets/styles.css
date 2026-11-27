@@ -599,7 +599,7 @@ svg.dg { display: block; width: 100%; height: auto; background: #070707; border:
   .ix-facts { grid-template-columns: 1fr 1fr; }
   .ix-facts > div { border-bottom: 1px solid var(--line-2); }
   .ix-facts > div:nth-child(2n) { border-right: none; }
-  .ix-facts > div:nth-last-child(-n+2) { border-bottom: none; }
+  .ix-facts > div:nth-child(odd):nth-last-child(-n+2), .ix-facts > div:nth-child(odd):nth-last-child(-n+2) ~ div { border-bottom: none; }
   .podium { grid-template-columns: minmax(0, 1fr); }
   .pair-charts { grid-template-columns: minmax(0, 1fr); }
   .dr-cols { grid-template-columns: minmax(0, 1fr); }
@@ -619,8 +619,8 @@ svg.dg { display: block; width: 100%; height: auto; background: #070707; border:
   .sec { padding: 60px 0; }
   .hero-steps li, .hero-port { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .ix-facts { grid-template-columns: minmax(0, 1fr); }
-  .ix-facts > div, .ix-facts > div:nth-last-child(-n+2) { border-right: none; border-bottom: 1px solid var(--line-2); }
-  .ix-facts > div:last-child { border-bottom: none; }
+  .ix-facts > div, .ix-facts > div:nth-child(odd):nth-last-child(-n+2), .ix-facts > div:nth-child(odd):nth-last-child(-n+2) ~ div { border-right: none; border-bottom: 1px solid var(--line-2); }
+  .ix-facts > div:last-child, .ix-facts > div:nth-child(odd):last-child, .ix-facts > div:nth-child(odd):nth-last-child(-n+2) ~ div:last-child { border-bottom: none; }
   .ix-links li { flex-direction: column; gap: 2px; }
   .ix-links li span { text-align: left; }
   .hs-n b { display: inline; margin-right: 8px; }
