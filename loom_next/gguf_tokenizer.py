@@ -179,8 +179,11 @@ def lookahead(tok):
 def adopt_added(hf_tok, gen):
     """hf_tok plus gen's added tokens past every id hf_tok knows (dolphin-2.9.1-mixtral's <|im_end|>, its EOS and chat
     terminal, and <|im_start|> are GGUF ids 32000/32001 on a 32000-piece HF vocabulary). -> (tok, how many were added)."""
-    known = set(hf_tok["model"].get("vocab", {}).values()) | {a["id"] for a in hf_tok.get("added_tokens", [])}
-    contents = set(hf_tok["model"].get("vocab", {})) | {a["content"] for a in hf_tok.get("added_tokens", [])}
+    vocab = hf_tok["model"].get("vocab") or {}
+    if isinstance(vocab, list):   # Unigram: [[piece, score], ...] by id (llm-jp)
+        vocab = {p[0]: i for i, p in enumerate(vocab)}
+    known = set(vocab.values()) | {a["id"] for a in hf_tok.get("added_tokens", [])}
+    contents = set(vocab) | {a["content"] for a in hf_tok.get("added_tokens", [])}
     top = max(known, default=-1)
     extra = [a for a in gen["added_tokens"] if a["id"] > top and a["content"] not in contents]
     if not extra:
