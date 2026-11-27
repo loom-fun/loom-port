@@ -169,10 +169,11 @@ def _bos_free(a, b):
 
 
 def lookahead(tok):
-    """Whether a split regex of tok has a positive lookahead '(?=', which loom-serve's tokenizer does not parse
-    (llama.cpp writes Tekken's letter-case classes with it; the HF Tekken regex uses \\p{Lu}/\\p{Ll} classes instead)."""
+    """Whether a split regex of tok keeps a positive lookahead '(?=' after build.py's runtime_tokenizer rewrite, which
+    loom-serve's tokenizer does not parse (the rewrite removes llama.cpp's Tekken letter-case lookaheads exactly)."""
+    from .generator.runtime_tokenizer import runtime_regex
     pre = (tok or {}).get("pre_tokenizer") or {}
-    return any("(?=" in (p.get("pattern") or {}).get("Regex", "") for p in pre.get("pretokenizers", [pre]))
+    return any("(?=" in runtime_regex((p.get("pattern") or {}).get("Regex", "")) for p in pre.get("pretokenizers", [pre]))
 
 
 def pick(gen, gaps, hf_tok, hf_src):

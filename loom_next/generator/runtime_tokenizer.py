@@ -1,11 +1,18 @@
 """tokenizer.json in a form loom-serve's tokenizer loads, tokenizing as HF tokenizers does (build.py applies it): exactly,
 except for the third rewrite below, which the runtime leaves no exact form for.
 
-Three rewrites, each a no-op unless the file has that shape:
+Five rewrites, each a no-op unless the file has that shape:
 - a pre-tokenizer regex `(?:X)+(?!X)` becomes `(?:X)+`: the negative lookahead of exactly the group a greedy repetition
   just stopped on can never fail (the repetition stops only where X does not match), so both match the same text. The
   runtime's regex engine rejects a group inside a lookahead (Laguna's newline split `(?:\\r?\\n)+(?!\\r?\\n)`). X holds no
   parentheses and does not end in a backslash.
+- a positive lookahead on major categories before a negated ASCII class, `(?=[\\p{L}\\p{M}])([^a-z])`, becomes one negated
+  class, `([^a-z\\s\\p{N}\\p{P}\\p{S}\\p{Z}\\p{C}])`: every codepoint has exactly one major category, so "in L or M and not
+  a-z" is "not a-z and in none of the other categories"; \\s joins because the runtime gives non-ASCII whitespace its
+  own class, and all whitespace is Z or C. The runtime has no positive lookahead ("unknown group type (?"); llama.cpp
+  writes Tekken's and GPT-4o's letter-case classes so. Only when the lookahead names neither Z nor C.
+- a normalizer `Replace` of `(?<!\\n)^` (the start of the text: Onig's ^ is a line start) becomes a `Prepend` of its
+  content; the runtime has no lookbehind (llm-jp-4's SentencePiece prefix space).
 - a BPE model's `unk_token` that is neither in the vocabulary nor an added token is dropped: HF never emits it (it has
   no id), and the runtime refuses to load it (Laguna: "[UNK]").
 - a character class with more non-ASCII codepoints and ranges than the runtime's regex holds
@@ -22,7 +29,14 @@ usage: python runtime_tokenizer.py   (self-check)
 import re
 
 _REDUNDANT_LOOKAHEAD = re.compile(r"\(\?:([^()]*[^()\\])\)\+\(\?!\1\)")
+_CATEGORY_LOOKAHEAD = re.compile(r"\(\?=\[((?:\\p\{[LMNPS]\})+)\]\)\(\[\^([\x20-\x5a\x5e-\x7e]+)\]\)")
 CLASS_RANGES = 10
+
+
+def _category_class(m):
+    cats = set(re.findall(r"\{(\w)\}", m.group(1)))
+    rest = "".join("\\p{" + c + "}" for c in "NPSZCLM" if c not in cats)
+    return f"([^{m.group(2)}\\s{rest}])"
 
 
 def _class_atom(p, i):
@@ -119,7 +133,23 @@ APPROXIMATED = []   # (non-ASCII ranges, codepoints changed) per class runtime_r
 
 
 def runtime_regex(pattern):
+    pattern = _CATEGORY_LOOKAHEAD.sub(_category_class, pattern)
     return _split_classes(_REDUNDANT_LOOKAHEAD.sub(lambda m: f"(?:{m.group(1)})+", pattern))
+
+
+def _rewrite_normalizer(node):
+    """The normalizer node with each Replace of (?<!\\n)^ as a Prepend; -> (node, number of changes)."""
+    if not isinstance(node, dict):
+        return node, 0
+    if node.get("type") == "Replace" and (node.get("pattern") or {}).get("Regex") == r"(?<!\n)^":
+        return {"type": "Prepend", "prepend": node["content"]}, 1
+    if node.get("type") == "Sequence":
+        n = 0
+        for i, sub in enumerate(node.get("normalizers") or []):
+            node["normalizers"][i], k = _rewrite_normalizer(sub)
+            n += k
+        return node, n
+    return node, 0
 
 
 def rewrite_tokenizer(tok):
@@ -143,6 +173,9 @@ def rewrite_tokenizer(tok):
     for ranges, changed in APPROXIMATED:
         print(f"WARNING: tokenizer: a pre-tokenizer character class of {ranges} non-ASCII ranges approximated by {CLASS_RANGES} "
               f"(loom-serve's regex limit): {changed} codepoints change membership, text in them may tokenize differently")
+    if tok.get("normalizer"):
+        tok["normalizer"], k = _rewrite_normalizer(tok["normalizer"])
+        n += k
     model = tok.get("model") or {}
     unk = model.get("unk_token")
     if unk is not None and unk not in model.get("vocab", {}) and unk not in {t["content"] for t in tok.get("added_tokens", [])}:
