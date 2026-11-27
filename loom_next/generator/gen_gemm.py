@@ -598,7 +598,8 @@ def gemm_big(fmt, mode, tn=None, suffix="", T=RDNA3):
             out = f"dq{wi}_{seg}"
             full = dequant16(fmt, w, None, out, raw=True).replace("%w_col,", f"%wcol_{wi}_{seg},").replace("%w_col :", f"%wcol_{wi}_{seg} :")
             lines = [l for l in full.strip("\n").split("\n") if l.strip()]
-            last = max(i for i, l in enumerate(lines) if ".load " in l)
+            # a format decoded by its g_<fmt>_values helper (q5_0, q4_0, mxfp4) has no inline load: no prefetch
+            last = max((i for i, l in enumerate(lines) if ".load " in l), default=-1)
             addr = lines[: last + 1]
             loads = [(_re.match(r"\s*(%\S+) = ", l).group(1), l.split("-> ")[-1].strip()) for l in addr if ".load " in l]
             segs.append((wi, seg, w, out, lines, addr, loads))

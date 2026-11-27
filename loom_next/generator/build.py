@@ -82,6 +82,10 @@ POOL_MAX = 2147483584   # the kernels' `llm.pool` range (config.decl @llm.pool i
 if os.environ.get("SPEC", "").lower() in ("0", "off", "no", "false", "none"):
     a.draft = "none"
 a.drafter = a.drafter or (cfg.get("drafter") or {}).get("gguf")
+if a.draft == "auto" and cfg.get("mamba2_layers"):   # Mamba2 layers have no speculative replay (gen_llm.py)
+    a.draft = "none"
+    if cfg.get("mtp"):
+        print("speculative decoding off: Mamba2 layers have no speculative replay (the GGUF's MTP block is left out)")
 if a.draft == "auto":   # the optimizer's measured choice (cfg["drafter"]["kind"]) wins; else MTP, else DFlash
     a.draft = (cfg.get("drafter") or {}).get("kind") or ("mtp" if cfg.get("mtp") else ("dflash" if a.drafter else
                                                         ("assist" if (cfg.get("assistant") or {}).get("gguf") else "none")))
