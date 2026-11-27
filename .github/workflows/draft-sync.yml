@@ -6,7 +6,8 @@ name: draft-sync
 #             would delete more than max_delete repos (a broken coverage run must not empty loom-draft)
 #   build     port / copy each wanted repo and compare it with the live one: new, programs, package, revision, unchanged
 #   push      only new and programs: devlab-bench.yml measures a card again when its programs change, so a repo whose
-#             programs are the same is left as it is (its measurements stay)
+#             programs are the same is left as it is (its measurements stay); a manual run's `push` input also uploads
+#             the listed repos whose other files differ (a tokenizer.json fix), then devlab-bench.yml's `force` measures them
 #   retag     loom-target-set / loom-reference-set (card files only), then delete the repos in neither set
 # A target with no verdict this run (a timeout, a download error) keeps its repo untouched.
 on:
@@ -27,6 +28,9 @@ on:
         description: plan and build, upload / retag / delete nothing
         type: boolean
         default: false
+      push:
+        description: comma-separated repo names (no org) also uploaded when only non-program files differ (state package)
+        default: ""
 
 permissions:
   contents: read
@@ -93,6 +97,12 @@ jobs:
       - name: push new and programs
         run: >-
           "$PY" .github/scripts/draft_publish.py push --states new,programs $DRY_RUN
+      - name: push the listed package-only repos
+        if: ${{ !cancelled() && inputs.push != '' }}
+        env:
+          ONLY: ${{ inputs.push }}
+        run: >-
+          "$PY" .github/scripts/draft_publish.py push --states package --only "$ONLY" $DRY_RUN
       - name: retag
         if: ${{ !cancelled() && steps.plan.outcome == 'success' && !inputs.dry_run }}
         run: >-

@@ -20,6 +20,9 @@ on:
         description: list what would start, start nothing
         type: boolean
         default: false
+      force:
+        description: comma-separated loom-draft repos to start even if earlier runs on their programs failed (first in line)
+        default: ""
 
 permissions:
   contents: read
@@ -56,9 +59,11 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
           GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
         run: >-
           python .github/scripts/devlab_bench.py schedule --skills loom-skills --cache bench-cache.json
           --max "${{ inputs.max || '10' }}" --limit "${{ inputs.limit || '20' }}" --ref "${{ github.ref_name }}" ${{ inputs.dry_run && '--dry-run' || '' }}
+          --force "$FORCE"
       - uses: actions/cache/save@v4
         if: always()
         with:
