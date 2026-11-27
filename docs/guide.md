@@ -227,6 +227,23 @@ the scripts, on a DevLab Strix Halo runner and with no LLM. A target that gets n
 error) keeps its repo. A plan that would delete more than 20 repos is refused; run the workflow by hand with a higher
 `max_delete` once the coverage is right. Use `dry_run` to see the plan and build states without changing loom-draft.
 
+### Build an issue with Claude Code
+
+Adding the `clearance-to-build` label to an issue starts `build-issue.yml` on a DevLab Strix Halo runner. Claude Code
+works on the issue unattended, following `.github/claude/build-issue.md`. That file gives it the issue and its comments,
+the rules for growing the repo (support the unit, not the model; claim only what passed the kernel tests and gates on
+the GPU; keep `pytest` green), and a hard stop 3h50 after the workflow started. The workflow then pushes
+`claude/issue-N-RUN` and opens a PR. The PR is ready when Claude reports the issue complete, and a draft when the work
+is partial or ran out of time. If nothing was committed, the workflow comments on the issue with Claude's reasons. The
+label is removed at the end, so adding it again starts over. `gh workflow run build-issue.yml -f issue=N` does the same.
+
+Claude Code signs in by workload identity federation: the job's GitHub OIDC token is exchanged for a short-lived
+Anthropic token, with no API key stored. The federation rule in the Claude Console has to accept this repository's
+`issues` events (subject `repo:loom-fun/loom-next:ref:refs/heads/main`, audience `https://api.anthropic.com`). Claude
+gets no GitHub credentials; the workflow pushes after it exits. A PR opened with the workflow's own token doesn't start
+`gates.yml`; set a `LOOM_BOT_TOKEN` secret (a bot or app token) for one that does. The repository variable
+`CLAUDE_MODEL` picks the model.
+
 ### The report page
 
 `docs/index.html` presents the [report](https://improved-fortnight-5yrqgm6.pages.github.io/) with numbers that `report.yml` re-checks every 6 hours (or with
