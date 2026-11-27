@@ -7201,7 +7201,8 @@ if __name__ == "__main__":
         COMMON += F32_VALUES
     if any(f == "f16" for f, *_ in USED_MV | USED_MV_R) or "f16" in USED_GEMM or head_fmt == "f16":   # an f16 head alone (Gemma-2-9B's -fp16 GGUF)
         COMMON += F16_VALUES
-    if (any(f == "bf16" for f, *_ in USED_MV | USED_MV_R) or "bf16" in USED_GEMM) and "@g_bf16_values(" not in COMMON:
+    if (any(f == "bf16" for f, *_ in USED_MV | USED_MV_R) or "bf16" in USED_GEMM or EFMT == "bf16" or head_fmt == "bf16") \
+            and "@g_bf16_values(" not in COMMON:   # a BF16 embedding / head alone (the ReadyArt Gemma 4 Q4_K_M_hb16 GGUFs)
         COMMON += BF16_VALUES
     if {f for f, *_ in USED_MV | USED_MV_R} & LOWBIT or set(USED_GEMM) & LOWBIT or any(t["type"] in LOWBIT for t in TENS.values()):
         COMMON += "\n" + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "quant_values.loom")).read()
