@@ -98,6 +98,22 @@ def test_pick():
     assert (tok, which, warn) == (hf, "gguf", None) and "lstrip/rstrip on 1 added tokens" in note
 
 
+def test_pick_hf_adopts_gguf_added():
+    """The HF tokenizer gets the GGUF's added tokens past its vocabulary (dolphin-2.9.1-mixtral: <|im_end|>, the EOS and
+    chat terminal, is GGUF id 32000 on a 32000-piece HF vocabulary)."""
+    g = spm(**{"tokenizer.ggml.tokens": spm()["tokenizer.ggml.tokens"] + ["<|im_end|>", "<|im_start|>"],
+               "tokenizer.ggml.token_type": spm()["tokenizer.ggml.token_type"] + [4, 4],
+               "tokenizer.ggml.scores": spm()["tokenizer.ggml.scores"] + [-1000, -1000]})
+    gen, _, gaps = gt.generate(g)
+    hf, _, _ = gt.generate(spm())
+    hf["normalizer"]["normalizers"] = hf["normalizer"]["normalizers"][1:]   # disagrees on the prefix space the GGUF lacks
+    tok, which, _, warn = gt.pick(gen, gaps, hf, "org/m")
+    assert which == "hf" and "+2 GGUF added tokens" in warn
+    assert [(a["id"], a["content"]) for a in tok["added_tokens"]] == [(1, "<s>"), (2, "</s>"), (8, "<|im_end|>"), (9, "<|im_start|>")]
+    assert ids(tok, "ab<|im_end|>") == [6, 8] and len(hf["added_tokens"]) == 2   # hf itself is not modified
+    assert gt.adopt_added(gen, gen) == (gen, 0)   # nothing past the HF ids: the HF tokenizer as it is
+
+
 def test_pick_lookahead():
     tekken, _, _ = gt.generate(bpe(**{"tokenizer.ggml.pre": "tekken"}))
     assert not gt.lookahead(tekken)   # build.py's runtime_tokenizer rewrites Tekken's lookaheads exactly
