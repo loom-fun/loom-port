@@ -1,0 +1,39 @@
+name: trending
+# Every night: open an issue (label new-model) for each chat LLM in the top 20 of the Hugging Face trending list that
+# loom-next doesn't support yet, one per model, never twice (.github/scripts/trending_issues.py, no LLM in the loop).
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      top:
+        description: the first N repos of the trending list
+        default: "20"
+      dry_run:
+        description: list the issues, open nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: trending
+  cancel-in-progress: false
+
+jobs:
+  issues:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: open issues for new trending models
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
+        run: >-
+          python .github/scripts/trending_issues.py --top "${{ inputs.top || '20' }}" ${{ inputs.dry_run && '--dry-run' || '' }}
