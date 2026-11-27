@@ -2,7 +2,7 @@
 
 The reference set is the 43 models of `loom_next/support.json` (their test data is in `corpus/`): every one was run on
 a GPU and passed the kernel tests and gates. It is different from the target set, the popular Hugging Face models
-loom-next aims to cover (see [Two sets of models](../README.md#two-sets-of-models)). This page is about the reference
+loom-next aims to cover (see [Two sets of models](guide.md#two-sets-of-models)). This page is about the reference
 set: it checks that the generator still builds each reference model exactly as validated. It doesn't measure coverage
 of new models.
 
@@ -249,7 +249,7 @@ Measured on one desktop (32-thread CPU, Windows), with no GPU involved.
 
 ## Reproduce it
 
-From the repo root (see the [setup](../README.md#setup)):
+From the repo root (see the [setup](guide.md#setup)):
 
 ```bash
 python -m loom_next evaluate                          # as port builds: 30/43 (published 20/27, loom-next 10/16)
