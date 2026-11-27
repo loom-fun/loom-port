@@ -54,6 +54,15 @@ kv = A("attention.head_count_kv")
 if kv is None:   # optional in GGUF: llama.cpp then uses one KV head per query head
     kv = heads
 head_dim = A("attention.key_length") or H // heads
+# GGUFs converted before llama.cpp knew Mistral Nemo (unsloth's 2407, July 2024) have no key_length although
+# head_dim (128) is not H / heads (160), and a rope.dimension_count of 160; llama.cpp refuses them ("attn_q has wrong
+# shape"). The Q and K projections' widths give the head_dim.
+_q, _k = tensors.get("blk.0.attn_q.weight"), tensors.get("blk.0.attn_k.weight")
+_HEAD_DIM_FROM_SHAPES = (not A("attention.key_length") and _q and _k and isinstance(kv, int) and _q["shape"][1] % heads == 0
+                         and _q["shape"][1] != heads * head_dim and _k["shape"][1] == kv * (_q["shape"][1] // heads))
+if _HEAD_DIM_FROM_SHAPES:
+    print(f"head_dim {_q['shape'][1] // heads} from attn_q / attn_k (the GGUF has no attention.key_length; H / heads is {head_dim})")
+    head_dim = _q["shape"][1] // heads
 BLOCKS = A("block_count")
 # Multi-token-prediction (NextN/MTP) blocks follow the trunk: blk.L.. carry nextn.* tensors.
 # They are not trunk layers; cfg["mtp"] lists them for the speculative-decoding drafter.
@@ -165,6 +174,8 @@ if arch == "muse-glimmer" and cfg["sliding_layers"]:
     cfg["nope_layers"] = [i for i in range(L) if i not in cfg["sliding_layers"]]
 # Partial rotary embedding (e.g. qwen35: 64 of 256 dims).
 rope_dims = A("rope.dimension_count")
+if _HEAD_DIM_FROM_SHAPES and rope_dims == H // heads:
+    rope_dims = head_dim
 if rope_dims and rope_dims != head_dim:
     cfg["rope_dims"] = rope_dims
 # Multimodal RoPE: the rotary pairs split into (time, height, width, -) position sections. llama.cpp's
