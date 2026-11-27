@@ -534,6 +534,29 @@ details.more { margin-top: 12px; font: 12px var(--mono); color: var(--dim); }
 details.more summary { cursor: pointer; color: var(--faint); }
 details.more .tbl-wrap { margin-top: 8px; max-height: 420px; overflow-y: auto; }
 @media (max-width: 1000px) { .sec-cols { grid-template-columns: minmax(0, 1fr); } }
+.how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line-2); background: var(--panel); }
+.how > div { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-right: 1px solid var(--line-2); }
+.how > div:last-child { border-right: none; }
+.how h3 { margin: 0; font: 500 13px var(--mono); color: var(--hi); }
+.how p { margin: 0; font-size: 13.5px; color: var(--fg); }
+svg.dg { display: block; width: 100%; height: auto; background: #070707; border: 1px solid var(--line); }
+.dg rect { fill: var(--panel-2); stroke: var(--line-3); stroke-width: 1; }
+.dg rect.ref { stroke: var(--dim); stroke-dasharray: 3 3; }
+.dg rect.ok { stroke: var(--ok); }
+.dg rect.bad { stroke: var(--bad); }
+.dg path { fill: none; stroke: var(--dim); stroke-width: 1; }
+.dg path.ah { fill: var(--dim); stroke: none; }
+.dg text { fill: var(--fg); font: 11px var(--mono); }
+.dg text.t { fill: var(--hi); font-weight: 500; }
+.dg text.s { fill: var(--faint); font-size: 10px; }
+.dg text.okc { fill: var(--ok); }
+.dg text.badc { fill: var(--bad); }
+@media (max-width: 1000px) {
+  .how { grid-template-columns: minmax(0, 1fr); }
+  .how > div { border-right: none; border-bottom: 1px solid var(--line-2); }
+  .how > div:last-child { border-bottom: none; }
+  svg.dg { max-width: 560px; }
+}
 
 /* === Responsive === */
 @media (max-width: 1240px) {
