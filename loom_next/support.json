@@ -3387,49 +3387,49 @@
     "role:token_embd.weight"
    ]
   },
-  "unsloth-gemma-4-E2B-it-loom": {
-   "source": "loom-fun",
+  "unsloth-gemma-4-E2B-it-GGUF-loom": {
+   "source": "loom-next",
    "arch": "gemma4",
-   "model_id": "google/gemma-4-E2B-it",
+   "model_id": "gemma-4-e2b-it",
    "overlay": "gemma4",
    "build": {
-    "preset": "chat",
     "context": 131072,
     "pool": 196608,
-    "prefill": 1024,
-    "rows": 4,
-    "max_tokens": 4096,
-    "draft_depth": 2
+    "prefill": 2048
    },
    "files": {
     "gemma-4-E2B-it-Q4_K_M.gguf": {
      "origin": "checkpoint",
      "repo": "unsloth/gemma-4-E2B-it-GGUF",
-     "revision": "0314792d7f1f7e229411f620751375812bb9faf2",
      "path": "gemma-4-E2B-it-Q4_K_M.gguf",
      "size": 3106738272,
-     "header": "unsloth-gemma-4-E2B-it-loom/gguf/gemma-4-E2B-it-Q4_K_M.gguf.json.gz"
+     "header": "unsloth-gemma-4-E2B-it-GGUF-loom/gguf/gemma-4-E2B-it-Q4_K_M.gguf.json.gz",
+     "revision": "0314792d7f1f7e229411f620751375812bb9faf2"
     },
-    "mmproj-F16.gguf": {
+    "mmproj-BF16.gguf": {
      "origin": "checkpoint",
      "repo": "unsloth/gemma-4-E2B-it-GGUF",
-     "revision": "0314792d7f1f7e229411f620751375812bb9faf2",
-     "path": "mmproj-F16.gguf",
-     "size": 985654080,
-     "header": "unsloth-gemma-4-E2B-it-loom/gguf/mmproj-F16.gguf.json.gz"
+     "path": "mmproj-BF16.gguf",
+     "size": 986833728,
+     "header": "unsloth-gemma-4-E2B-it-GGUF-loom/gguf/mmproj-BF16.gguf.json.gz",
+     "revision": "0314792d7f1f7e229411f620751375812bb9faf2"
     },
     "gemma-4-E2B-it-assistant.Q8_0.gguf": {
      "origin": "drafter",
      "repo": "AtomicChat/gemma-4-E2B-it-assistant-GGUF",
-     "revision": "c540008a0f33650558acdc87c823f7d1591191e3",
      "path": "gemma-4-E2B-it-assistant.Q8_0.gguf",
      "size": 97817696,
-     "header": "unsloth-gemma-4-E2B-it-loom/gguf/gemma-4-E2B-it-assistant.Q8_0.gguf.json.gz"
+     "header": "unsloth-gemma-4-E2B-it-GGUF-loom/gguf/gemma-4-E2B-it-assistant.Q8_0.gguf.json.gz"
     }
    },
    "evidence": {
-    "package": "https://huggingface.co/loom-fun/unsloth-gemma-4-E2B-it-loom",
-    "revision": "3503abcf7cfff7bc58bd819ea32ccab8c18c075d"
+    "kernel_tests": "78/78 passed",
+    "gates": "PASS level=dev {'consistency': 'PASS', 'agent': 'PASS', 'agent_think_off': 'PASS', 'golden': 'PASS', 'compare': 'PASS', 'sampling': 'PASS', 'spec': 'PASS', 'vision': 'PASS'}",
+    "loom_next": "503a832",
+    "device": "gfx1151",
+    "date": "2026-11-27",
+    "repo": "unsloth/gemma-4-E2B-it-GGUF",
+    "revision": "0314792d7f1f7e229411f620751375812bb9faf2"
    },
    "units": [
     "arch:gemma4",
