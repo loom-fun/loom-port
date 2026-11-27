@@ -70,15 +70,18 @@ chat    : derived from the template, every probe OK or unsupported by it
 verdict : NO LLM - build, then the golden/e2e check (every kernel has a validated twin)
 ```
 
-## Status
+## Limitations
 
 loom-next is an experiment, not a product: a reference design for a lookup-and-specialize compiler that others can
-fork and build on. Current limits:
+fork and build on.
 
-- **One quantization.** Every experiment used Q4_K_M GGUFs.
-- **One platform.** Models were converted and measured on Ryzen AI Halo (Strix Halo).
-- **Accuracy.** Generated models are checked end to end against llama.cpp on the same weights. Deeper tests
-  (perplexity, task benchmarks, long context) are still to come.
+- **One quantization: Q4_K_M.** Every experiment used Q4_K_M GGUFs. We still need to find out how well the approach
+  generalizes to other quantizations.
+- **One platform: Ryzen AI Halo.** Every model was converted and measured on Ryzen AI Halo (Strix Halo). We still need
+  to see how the approach extends to other hardware architectures.
+- **Accuracy: beyond llama.cpp parity.** Today a generated model is checked end to end against llama.cpp on the same
+  weights. That shows the two agree, not that either is accurate. We still need deeper accuracy tests, such as
+  perplexity and task benchmarks, and checks at long context.
 
 ## Learn more
 
