@@ -19,8 +19,11 @@
   devlab_bench.py check OUT [--steps card|llama]
       Exit 1 unless every step of the job's summary.json passed (with --steps: only Loom's steps, or only llama.cpp's).
   devlab_bench.py ingest --skills DIR --repo ORG/NAME --revision SHA --out OUT --run ID --url URL --llamacpp BUILD
+                  [--memory-bytes N]
       make_info.py perf on the job's files, make_info.py build --from-info, render_card.py, and a card-only upload
       (README.md, info.json, REPORT.md) on top of SHA: refused if the repo moved since (its new programs get a new job).
+      model.json goes with them when make_info.py build only added device presets (chat-16gb); --memory-bytes (the
+      bench's budget) replaces a card.memory_bytes make_info.py refuses as the old build's.
 """
 import argparse
 import datetime
@@ -288,6 +291,33 @@ def one(pattern):
     return got[0]
 
 
+def presets_only_added(before, after):
+    """None when after is before plus new presets that serve an existing preset's service, variant and programs (make_info.py
+    build's device presets, e.g. chat-16gb from loom-skills' fleet/devices files: execution settings only, nothing the lock or
+    the programs cover); else what else changed."""
+    if {k: v for k, v in after.items() if k != "presets"} != {k: v for k, v in before.items() if k != "presets"}:
+        return "outside presets"
+    old, new = before.get("presets") or {}, after.get("presets") or {}
+    changed = sorted(k for k in old if new.get(k) != old[k])
+    if changed:
+        return f"presets {', '.join(changed)} changed or removed"
+    keys = lambda p: (p.get("service"), p.get("variant"), p.get("programs"))
+    odd = sorted(k for k in new.keys() - old.keys() if keys(new[k]) not in {keys(p) for p in old.values()})
+    return f"new presets {', '.join(odd)} serve something no existing preset does" if odd else None
+
+
+def stale_memory_bytes(cl, pkg, memory_bytes):
+    """["--memory-bytes", N] when make_info.py build would refuse the card's card.memory_bytes as the old build's (its gates
+    measured other programs), with N the budget this bench ran with; else []."""
+    info = json.load(open(os.path.join(pkg, "info.json"), encoding="utf-8"))
+    measured = {g["programs_sha256"] for d in (info.get("devices") or {}).values() for g in (d.get("gates") or {}).values()
+                if g.get("programs_sha256")}
+    if not (info.get("card") or {}).get("memory_bytes") or not measured or cl.programs_sha256(pkg) in measured:
+        return []
+    print(f"card.memory_bytes {info['card']['memory_bytes']} is the old build's: --memory-bytes {memory_bytes}, this bench's budget")
+    return ["--memory-bytes", str(memory_bytes)]
+
+
 def cmd_ingest(a):
     from huggingface_hub import CommitOperationAdd, HfApi, snapshot_download
     api = HfApi()
@@ -323,9 +353,13 @@ def cmd_ingest(a):
         "--device", os.path.join(out, "device.json"), "--hrx-loom", os.path.join(out, "hrx.json"),
         "--baseline-version", f"llamacpp-rocm/{a.llamacpp}", "--baseline-args", open(args_file).read().strip(),
         "--fetched-programs", open(os.path.join(out, "programs_sha256.txt")).read().strip(), "--gpu", GPU, "-o", ev)
-    run(py, os.path.join(card, "make_info.py"), "build", pkg, "--from-info", os.path.join(pkg, "info.json"), "--evidence", ev)
-    if open(os.path.join(pkg, "model.json"), "rb").read() != model_before:
-        sys.exit("make_info.py build changed model.json: a card-only upload would not match its package; not uploaded")
+    run(py, os.path.join(card, "make_info.py"), "build", pkg, "--from-info", os.path.join(pkg, "info.json"), "--evidence", ev,
+        *stale_memory_bytes(card_lib(a.skills), pkg, a.memory_bytes))
+    model_changed = open(os.path.join(pkg, "model.json"), "rb").read() != model_before
+    if model_changed:
+        why = presets_only_added(json.loads(model_before), json.load(open(os.path.join(pkg, "model.json"), encoding="utf-8")))
+        if why:
+            sys.exit(f"make_info.py build changed model.json ({why}): a card-only upload would not match its package; not uploaded")
     run(py, os.path.join(card, "render_card.py"), pkg)
     if loom_next:
         p = os.path.join(pkg, "README.md")
@@ -335,7 +369,8 @@ def cmd_ingest(a):
         print(f"not uploaded (--no-upload): the card is in {pkg}")
         return
     ops = [CommitOperationAdd(path_in_repo=f, path_or_fileobj=os.path.join(pkg, f))
-           for f in ("README.md", "info.json", "REPORT.md") if os.path.exists(os.path.join(pkg, f))]
+           for f in ("README.md", "info.json", "REPORT.md") + (("model.json",) if model_changed else ())
+           if os.path.exists(os.path.join(pkg, f))]
     c = api.create_commit(a.repo, ops, parent_commit=a.revision,
                           commit_message="Strix Halo performance (DevLab)",
                           commit_description=f"devlab_perf.sh job {a.url}, ingested with make_info.py perf --source-kind devlab.")
@@ -362,6 +397,8 @@ def main():
     i = sub.add_parser("ingest")
     for k in ("--skills", "--repo", "--revision", "--out", "--run", "--url", "--llamacpp"):
         i.add_argument(k, required=True)
+    i.add_argument("--memory-bytes", type=int, default=DEFAULT_MEMORY,
+                   help="the bench's loom-serve budget: card.memory_bytes when the card's is the old build's")
     i.add_argument("--no-upload", action="store_true", help="write the card locally only (a test of the ingest)")
     a = ap.parse_args()
     {"schedule": cmd_schedule, "experiment": cmd_experiment, "check": cmd_check, "ingest": cmd_ingest}[a.cmd](a)
