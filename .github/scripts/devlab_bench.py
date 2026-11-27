@@ -12,6 +12,8 @@
       Reference set first, then target set, by name. Dispatches devlab-bench-model.yml for up to --max
       cards, fewer while earlier runs still wait for a runner (one runner per card: at most --max runs waiting and at
       most --limit runs not finished, so never more than --limit DevLab runners taken).
+      --force A,B: those cards are started even when their failures would block them (still not when their programs are
+      measured or a run is queued or running), ahead of the others; one that gets no slot is listed, to force again.
   devlab_bench.py experiment --repo ORG/NAME --revision SHA --memory-bytes N --llamacpp BUILD --fast 0|1 --drafted 0|1
                   [--llama-spec matched|none|ARGS] -o EXP.json
       The devlab_perf.sh experiment of one card: loom-fleet reference/publish.md step 3, the standard card job. A card
@@ -225,20 +227,21 @@ def cmd_schedule(a):
     active = sum(r["status"] != "completed" for rs in runs.values() for r in rs)
     busy = {repo for repo, _ in in_flight}
     states = failure_states(runs, datetime.datetime.now(datetime.timezone.utc))
+    force = {f"{ORG}/{r.split('/')[-1]}" for r in (a.force or "").replace(" ", "").split(",") if r}
     need, skipped, retried = [], [], {}
-    for repo, (rank, _) in sorted(cards.items(), key=lambda kv: (kv[1][0], kv[0].lower())):
+    for repo, (rank, _) in sorted(cards.items(), key=lambda kv: (kv[0] not in force, kv[1][0], kv[0].lower())):
         c = cache.get(repo)
         if not c or not c["programs"] or c["programs"] in c["measured"]:
             continue
         state, why = states.get((repo, c["programs"][:16]), (None, None))
         if repo in busy:
             skipped.append((repo, "queued or running"))
-        elif state in ("blocked", "wait"):
+        elif state in ("blocked", "wait") and repo not in force:
             skipped.append((repo, why))
         else:
             need.append(repo)
-            if state == "retry":
-                retried[repo] = why
+            if state:
+                retried[repo] = f"forced: {why}" if repo in force and state != "retry" else why
     slots = max(0, min(a.max - waiting, a.limit - active))
     pick = need[:slots]
     nm, fallback = nightly(a.skills), llamacpp_fallback(a.skills)
@@ -255,6 +258,13 @@ def cmd_schedule(a):
         if not a.dry_run:
             gh(f"actions/workflows/{WORKFLOW}/dispatches", "POST", {"ref": a.ref, "inputs": inputs})
     lines += [f"- skipped {repo}: {why}" for repo, why in skipped]
+    waiting_forced = [r for r in need[slots:] if r in force]
+    if waiting_forced:
+        lines.append(f"- forced but no slot this round (dispatch again with the same --force): {', '.join(waiting_forced)}")
+    for repo in sorted(force - set(need) - {r for r, _ in skipped}):
+        c = cache.get(repo)
+        lines.append(f"- forced {repo}: not started, " + ("not a tagged card on the Hub" if repo not in cards else
+                     "its current programs are already measured" if c and c["programs"] in c["measured"] else "no programs"))
     print("\n".join(lines))
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         open(os.environ["GITHUB_STEP_SUMMARY"], "a").write("\n".join(lines) + "\n")
@@ -386,6 +396,8 @@ def main():
     s.add_argument("--skills", required=True); s.add_argument("--max", type=int, default=10)
     s.add_argument("--limit", type=int, default=20)
     s.add_argument("--cache"); s.add_argument("--ref", default="main"); s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--force", help="comma-separated loom-draft repos started even when earlier runs on their current programs "
+                                   "failed (still not when measured, queued or running); first in line")
     e = sub.add_parser("experiment")
     e.add_argument("--repo", required=True); e.add_argument("--revision", required=True)
     e.add_argument("--memory-bytes", type=int, required=True); e.add_argument("--llamacpp", required=True)
