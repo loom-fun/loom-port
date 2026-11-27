@@ -10,9 +10,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/styles.css?v=4">
+  <link rel="stylesheet" href="assets/styles.css?v=5">
   <script src="assets/report-data.js?v=3"></script>
-  <script src="assets/navbar.js?v=3"></script>
+  <script src="assets/navbar.js?v=4"></script>
   <script src="assets/footer.js?v=3"></script>
 </head>
 <body data-page="report">
@@ -34,10 +34,72 @@
       </div>
     </section>
 
+    <section class="sec" id="how">
+      <div class="wrap">
+        <div class="sec-head">
+          <div class="sec-idx"><b>01</b> / how it works</div>
+          <div>
+            <h2>How it works.</h2>
+          </div>
+        </div>
+        <div class="how">
+          <div>
+            <h3>Reliable generation</h3>
+            <svg class="dg" viewBox="0 0 460 190" role="img" aria-label="The GGUF header is broken into requirement units, each checked against the reference set, then the package is generated">
+              <defs><marker id="dgA1" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="ah" d="M0,0 L8,4 L0,8 z"/></marker></defs>
+              <rect x="8" y="70" width="80" height="50"/><text class="t" x="48" y="92" text-anchor="middle">GGUF</text><text x="48" y="108" text-anchor="middle">header</text>
+              <path d="M88,95 L116,33" marker-end="url(#dgA1)"/><path d="M88,95 L116,73" marker-end="url(#dgA1)"/><path d="M88,95 L116,113" marker-end="url(#dgA1)"/><path d="M88,95 L116,153" marker-end="url(#dgA1)"/>
+              <rect x="118" y="20" width="124" height="26"/><text x="180" y="37" text-anchor="middle">arch</text>
+              <rect x="118" y="60" width="124" height="26"/><text x="180" y="77" text-anchor="middle">tensor roles</text>
+              <rect x="118" y="100" width="124" height="26"/><text x="180" y="117" text-anchor="middle">weight fmt·shape</text>
+              <rect x="118" y="140" width="124" height="26"/><text x="180" y="157" text-anchor="middle">metadata keys</text>
+              <text class="okc" x="256" y="37" text-anchor="middle">✓</text><text class="okc" x="256" y="77" text-anchor="middle">✓</text><text class="okc" x="256" y="117" text-anchor="middle">✓</text><text class="okc" x="256" y="157" text-anchor="middle">✓</text>
+              <rect class="ref" x="270" y="14" width="80" height="158"/><text class="t" x="310" y="84" text-anchor="middle">reference</text><text class="t" x="310" y="99" text-anchor="middle">set</text><text class="s" x="310" y="116" text-anchor="middle">validated</text><text class="s" x="310" y="129" text-anchor="middle">on hardware</text>
+              <path d="M350,95 L366,95" marker-end="url(#dgA1)"/>
+              <rect class="ok" x="368" y="70" width="84" height="50"/><text class="t" x="410" y="92" text-anchor="middle">Loom</text><text x="410" y="108" text-anchor="middle">package</text>
+              <text class="s" x="410" y="138" text-anchor="middle">seconds · no LLM</text>
+            </svg>
+            <p>We maintain a small reference set of reference models, each validated using real hardware (kernel tests, and end-to-end correctness checks against llama.cpp). When we want to convert a new model to loom, we breakup the target model into requirement units read from its GGUF header: the architecture, each tensor role, each weight, its format and shape, and the structural metadata keys (sliding window, softcap, ssm.*, ...). If every unit already appears in some reference model, the package is generated on the spot, in seconds and with no LLM.</p>
+          </div>
+          <div>
+            <h3>Re-Specialization</h3>
+            <svg class="dg" viewBox="0 0 460 190" role="img" aria-label="A unit that differs only in sizes or settings is re-specialized; a new unit stops the conversion">
+              <defs><marker id="dgA2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="ah" d="M0,0 L8,4 L0,8 z"/></marker></defs>
+              <rect x="8" y="70" width="120" height="50"/><text class="t" x="68" y="92" text-anchor="middle">Q4_K</text><text x="68" y="108" text-anchor="middle">2048 × 11008</text>
+              <text class="s" x="68" y="140" text-anchor="middle">validated:</text><text class="s" x="68" y="153" text-anchor="middle">3584 × 18944</text>
+              <path d="M128,95 L160,95 L160,45 L260,45" marker-end="url(#dgA2)"/>
+              <path d="M160,95 L160,145 L260,145" marker-end="url(#dgA2)"/>
+              <text class="s" x="211" y="38" text-anchor="middle">sizes / settings</text>
+              <text class="s" x="211" y="138" text-anchor="middle">unit is new</text>
+              <rect class="ok" x="262" y="20" width="190" height="50"/><text class="t okc" x="357" y="41" text-anchor="middle">re-specialize</text><text class="s" x="357" y="58" text-anchor="middle">validated kernel/settings</text>
+              <rect class="bad" x="262" y="120" width="190" height="50"/><text class="t badc" x="357" y="141" text-anchor="middle">stop</text><text class="s" x="357" y="158" text-anchor="middle">new arch, role, key, format</text>
+            </svg>
+            <p>When a unit differs only in its sizes or settings (for example, a Q4_K weight of 2048 × 11008 when the validated Q4_K weights are 3584 × 18944, or a 2048-token sliding window when the validated models use 1024 and 4096), we re-specialize the validated kernel/settings. We stop when a unit is new, meaning an architecture, tensor role, metadata key or weight format that no reference model has.</p>
+          </div>
+          <div>
+            <h3>Feedback Loop</h3>
+            <svg class="dg" viewBox="0 0 460 190" role="img" aria-label="Top Hugging Face models are tracked, updated ones benchmarked, re-specialization gaps found and turned into PRs to the compiler">
+              <defs><marker id="dgA3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="ah" d="M0,0 L8,4 L0,8 z"/></marker></defs>
+              <rect x="8" y="20" width="180" height="46"/><text class="t" x="98" y="40" text-anchor="middle">top HF models</text><text class="s" x="98" y="56" text-anchor="middle">tracked</text>
+              <rect x="272" y="20" width="180" height="46"/><text class="t" x="362" y="40" text-anchor="middle">updated models</text><text class="s" x="362" y="56" text-anchor="middle">auto-benchmarked</text>
+              <rect x="272" y="124" width="180" height="46"/><text class="t" x="362" y="144" text-anchor="middle">gap check</text><text class="s" x="362" y="160" text-anchor="middle">re-specialization gaps</text>
+              <rect class="ok" x="8" y="124" width="180" height="46"/><text class="t" x="98" y="144" text-anchor="middle">PR → compiler</text><text class="s" x="98" y="160" text-anchor="middle">gaps fixed</text>
+              <path d="M188,43 L270,43" marker-end="url(#dgA3)"/>
+              <path d="M362,66 L362,122" marker-end="url(#dgA3)"/>
+              <path d="M272,147 L190,147" marker-end="url(#dgA3)"/>
+              <path d="M98,124 L98,68" marker-end="url(#dgA3)"/>
+              <text class="s" x="230" y="99" text-anchor="middle">continuous</text>
+            </svg>
+            <p>We keep track of the top hundreds of models on Hugging Face. Models that recently got updated are automatically benchmarked. Another automation constantly checks for gaps that may arrise from the respecialization of kernels/settings, and turns those back into PRs targeting the compiler.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="sec" id="strategy">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>01</b> / strategy</div>
+          <div class="sec-idx"><b>02</b> / strategy</div>
           <div>
             <h2>What it costs a user to run a model.</h2>
             <p>With agentic generation, anything not already on Hugging Face costs an agent run. With programmatic generation, every known architecture, including new sizes, quantizations and fine-tunes, is built in seconds during download. Only a new architecture still needs an agent, which extends the generator once for everyone.</p>
@@ -60,7 +122,7 @@
     <section class="sec" id="criteria">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>02</b> / criteria</div>
+          <div class="sec-idx"><b>03</b> / criteria</div>
           <div>
             <h2>When the strategy is feasible.</h2>
             <p>The four success criteria from the report, each checked against the latest data. The proof of concept has to show at least 80% of llama.cpp's model coverage, with a path to 95-100%.</p>
@@ -73,7 +135,7 @@
     <section class="sec" id="reference">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>03</b> / reference set</div>
+          <div class="sec-idx"><b>04</b> / reference set</div>
           <div>
             <h2>Every loom-fun model comes out of the generator unchanged.</h2>
             <p>The reference set is the 57 models validated on a GPU: the 52 published on loom-fun and 5 that loom-next validated itself. <code>evaluate</code> rebuilds each one from its GGUF header and compares every kernel with the validated package. A loom-draft card whose kernels are loom-fun's carries loom-fun's Strix Halo measurement; one that differs is measured again on DevLab by <code>devlab-bench</code>.</p>
@@ -86,7 +148,7 @@
     <section class="sec" id="coverage">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>04</b> / coverage</div>
+          <div class="sec-idx"><b>05</b> / coverage</div>
           <div>
             <h2>How much of the target set builds with no LLM.</h2>
             <p id="covLede">The target set is the 500 most-used chat LLMs on Hugging Face with a Q4_K_M GGUF that fits a 128 GB machine. Each model goes through <code>port</code>. A model is ported when <code>port</code> builds it with a full tokenizer, using only what the reference set covers. It isn't proven on a GPU until it runs there.</p>
@@ -99,7 +161,7 @@
     <section class="sec" id="time">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>05</b> / conversion time</div>
+          <div class="sec-idx"><b>06</b> / conversion time</div>
           <div>
             <h2>Seconds per model, on a Strix Halo.</h2>
             <p>The whole target set is ported on a DevLab Strix Halo runner, 10 models at a time, as in the original experiment. A port reads only the GGUF header and builds the package. No GPU is used and no weights are downloaded, so the time fits inside a model download.</p>
@@ -112,7 +174,7 @@
     <section class="sec" id="faq">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>06</b> / how and what's open</div>
+          <div class="sec-idx"><b>07</b> / how and what's open</div>
           <div>
             <h2>What made it work, and what's left.</h2>
           </div>
