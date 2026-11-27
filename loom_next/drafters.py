@@ -7,7 +7,8 @@
 (header only, like the model's own GGUF), at the measured depth and gates. Kind "none" was measured too: it turns off the
 MTP block build.py would otherwise draft with. A model without an entry gets build.py's default (its MTP block, else no
 drafter). `drafters --import-corpus` re-reads the drafter blocks of the packages loom-fun published (corpus/headers/<slug>/
-llm_config.json), where an optimizer measured them; nothing else reads corpus/.
+llm_config.json), where an optimizer measured them; nothing else reads corpus/. It keeps the entries of repos corpus/ no
+longer holds: loom-fun measured them too, for models since dropped from the reference set.
 """
 import json
 import os
@@ -71,9 +72,10 @@ def entry_of(slug, pcfg):
 
 
 def import_corpus():
-    """Every published drafter block of corpus/, keyed by the GGUF repo the package was built from."""
+    """Every published drafter block of corpus/, keyed by the GGUF repo the package was built from, over the entries
+    drafters.json already has."""
     from . import corpus
-    models = {}
+    models = dict(load()["models"])
     for slug, m in sorted(corpus.models().items()):
         if m["source"] != "loom-fun":
             continue
