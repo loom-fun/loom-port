@@ -97,16 +97,17 @@ verdict : NO LLM - build, then the golden/e2e check (every kernel has a validate
 ### Setup
 
 ```bash
-git clone https://github.com/loom-fun/loom-next && cd loom-next
-pip install gguf numpy tokenizers jinja2 huggingface_hub requests
+pip install git+https://github.com/loom-fun/loom-next
 ```
 
-All commands run from the repo root.
+This installs the `loom-next` command, enough for `triage` and `port` from any folder. `evaluate`, `record` and
+`support --refresh` read `corpus/`, so run those from a clone installed with `pip install -e .` (or as
+`python -m loom_next` from the repo root, without installing).
 
 ### Check a model (no build)
 
 ```bash
-python -m loom_next triage unsloth/Qwen3-32B-GGUF
+loom-next triage unsloth/Qwen3-32B-GGUF
 ```
 
 This shows how much is already done and whether an LLM is needed.
@@ -114,11 +115,13 @@ This shows how much is already done and whether an LLM is needed.
 ### Port a model
 
 ```bash
-python -m loom_next port bartowski/Qwen2.5-3B-Instruct-GGUF --quant Q4_K_M
+loom-next port bartowski/Qwen2.5-3B-Instruct-GGUF
 ```
 
 The package is written to `out/<repo>-loom`. Options:
 
+* `--quant Q` picks the GGUF quant. The default is Q4_K_M, or the quant `loom_next/drafters.json` measured the repo
+  with.
 * `--out DIR` sets the output folder.
 * `--weights FILE.gguf` adds the real weights. Without it, the package contains a header-only placeholder.
 * `--tokenizer FILE` uses a specific `tokenizer.json`. By default it is generated from the GGUF's own vocabulary with
@@ -131,7 +134,7 @@ The package is written to `out/<repo>-loom`. Options:
 A model whose GGUF repo has an entry in `loom_next/drafters.json` is built with the drafter measured for it: a DFlash
 drafter or a Gemma 4 assistant from another repo (only its header is read; `port` prints where the real file is), or
 the GGUF's own MTP block, at the measured depth. Any other model gets build.py's default: its MTP block if the GGUF has
-one, else no speculative decoding. `python -m loom_next drafters` lists the entries; `drafters --import-corpus`
+one, else no speculative decoding. `loom-next drafters` lists the entries; `drafters --import-corpus`
 re-reads them from the loom-fun packages in `corpus/`.
 
 ### Add an architecture
@@ -141,15 +144,15 @@ hardware: the loom-fun packages, and the models loom-next validated itself. Once
 architecture, validate one or more of its models with the real weights and record them:
 
 ```bash
-python -m loom_next port unsloth/LFM2-1.2B-GGUF --weights LFM2-1.2B-Q4_K_M.gguf --unvalidated --out work
+loom-next port unsloth/LFM2-1.2B-GGUF --weights LFM2-1.2B-Q4_K_M.gguf --unvalidated --out work
 # on the GPU: the kernel unit tests (make_kernel_tests.py + run_kernel_tests.sh) and the loom-benchmark gates vs llama.cpp
-python -m loom_next record work --kernel-tests ktest.log --gates gates.log
+loom-next record work --kernel-tests ktest.log --gates gates.log
 ```
 
 `record` refuses unless every kernel test passed and the gates report `GATES PASS`. It adds the model to
 `loom_next/support.json`, the one list of validated models, with its requirement units and the evidence, and saves its
 header dumps and its package's kernels in `corpus/headers/<slug>/`. From then on, `port` builds other models of the
-architecture without stopping, and `evaluate` rebuilds it with the published models. `python -m loom_next support`
+architecture without stopping, and `evaluate` rebuilds it with the published models. `loom-next support`
 lists the validated models; `support --refresh` recomputes their units from `corpus/headers/` and the published
 models' expected kernels from their packages on Hugging Face, at the revision each entry pins (after moving a model to
 a newer revision).
@@ -231,8 +234,8 @@ folder `/docs`, which has to be enabled once in the repo settings.
 ### Reproduce the evaluation
 
 ```bash
-python -m loom_next evaluate              # each model built exactly as port would build it
-python -m loom_next evaluate --use all    # with every validated input: the regression check, 43/43
+loom-next evaluate              # each model built exactly as port would build it
+loom-next evaluate --use all    # with every validated input: the regression check, 43/43
 ```
 
 Both rebuild the reference set, every model of `loom_next/support.json`: the 27 published ones and the 16 ports

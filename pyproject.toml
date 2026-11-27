@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "loom-next"
+version = "0.1.0"
+description = "Port GGUF models to Loom with the package generator alone, and stop where it can't be trusted."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["gguf", "numpy", "tokenizers", "jinja2", "huggingface_hub", "requests"]
+
+[project.scripts]
+loom-next = "loom_next.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["loom_next*"]
+namespaces = true
+
+# recursive from the root: directories named after models (Qwen2.5-...) aren't importable packages
+[tool.setuptools.package-data]
+loom_next = ["**/*.json", "**/*.loom", "**/*.md", "**/*.sh", "**/*.patch", "**/*.gz"]

@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/styles.css?v=10">
+  <link rel="stylesheet" href="assets/styles.css?v=15">
   <script src="assets/report-data.js?v=6"></script>
   <script src="assets/navbar.js?v=7"></script>
   <script src="assets/footer.js?v=3"></script>
@@ -28,7 +28,15 @@
             We explore the alternative: can we create an engine that converts most GGUFs to loom files end-to-end while still being faster than llama.cpp? Here we show you a proof of concept that does just that and how you can build your own model factory.</p>
         </div>
         <div>
-          <ol class="hero-steps hero-figs" id="heroFigs"></ol>
+          <ol class="hero-steps hero-figs" id="heroFigs">
+            <li class="hero-cmd">
+              <div class="hs-n">convert<b>yours</b></div>
+              <div class="hs-body">
+                <p><a href="https://github.com/loom-fun/loom-next#setup" target="_blank" rel="noopener"><code>pip install loom-next</code></a>, then run</p>
+                <div class="code"><pre>loom-next port &lt;your-checkpoint&gt;</pre></div>
+              </div>
+            </li>
+          </ol>
           <div class="stamp" id="stamp"></div>
         </div>
       </div>
@@ -187,6 +195,6 @@
   </main>
 
   <div class="footer-placeholder"></div>
-  <script src="assets/report.js?v=11"></script>
+  <script src="assets/report.js?v=12"></script>
 </body>
 </html>
