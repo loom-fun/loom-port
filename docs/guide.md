@@ -234,7 +234,9 @@ works on the issue unattended, following `.github/claude/build-issue.md`. That f
 the rules for growing the repo (support the unit, not the model; claim only what passed the kernel tests and gates on
 the GPU; keep `pytest` green), and a hard stop 3h50 after the workflow started. The workflow then pushes
 `claude/issue-N-RUN` and opens a PR. The PR is ready when Claude reports the issue complete, and a draft when the work
-is partial or ran out of time. If nothing was committed, the workflow comments on the issue with Claude's reasons. The
+is partial or ran out of time. If Claude declines (nothing committed, because the model can't be supported reusably),
+the workflow posts its reasons and closes the issue as not planned. A closed issue keeps `trending_issues.py` from opening
+the model again. The workflow comments on the issue as soon as it is triggered, before a DevLab runner is free. The
 label is removed at the end, so adding it again starts over. `gh workflow run build-issue.yml -f issue=N` does the same.
 
 Claude Code signs in by workload identity federation: the job's GitHub OIDC token is exchanged for a short-lived
