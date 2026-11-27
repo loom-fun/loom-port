@@ -115,6 +115,13 @@ def port(a):
           f"{100 * s['new']:.0f}% new {s['new_units']}")
 
     kit = workspace.kit_of(arch)
+    header = gguf_header.parsed(dumps[main_name], gguf_header.CACHE)
+    if "messages" not in (header.get("tokenizer.chat_template") or ""):
+        src, tpl = hf.base_chat_template(a.repo)
+        if tpl:
+            with open(os.path.join(work, "base_chat_template.jinja"), "w", encoding="utf-8") as f:
+                f.write(tpl)
+            print(f"[2] the GGUF's chat template reads no messages: {src}'s is the fallback")
     cfg, warns = inspect_dumps(dumps, main_name, work)
     if cfg is None:
         if s["new_units"]:   # never validated: the generator can't read it, and port would stop for these anyway
@@ -129,7 +136,6 @@ def port(a):
     if todo:
         print("    --unvalidated: building anyway; validate the package on hardware, then `record` it")
 
-    header = gguf_header.parsed(dumps[main_name], gguf_header.CACHE)
     added = added_tokens(header)
     accepted = [added, added_tokens(header, (2, 3, 4))]
     tokens, merges = gguf_vocab(header)

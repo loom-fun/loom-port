@@ -28,6 +28,8 @@ SIZEY = re.compile(r"(block_count|context_length|embedding_length|feed_forward_l
                    r"original_context_length|nextn_predict_layers)$")
 # metadata llama.cpp reads but no graph uses (hparams.rope_finetuned)
 UNUSED = re.compile(r"rope\.scaling\.finetuned$")
+# metadata llama.cpp reads only for some architectures: written by old converters for others (Qwen1.5's qwen2 GGUFs)
+ONLY_FOR = {"use_parallel_residual": {"gptneox"}}
 
 
 def kv_value(e):
@@ -58,7 +60,7 @@ def units(d):
         if not k.startswith(arch + "."):
             continue
         sub = k[len(arch) + 1:]
-        if SIZEY.search(sub) or UNUSED.search(sub):
+        if SIZEY.search(sub) or UNUSED.search(sub) or arch not in ONLY_FOR.get(sub, {arch}):
             continue
         v = kv_value(e)
         if isinstance(v, (str, bool)):

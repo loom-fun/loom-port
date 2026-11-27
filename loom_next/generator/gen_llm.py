@@ -4031,11 +4031,12 @@ def ple_kernels():
     + embd_scale * per_layer_token_embd[id, l]) * combine_scale; and the per-layer gate
     pg[t] = gelu(pg[t]) * ple[t, layer]."""
     NL, PD = L, PLE["dim"]
-    assert PD == 256 and fmt_of("per_layer_token_embd.weight") in ("q5_k", "q4_k", "q6_k", "q8_0")
     tf = fmt_of("per_layer_token_embd.weight")
+    assert tf in ("q5_k", "q4_k", "q6_k", "q8_0") and PD % 32 == 0 and PD <= 256 and (PD == 256 or tf == "q8_0")
+    G = PD // 32   # lanes 0..G-1 each own 32 of a layer's PD values
     rowb = row_bytes(tf, NL * PD)
-    # a layer's 256 values: one K-quant superblock (group g of 8), or eight Q8_0 blocks (block g, group 0)
-    layer_bytes = FMT[tf] * (8 if tf == "q8_0" else 1)
+    # a layer's PD values: one K-quant superblock of 256 (group g of 8), or PD / 32 Q8_0 blocks (block g, group 0)
+    layer_bytes = FMT[tf] * (G if tf == "q8_0" else 1)
     return f"""
 kernel.def export("g_ple_prep") @g_ple_prep(%tokens: index) {{
   %c1 = index.constant 1 : index
@@ -4052,8 +4053,8 @@ kernel.def export("g_ple_prep") @g_ple_prep(%tokens: index) {{
   %lane = index.assume %lane_id [range(%lane_id, 0, 31)] : index
   %zero = index.constant 0 : offset
   %c0 = index.constant 0 : index
-  %c7 = index.constant 7 : index
-  %c8 = index.constant 8 : index
+  %c{G - 1} = index.constant {G - 1} : index
+  %c{G} = index.constant {G} : index
   %zero_f = scalar.constant 0.0 : f32
   %zero32 = vector.splatf 0.0 : vector<32xf32>
   %ids_view = buffer.view %ids[%zero] : buffer -> view<[%tokens]xi32>
@@ -4068,14 +4069,14 @@ kernel.def export("g_ple_prep") @g_ple_prep(%tokens: index) {{
   %row_origin = index.scale %id, %row_bytes : index, offset -> offset
   %sb_add = index.scale %layer, %sb_bytes : index, offset -> offset
   %sb_origin = index.add %row_origin, %sb_add : offset
-  %active = index.cmp ult, %lane, %c8 : index
-  %g_c = index.min %lane, %c7 : index
-  %g = index.assume %g_c [range(%g_c, 0, 7)] : index
-  %chunk = index.madd %layer, %c8, %g : index
-  %pp_view = buffer.view %pp[%zero] : buffer -> view<[%tokens]x{NL * 8}x32xf32>
+  %active = index.cmp ult, %lane, %c{G} : index
+  %g_c = index.min %lane, %c{G - 1} : index
+  %g = index.assume %g_c [range(%g_c, 0, {G - 1})] : index
+  %chunk = index.madd %layer, %c{G}, %g : index
+  %pp_view = buffer.view %pp[%zero] : buffer -> view<[%tokens]x{NL * G}x32xf32>
   %sel, %pv = scf.if %active -> (vector<32xf32>, vector<32xf32>) {{
 {"    %blk_bytes = index.constant 34 : offset" + chr(10) + "    %blk_add = index.scale %g, %blk_bytes : index, offset -> offset" + chr(10) + "    %blk_origin = index.add %sb_origin, %blk_add : offset" + chr(10) + "    %a = func.call @g_q8_0_values(%table, %blk_origin, %c0) : (buffer, offset, index) -> (vector<32xf32>)" if tf == "q8_0" else "    %a = func.call @g_" + tf + "_values(%table, %sb_origin, %g) : (buffer, offset, index) -> (vector<32xf32>)"}
-    %b = vector.load %pp_view[%token, %chunk, %c0] : view<[%tokens]x{NL * 8}x32xf32> -> vector<32xf32>
+    %b = vector.load %pp_view[%token, %chunk, %c0] : view<[%tokens]x{NL * G}x32xf32> -> vector<32xf32>
     scf.yield %a, %b : vector<32xf32>, vector<32xf32>
   }} else {{
     scf.yield %zero32, %zero32 : vector<32xf32>, vector<32xf32>
@@ -4092,8 +4093,8 @@ kernel.def export("g_ple_prep") @g_ple_prep(%tokens: index) {{
   %inv = scalar.rsqrtf %stable : f32
   %invs = vector.splat %inv : vector<32xf32>
   scf.if %active {{
-    %w_view = buffer.view %w[%zero] : buffer -> view<8x32xf32>
-    %wv = vector.load %w_view[%g, %c0] : view<8x32xf32> -> vector<32xf32>
+    %w_view = buffer.view %w[%zero] : buffer -> view<{G}x32xf32>
+    %wv = vector.load %w_view[%g, %c0] : view<{G}x32xf32> -> vector<32xf32>
     %nrm = vector.mulf %ps, %invs : vector<32xf32>
     %proj = vector.mulf %nrm, %wv : vector<32xf32>
     %escale = vector.splatf {PLE["embd_scale"]!r} : vector<32xf32>
@@ -4101,31 +4102,31 @@ kernel.def export("g_ple_prep") @g_ple_prep(%tokens: index) {{
     %both = vector.addf %proj, %se : vector<32xf32>
     %cscale = vector.splatf {PLE["combine_scale"]!r} : vector<32xf32>
     %res = vector.mulf %both, %cscale : vector<32xf32>
-    %ple_view = buffer.view %ple[%zero] : buffer -> view<[%tokens]x{NL * 8}x32xf32>
-    vector.store %res, %ple_view[%token, %chunk, %c0] : vector<32xf32>, view<[%tokens]x{NL * 8}x32xf32>
+    %ple_view = buffer.view %ple[%zero] : buffer -> view<[%tokens]x{NL * G}x32xf32>
+    vector.store %res, %ple_view[%token, %chunk, %c0] : vector<32xf32>, view<[%tokens]x{NL * G}x32xf32>
   }}
   kernel.return
 }}
 
 kernel.def export("g_ple_gate") @g_ple_gate(%tokens: index) {{
   %c1 = index.constant 1 : index
-  %c256 = index.constant 256 : index
-  kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c256, %c1, %c1) : index
+  %c{PD} = index.constant {PD} : index
+  kernel.launch.config workgroups(%tokens, %c1, %c1) workgroup_size(%c{PD}, %c1, %c1) : index
 }} launch(%tokens_arg: index, %layer_arg: index, %pg: buffer, %ple: buffer) {{
   %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 8192)] : index
   %layer = index.assume %layer_arg [range(%layer_arg, 0, {NL - 1})] : index
   %token_id = kernel.workgroup.id<x> : index
   %token = index.assume %token_id [lt(%token_id, %tokens)] : index
   %lane_id = kernel.workitem.id<x> : index
-  %lane = index.assume %lane_id [range(%lane_id, 0, 255)] : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, {PD - 1})] : index
   %zero = index.constant 0 : offset
-  %pg_view = buffer.view %pg[%zero] : buffer -> view<[%tokens]x256xf32>
-  %ple_view = buffer.view %ple[%zero] : buffer -> view<[%tokens]x{NL}x256xf32>
-  %x = view.load %pg_view[%token, %lane] : view<[%tokens]x256xf32> -> f32
+  %pg_view = buffer.view %pg[%zero] : buffer -> view<[%tokens]x{PD}xf32>
+  %ple_view = buffer.view %ple[%zero] : buffer -> view<[%tokens]x{NL}x{PD}xf32>
+  %x = view.load %pg_view[%token, %lane] : view<[%tokens]x{PD}xf32> -> f32
 {gelu_scalar("gx", "x", "  ")}
-  %m = view.load %ple_view[%token, %layer, %lane] : view<[%tokens]x{NL}x256xf32> -> f32
+  %m = view.load %ple_view[%token, %layer, %lane] : view<[%tokens]x{NL}x{PD}xf32> -> f32
   %r = scalar.mulf %gx, %m : f32
-  view.store %r, %pg_view[%token, %lane] : f32, view<[%tokens]x256xf32>
+  view.store %r, %pg_view[%token, %lane] : f32, view<[%tokens]x{PD}xf32>
   kernel.return
 }}
 """
