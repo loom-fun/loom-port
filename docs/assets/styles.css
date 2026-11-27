@@ -240,6 +240,8 @@ svg.chart { display: block; width: 100%; height: auto; font-family: var(--mono);
 .chart .med { stroke: var(--hi); stroke-width: 2; }
 .chart .pt { fill: var(--hi); cursor: pointer; transition: opacity .12s; }
 .chart .pt-lo { fill: var(--bg); stroke: var(--dim); stroke-width: 1.2; }
+.c-strip .pt { opacity: .45; }
+.c-strip .pt:hover { opacity: 1; }
 .chart .sc-loom { fill: var(--hi); }
 .chart .sc-ref { fill: var(--bg); stroke: var(--dim); stroke-width: 1.2; }
 .chart .sc-link { stroke: var(--line-3); stroke-width: 1.2; }

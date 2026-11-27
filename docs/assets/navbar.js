@@ -9,9 +9,9 @@ function createNavbar() {
         <nav class="nav-links">
           ${link('#how', 'How it works')}
           ${link('#models', 'Models')}
+          ${link('#speedup', 'Speedup')}
           ${link('#strategy', 'Strategy')}
           ${link('#criteria', 'Criteria')}
-          ${link('#reference', 'Reference set')}
           ${link('#coverage', 'Coverage')}
           ${link('#time', 'Conversion time')}
         </nav>
