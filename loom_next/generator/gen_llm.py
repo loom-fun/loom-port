@@ -6752,10 +6752,12 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
             kind = (" (sliding)" if i in sliding else " (global)") + ("" if own else f" (KV of layer {owner})")
             T = [f"  // ---- layer {i}{kind}\n  scf.if %gemm {{\n    kernel.launch @g_row_scale_f16[%t](%t, %nH, %h, %s_h, %h16) : [index](index, index, buffer, buffer, buffer)\n  }}\n",
                  f"  %layer_{i} = index.constant {attn_ordinal[owner]} : index\n  %sliding_{i} = scalar.constant {1 if i in sliding else 0} : i32\n  %rope_{i} = scalar.constant {0 if i in nope else 1} : i32\n  %store_{i} = scalar.constant {1 if own else 0} : i32\n  %pl_{i} = index.constant {i} : index\n"]
+            # a KV-shared layer stores no K, so its K norm is unread: GGUFs from newer llama.cpp drop it (with attn_k / attn_v)
+            kn_own = own or nm("attn_k_norm") in TENS
             T += [par("w_gate", "ffn_gate"), par("w_up", "ffn_up"), par("w_down", "ffn_down"),
                   par("ffn_norm", FFN_NORM, f"view<{H}xf32>"), par("wq", "attn_q"), par("wo", "attn_output"),
-                  par("q_norm", "attn_q_norm", f"view<{d}xf32>"), par("k_norm", "attn_k_norm", f"view<{d}xf32>"),
-                  par("post_attn", "post_attention_norm", f"view<{H}xf32>"), par("post_ffn", "post_ffw_norm", f"view<{H}xf32>")]
+                  par("q_norm", "attn_q_norm", f"view<{d}xf32>")] + ([par("k_norm", "attn_k_norm", f"view<{d}xf32>")] if kn_own else []) \
+                + [par("post_attn", "post_attention_norm", f"view<{H}xf32>"), par("post_ffn", "post_ffw_norm", f"view<{H}xf32>")]
             # Gemma-4 12B/26B/31B global layers have no attn_v: V is the raw K projection (llama.cpp: Vcur = Kcur), which
             # g_qk_rope_store reads before K's norm and RoPE and V-norms like any V
             v_is_k = own and nm("attn_v") not in TENS
@@ -6771,7 +6773,7 @@ command.def public @llm_advance() launch(%weights: buffer, %residual: buffer, %m
                 if not v_is_k:
                     T.append("  " + lin(fmt_of(nm("attn_v")), "%h", "%s_h", f"%wv_{i}", sz("attn_v"), "%v", "%nH", nkv, H) + "\n")
             nty = f"view<{d}xf32>"
-            T.append(f"""  kernel.launch @g_qk_rope_store_d{d}[%t](%t, %layer_{i}, %rope_{i}, %store_{i}, %context, %pool, %q, %k, {"%k" if v_is_k else "%v"}, %q_norm_{i}, %k_norm_{i}, %info, %origins, %arena) : [index](index, index, i32, i32, index, index, buffer, buffer, buffer, {nty}, {nty}, buffer, buffer, buffer)
+            T.append(f"""  kernel.launch @g_qk_rope_store_d{d}[%t](%t, %layer_{i}, %rope_{i}, %store_{i}, %context, %pool, %q, %k, {"%k" if v_is_k else "%v"}, %q_norm_{i}, %k_norm_{i if kn_own else owner}, %info, %origins, %arena) : [index](index, index, i32, i32, index, index, buffer, buffer, buffer, {nty}, {nty}, buffer, buffer, buffer)
   scf.if %gemm {{
 """)
             if d == DSWA or FLASH512:   # flash2 (head_dim 256) on uniform tiles, split-K for the listed rest
