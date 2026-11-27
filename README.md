@@ -17,6 +17,12 @@
 
 ---
 
+> [!IMPORTANT]
+> **This project is an experiment, not a product.** It roughly explores the feasibility of, and the different ways in
+> which, a lookup-and-specialize compiler can be built. It is not aimed at becoming the central Loom compiler, but at
+> serving as a reference design others can use and iterate on. We encourage you to fork it and build your own
+> variations.
+
 [Loom](https://loom-fun.dev) is an MLIR-like intermediate representation that is very friendly to LLMs. Loom models
 are often significantly faster than llama.cpp, but each one usually takes an AI agent hours to port.
 
@@ -70,15 +76,15 @@ chat    : derived from the template, every probe OK or unsupported by it
 verdict : NO LLM - build, then the golden/e2e check (every kernel has a validated twin)
 ```
 
-## Status
+## Limitations
 
-loom-next is an experiment, not a product: a reference design for a lookup-and-specialize compiler that others can
-fork and build on. Current limits:
-
-- **One quantization.** Every experiment used Q4_K_M GGUFs.
-- **One platform.** Models were converted and measured on Ryzen AI Halo (Strix Halo).
-- **Accuracy.** Generated models are checked end to end against llama.cpp on the same weights. Deeper tests
-  (perplexity, task benchmarks, long context) are still to come.
+- **One quantization: Q4_K_M.** Every experiment used Q4_K_M GGUFs. We still need to find out how well the approach
+  generalizes to other quantizations.
+- **One platform: Ryzen AI Halo.** Every model was converted and measured on Ryzen AI Halo (Strix Halo). We still need
+  to see how the approach extends to other hardware architectures.
+- **Accuracy: beyond llama.cpp parity.** Today a generated model is checked end to end against llama.cpp on the same
+  weights. That shows the two agree, not that either is accurate. We still need deeper accuracy tests, such as
+  perplexity and task benchmarks, and checks at long context.
 
 ## Learn more
 
