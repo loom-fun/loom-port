@@ -1,7 +1,7 @@
 """tokenizer.json in a form loom-serve's tokenizer loads, tokenizing as HF tokenizers does (build.py applies it): exactly,
 except for the third rewrite below, which the runtime leaves no exact form for.
 
-Five rewrites, each a no-op unless the file has that shape:
+Rewrites, each a no-op unless the file has that shape:
 - a pre-tokenizer regex `(?:X)+(?!X)` becomes `(?:X)+`: the negative lookahead of exactly the group a greedy repetition
   just stopped on can never fail (the repetition stops only where X does not match), so both match the same text. The
   runtime's regex engine rejects a group inside a lookahead (Laguna's newline split `(?:\\r?\\n)+(?!\\r?\\n)`). X holds no
@@ -12,7 +12,9 @@ Five rewrites, each a no-op unless the file has that shape:
   own class, and all whitespace is Z or C. The runtime has no positive lookahead ("unknown group type (?"); llama.cpp
   writes Tekken's and GPT-4o's letter-case classes so. Only when the lookahead names neither Z nor C.
 - a normalizer `Replace` of `(?<!\\n)^` (the start of the text: Onig's ^ is a line start) becomes a `Prepend` of its
-  content; the runtime has no lookbehind (llm-jp-4's SentencePiece prefix space).
+  content; the runtime has no lookbehind (llm-jp-4's SentencePiece prefix space). In the decoder, which takes no regex
+  `Replace` at all, a regex without metacharacters becomes a `String` one and `(?<!\\n)^X` -> "" after `Fuse` (one
+  string) a `Strip` of one leading X, as generate() writes for SentencePiece.
 - a BPE model's `unk_token` that is neither in the vocabulary nor an added token is dropped: HF never emits it (it has
   no id), and the runtime refuses to load it (Laguna: "[UNK]").
 - a character class with more non-ASCII codepoints and ranges than the runtime's regex holds
@@ -152,6 +154,25 @@ def _rewrite_normalizer(node):
     return node, 0
 
 
+def _rewrite_decoder(node):
+    """The decoder node with its regex Replaces in String / Strip form where exact; -> (node, number of changes)."""
+    if not isinstance(node, dict) or node.get("type") != "Sequence":
+        return node, 0
+    n, fused = 0, False
+    for i, sub in enumerate(node.get("decoders") or []):
+        fused = fused or sub.get("type") == "Fuse"
+        rx = (sub.get("pattern") or {}).get("Regex") if sub.get("type") == "Replace" else None
+        if rx is None:
+            continue
+        if not re.search(r"[\\^$.|?*+()\[\]{}]", rx):
+            node["decoders"][i] = dict(sub, pattern={"String": rx})
+            n += 1
+        elif fused and sub.get("content") == "" and re.fullmatch(r"\(\?<!\\n\)\^[^\\^$.|?*+()\[\]{}]", rx):
+            node["decoders"][i] = {"type": "Strip", "content": rx[-1], "start": 1, "stop": 0}
+            n += 1
+    return node, n
+
+
 def rewrite_tokenizer(tok):
     """Rewrites a tokenizer.json dict in place; returns the number of changes."""
     n = 0
@@ -175,6 +196,9 @@ def rewrite_tokenizer(tok):
               f"(loom-serve's regex limit): {changed} codepoints change membership, text in them may tokenize differently")
     if tok.get("normalizer"):
         tok["normalizer"], k = _rewrite_normalizer(tok["normalizer"])
+        n += k
+    if tok.get("decoder"):
+        tok["decoder"], k = _rewrite_decoder(tok["decoder"])
         n += k
     model = tok.get("model") or {}
     unk = model.get("unk_token")

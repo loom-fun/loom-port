@@ -52,3 +52,20 @@ def test_lookbehind_line_start_normalizer():
     after = tokenizers.Tokenizer.from_str(json.dumps(tok)).normalizer
     for text in ("Hello world", " lead", "two\nlines\n\nhere", "\nstarts", "x"):
         assert after.normalize_str(text) == before.normalize_str(text), text
+
+
+def test_regex_decoder():
+    dec = {"type": "Sequence", "decoders": [{"type": "ByteFallback"}, {"type": "Replace", "pattern": {"Regex": "\u2581"}, "content": " "},
+                                            {"type": "Fuse"}, {"type": "Replace", "pattern": {"Regex": r"(?<!\n)^ "}, "content": ""}]}
+    tok = {"version": "1.0", "added_tokens": [], "normalizer": None, "pre_tokenizer": None, "decoder": json.loads(json.dumps(dec)),
+           "model": {"type": "BPE", "vocab": {}, "merges": []}}
+    assert rt.rewrite_tokenizer(tok) == 2
+    assert [d["type"] for d in tok["decoder"]["decoders"]] == ["ByteFallback", "Replace", "Fuse", "Strip"]
+    assert tok["decoder"]["decoders"][1]["pattern"] == {"String": "\u2581"} and "Regex" not in json.dumps(tok["decoder"])
+    before = tokenizers.Tokenizer.from_str(json.dumps(dict(tok, decoder=dec))).decoder
+    after = tokenizers.Tokenizer.from_str(json.dumps(tok)).decoder
+    for pieces in (["\u2581Hello", "\u2581world"], ["\u2581\u2581two", "\n", "\u2581lines", "\n", "\n", "\u2581x"], ["<0x41>", "b"],
+                   ["\n", "\u2581after"], ["\u2581", "\u2581y"], []):
+        assert after.decode(pieces) == before.decode(pieces), pieces
+    other = {"type": "Sequence", "decoders": [{"type": "Replace", "pattern": {"Regex": r"(?<!\n)^ "}, "content": ""}, {"type": "Fuse"}]}
+    assert rt._rewrite_decoder(json.loads(json.dumps(other))) == (other, 0)   # before Fuse: per token, not the text's start
