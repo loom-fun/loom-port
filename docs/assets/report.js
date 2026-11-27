@@ -17,24 +17,48 @@
   const times = x => (x == null ? '–' : `${x.toFixed(2)}×`);
   const day = iso => (iso || '').slice(0, 16).replace('T', ' ');
   const section = k => (D[k] && D[k].data ? D[k] : null);
+  const kv = items => `<div class="kv-grid">${items.map(([b, s, lo]) => `<div><b class="${lo ? 'lo' : ''}">${b}</b><span>${s}</span></div>`).join('')}</div>`;
   const awaiting = what => `<div class="na-box">${esc(what)}: awaiting the first run of the report workflow</div>`;
   const staleNote = k => (D[k] && D[k].stale
     ? `<p class="fine stale">The last ${k} job did not succeed (${esc(D[k].last_result)}): these are the values of ${day(D[k].date)} UTC.</p>` : '');
 
-  const ref = section('reference'), cov = section('coverage'), hub = section('hub');
-  const R = ref && ref.data, C = cov && cov.data, H = hub && hub.data;
+  const cov = section('coverage'), hub = section('hub');
+  const C = cov && cov.data, H = hub && hub.data;
   const T = D.targets || { models: 500 };
-  const fun = R ? R.all.by_source['loom-fun'] : null;
   const coverage = C ? C.ported / C.targets : null;
   const ratio = H ? H.reference.ratio_median : null;
+
+  // ---- models on loom-draft: every card with a Strix Halo measurement, best first, and their per-workload speedups
+  const models = (() => {
+    if (!H) return [];
+    const byRepo = new Map((H.target.cards || []).map(c => [c.repo, { repo: c.repo, speedup: c.speedup, metrics: c.metrics }]));
+    H.reference.pairs.filter(p => p.draft).forEach(p => {
+      const repo = `loom-draft/${p.model}`, had = byRepo.get(repo);
+      byRepo.set(repo, { repo, speedup: p.draft_speedup ?? p.fun_speedup ?? had?.speedup, metrics: p.draft_metrics ?? had?.metrics, ref: true });
+    });
+    return [...byRepo.values()].filter(m => m.speedup != null).sort((a, b) => b.speedup - a.speedup)
+      .map(m => ({ ...m, name: m.repo.replace(/^loom-draft\//, '').replace(/-loom$/, '') }));
+  })();
+  const WORKLOADS = [
+    ['decode', 'decode', 'decode', 'short prompt'], ['decode_2k', 'decode', 'decode', '2k context'], ['decode_32k', 'decode', 'decode', '32k context'],
+    ['prefill_1k', 'prefill', 'pp', '1k document'], ['prefill_2k', 'prefill', 'pp', '2k document'], ['prefill_8k', 'prefill', 'pp', '8k document'],
+    ['prefill_16k', 'prefill', 'pp', '16k document'], ['prefill_32k', 'prefill', 'pp', '32k document'],
+  ];
+  const geomean = xs => (xs.length ? Math.exp(xs.reduce((s, v) => s + Math.log(v), 0) / xs.length) : null);
+  const measured = models.filter(m => m.metrics && Object.keys(m.metrics).length);
+  const byGroup = g => {
+    const per = measured.map(m => geomean(WORKLOADS.filter(w => w[1] === g).map(w => m.metrics[w[0]]).filter(r => r > 0))).filter(v => v != null);
+    return { avg: geomean(per), n: per.length, faster: per.filter(v => v > 1.005).length };
+  };
+  const dec = byGroup('decode'), pre = byGroup('prefill');
 
   // ---- header figures
   const fig = (n, label, body, lo) => `<li><div class="hs-n">${label}<b class="${lo ? 'lo' : ''}">${n}</b></div><div class="hs-body"><p>${body}</p></div></li>`;
   $('heroFigs').innerHTML = [
     C ? fig(pct(coverage), 'works OOB', `of the top ${T.models} text-generation models on Hugging Face convert to Loom automatically, with no LLM (${C.ported} of ${C.targets} models).`)
       : fig(H ? `${H.cards.target}` : '–', 'uploaded', `of the top ${T.models} text-generation models on Hugging Face are on loom-draft. The coverage run hasn't reported yet.`, true),
-    H && H.target && H.target.measured
-      ? fig(times(H.target.speedup_median), 'vs llama.cpp', `median speedup over llama.cpp ROCm on a Strix Halo, across ${H.target.measured} measured models (faster on ${H.target.faster}).`)
+    pre.avg != null
+      ? fig(pct(pre.avg - 1), 'on average', `faster prompt processing than llama.cpp ROCm on a Strix Halo, on 1k to 32k-token prompts. Faster on ${(100 * pre.faster / pre.n).toFixed(1)}% of ${pre.n} measured models; decode averages ${times(dec.avg)}.`)
       : fig('–', 'vs llama.cpp', 'awaiting DevLab measurements of the target models.', true),
     C ? fig(sec(C.seconds.median), 'per model', `median time it takes to port a model end-to-end to loom.`)
       : fig('–', 'per model', 'awaiting the coverage run.', true),
@@ -43,6 +67,86 @@
     : `${k} ${D[k].run ? `<a href="${esc(D[k].run)}" target="_blank" rel="noopener">${day(D[k].date)}</a>` : `${day(D[k].date)} (local seed)`}`
       + (D[k].stale ? ' <span class="stale">(stale)</span>' : ''));
   $('stamp').innerHTML = `last validated (UTC): ${stamps.join(' · ')}`;
+
+  if (!H) {
+    $('modelsBody').innerHTML = awaiting('the Hugging Face check');
+  } else {
+    const AVATARS = D.avatars || {};
+    const orgs = Object.keys(AVATARS).sort((a, b) => b.length - a.length);
+    const avatar = name => {
+      const org = orgs.find(o => name.startsWith(`${o}-`));
+      if (!org) return '<span class="av av-na"></span>';
+      return AVATARS[org]
+        ? `<img class="av" src="${esc(AVATARS[org])}" alt="" title="${esc(org)}" loading="lazy" referrerpolicy="no-referrer">`
+        : `<span class="av av-na" title="${esc(org)}">${esc(org.charAt(0).toUpperCase())}</span>`;
+    };
+    $('modelsBody').innerHTML = `<label class="board-search"><span>&gt;</span><input type="search" id="mxQ" placeholder="search ${models.length} models, e.g. qwen, gemma, 8b" autocomplete="off" spellcheck="false"><span class="bs-count" id="mxCount"></span></label>`
+      + `<div class="mx-list" id="mxList"></div>`
+      + `<p class="fine">loom-draft holds ${H.cards.target} target and ${H.cards.reference} reference models (some are both); the rest have no Strix Halo measurement yet. <small class="faint">ref</small> marks a reference model. <a href="https://huggingface.co/loom-draft" target="_blank" rel="noopener">Browse all on Hugging Face ↗</a></p>`;
+    const draw = () => {
+      const q = $('mxQ').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = models.filter(m => q.every(w => m.name.toLowerCase().includes(w)));
+      $('mxCount').textContent = `${hits.length}/${models.length}`;
+      $('mxList').innerHTML = hits.length
+        ? hits.map(m => `<a href="https://huggingface.co/${esc(m.repo)}" target="_blank" rel="noopener" title="${esc(m.repo)}">${avatar(m.name)}<span class="mx-n">${esc(m.name)}</span>${m.ref ? '<small>ref</small>' : ''}<b class="${m.speedup < 1 ? 'lo' : ''}">${times(m.speedup)}</b></a>`).join('')
+        : '<div class="mx-empty">no model matches</div>';
+    };
+    $('mxQ').addEventListener('input', draw);
+    $('mxList').addEventListener('error', e => {
+      if (e.target.tagName !== 'IMG') return;
+      const na = document.createElement('span');
+      na.className = 'av av-na';
+      na.title = e.target.title;
+      na.textContent = e.target.title.charAt(0).toUpperCase();
+      e.target.replaceWith(na);
+    }, true);
+    draw();
+  }
+
+  // ---- speedup per workload: rows = workloads, dots = models, on a log axis centred on parity (as on loom-dev)
+  if (!H) {
+    $('speedBody').innerHTML = awaiting('the Hugging Face check');
+  } else if (!measured.length) {
+    $('speedBody').innerHTML = awaiting('per-workload speedups');
+  } else {
+    const rows = WORKLOADS.map(([key, group, label, detail]) => {
+      const rs = measured.map(m => [m, m.metrics[key]]).filter(([, r]) => r > 0);
+      return { key, group, label, detail, rs, avg: geomean(rs.map(([, r]) => r)), wins: rs.filter(([, r]) => r > 1.005).length };
+    });
+    const vals = rows.flatMap(r => r.rs.map(([, v]) => v));
+    const LO = Math.min(0.45, ...vals.map(v => v / 1.05)), HI = Math.max(2.1, ...vals.map(v => v * 1.05));
+    const W = 1000, L = 210, R = 128, top = 34, rowH = 30, Hh = top + rows.length * rowH + 26, vx = W - R + 16;
+    const X = v => L + (Math.log(Math.max(LO, Math.min(HI, v))) - Math.log(LO)) / (Math.log(HI) - Math.log(LO)) * (W - R - L);
+    let b = `<rect x="${L}" y="${top - 6}" width="${(X(1) - L).toFixed(1)}" height="${rows.length * rowH + 4}" class="zone-lo"/>`
+      + `<text x="${X(1) - 8}" y="${top - 14}" class="ax-t" text-anchor="end">← llama.cpp faster</text><text x="${X(1) + 8}" y="${top - 14}" class="ax-t">loom faster →</text>`;
+    const ticks = [];
+    const TICKS = [0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3, 4, 5, 6, 8, 10].filter(r => r >= LO && r <= HI);
+    [1, ...TICKS.filter(r => r > 1), ...TICKS.filter(r => r < 1).reverse()].forEach(r => { if (ticks.every(q => Math.abs(X(q) - X(r)) >= 50)) ticks.push(r); });
+    ticks.forEach(r => {
+      b += `<line x1="${X(r)}" x2="${X(r)}" y1="${top - 6}" y2="${Hh - 22}" class="${r === 1 ? 'ax-par' : 'ax-grid'}"/>`
+        + `<text x="${X(r)}" y="${Hh - 8}" class="ax-t" text-anchor="middle">${r === 1 ? '1.00×' : `${r}×`}</text>`;
+    });
+    rows.forEach((w, i) => {
+      const y = top + i * rowH + rowH / 2;
+      if (i && rows[i - 1].group !== w.group) b += `<line x1="8" x2="${W - 8}" y1="${y - rowH / 2}" y2="${y - rowH / 2}" class="ax-sep"/>`;
+      b += `<text x="8" y="${y + 4}" class="ax-l">${w.label}</text><text x="${L - 14}" y="${y + 4}" class="ax-t" text-anchor="end">${w.detail}</text>`
+        + `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" class="ax-row"/>`;
+      w.rs.forEach(([m, r], j) => {
+        const jy = y + ((j % 5) - 2) * 3;
+        b += `<rect x="${(X(r) - 3).toFixed(1)}" y="${(jy - 3).toFixed(1)}" width="6" height="6" class="pt ${r < 1 ? 'pt-lo' : ''}"><title>${esc(m.name)}: ${times(r)}</title></rect>`;
+      });
+      if (w.avg != null) b += `<line x1="${X(w.avg)}" x2="${X(w.avg)}" y1="${y - 11}" y2="${y + 11}" class="med med-live"/>`;
+      b += `<text x="${vx}" y="${y + 4}" class="ax-v">${times(w.avg)}</text><text x="${W - 8}" y="${y + 4}" class="ax-t" text-anchor="end">${w.wins}/${w.rs.length}</text>`;
+    });
+    b += `<text x="${vx}" y="${top - 14}" class="ax-t">average</text><text x="${W - 8}" y="${top - 14}" class="ax-t" text-anchor="end">wins</text>`;
+    $('speedBody').innerHTML = kv([
+      [times(dec.avg), `average decode speedup, faster on ${dec.faster} of ${dec.n} models`],
+      [times(pre.avg), `average prefill (pp) speedup, faster on ${pre.faster} of ${pre.n} models`],
+    ]) + `<div class="panel chart-panel"><div class="panel-head"><span>Strix Halo speedup · loom ÷ llama.cpp ROCm</span><span>${vals.length} measurements · ${measured.length} models</span></div>`
+      + `<div class="chart-body"><svg class="chart c-strip" viewBox="0 0 ${W} ${Hh}">${b}</svg></div></div>`
+      + `<p class="fine">A model's decode or prefill average is the geometric mean of its speedups over the workloads in that group it measured; the headline figures average those over the models. Measured from each card's DevLab sessions; a card with the same programs as its loom-fun card carries loom-fun's measurement.</p>`
+      + staleNote('hub');
+  }
 
   // ---- criteria
   const crit = (state, name, value) => `<div class="gate-row"><span class="badge ${state}">${state}</span><b>${name}</b><span>${value}</span></div>`;
@@ -59,55 +163,6 @@
       C ? `${C.ported}/${C.targets} = ${pct(coverage)} of the target models, all of them GGUFs llama.cpp runs (goal: ${pct(GOAL.coverage)}, then 95-100%)` : 'awaiting the coverage run'),
   ].join('');
 
-  // ---- 03 reference set
-  const kv = items => `<div class="kv-grid">${items.map(([b, s, lo]) => `<div><b class="${lo ? 'lo' : ''}">${b}</b><span>${s}</span></div>`).join('')}</div>`;
-  const scatter = pairs => {
-    const pts = pairs.filter(p => p.fun_speedup != null);
-    if (!pts.length) return awaiting('speedups');
-    const vals = pts.flatMap(p => [p.fun_speedup, p.draft_speedup ?? p.fun_speedup]);
-    const lo = Math.floor(Math.min(...vals) * 10) / 10 - 0.05, hi = Math.ceil(Math.max(...vals) * 10) / 10 + 0.05;
-    const W = 560, Hh = 380, m = { l: 46, r: 12, t: 12, b: 34 };
-    const x = v => m.l + (v - lo) / (hi - lo) * (W - m.l - m.r), y = v => Hh - m.b - (v - lo) / (hi - lo) * (Hh - m.t - m.b);
-    const ticks = [];
-    for (let t = Math.ceil(lo * 4) / 4; t <= hi; t += 0.25) ticks.push(t);
-    const grid = ticks.map(t => `<line class="ax-grid" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${Hh - m.b}"/><line class="ax-grid" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/>`
-      + `<text class="ax-t" x="${x(t)}" y="${Hh - m.b + 14}" text-anchor="middle">${t.toFixed(2)}</text><text class="ax-t" x="${m.l - 6}" y="${y(t) + 3}" text-anchor="end">${t.toFixed(2)}</text>`).join('');
-    const dots = pts.map(p => p.kind === 'measured'
-      ? `<circle class="pt" cx="${x(p.fun_speedup)}" cy="${y(p.draft_speedup)}" r="4.5"><title>${esc(p.model)}: loom-draft ${times(p.draft_speedup)} vs loom-fun ${times(p.fun_speedup)}</title></circle>`
-      : `<circle class="pt-lo" cx="${x(p.fun_speedup)}" cy="${y(p.fun_speedup)}" r="3.5"><title>${esc(p.model)}: same programs, ${times(p.fun_speedup)}</title></circle>`).join('');
-    return `<svg class="chart" viewBox="0 0 ${W} ${Hh}">${grid}<line class="ax-par" x1="${x(lo)}" y1="${y(lo)}" x2="${x(hi)}" y2="${y(hi)}"/>${dots}`
-      + `<text class="ax-t" x="${W - m.r}" y="${Hh - 4}" text-anchor="end">loom-fun card · speedup over llama.cpp</text>`
-      + `<text class="ax-t" x="${m.l + 4}" y="${m.t + 10}">loom-draft card</text></svg>`;
-  };
-  if (!R && !H) {
-    $('refBody').innerHTML = awaiting('the reference set');
-  } else {
-    const items = [];
-    if (R) {
-      const nx = R.all.by_source['loom-next'];
-      items.push([`${R.all.identical}/${R.all.models}`, 'identical with every validated input (the regression check)'],
-        [`${fun.identical}/${fun.of}`, `loom-fun models identical${nx ? `; loom-next's own ${nx.identical}/${nx.of}` : ''}`],
-        [`${R.port.by_source['loom-fun'].identical}/${R.port.by_source['loom-fun'].of}`, 'identical as port builds them alone, without measured tuning or hand-set build settings', true],
-        [`${R.port.stops}/${R.port.models}`, 'that port would stop for review, judged as if each were new', true]);
-    }
-    const pairs = H ? H.reference.pairs : [];
-    const measured = pairs.filter(p => p.kind === 'measured');
-    const table = measured.length
-      ? `<div class="tbl-wrap"><table class="tbl static"><thead><tr><th>re-measured model</th><th class="num">loom-draft</th><th class="num">loom-fun</th><th class="num">ratio</th></tr></thead><tbody>${
-        measured.map(p => `<tr><td class="name"><b>${esc(p.model.replace(/-loom$/, ''))}</b></td><td class="num">${times(p.draft_speedup)}</td><td class="num">${times(p.fun_speedup)}</td><td class="ratio ${p.ratio < 1 ? 'lo' : ''}">${times(p.ratio)}</td></tr>`).join('')}</tbody></table></div>`
-      : '';
-    const k = H && H.reference.kinds;
-    $('refBody').innerHTML = (R ? kv(items) + staleNote('reference') : awaiting('evaluate'))
-      + (H ? `<div class="sec-cols">
-          <div class="panel chart-panel"><div class="panel-head"><span>Strix Halo speedup over llama.cpp · one dot per loom-fun model</span><span>${k.same_programs + k.measured}/${H.reference.published}</span></div><div class="chart-body">${scatter(pairs)}</div></div>
-          <div>
-            <div class="note"><b>${k.same_programs}</b> loom-draft cards have exactly loom-fun's programs, so they are the same package with the same speed (hollow dots, on the line). <b>${k.measured}</b> differ and were measured on DevLab (solid dots): ${H.reference.within_5pct} within 5% of loom-fun, median ratio ${times(ratio)}.${k.none ? ` ${k.none} has no Strix Halo measurement on either card.` : ''}</div>
-            <div style="margin-top:12px">${table}</div>
-            <p class="fine">Speedup: the geometric mean of Loom ÷ llama.cpp ROCm over the decode, prefill and 4-stream metrics both cards measured, from their DevLab sessions.</p>
-            ${staleNote('hub')}
-          </div></div>` : '');
-  }
-
   // ---- 04 coverage
   if (!C) {
     $('covBody').innerHTML = awaiting('the coverage run') + (H ? `<p class="fine">Meanwhile, Hugging Face lists ${H.cards.target} target models and ${H.cards.reference} reference models uploaded to <a href="https://huggingface.co/loom-draft">loom-draft</a>.</p>` : '');
@@ -123,7 +178,7 @@
       [`${C.ported}/${C.targets}`, `target models ported (${pct(coverage)})`],
       [`${C.not_ported}`, 'not ported yet: the reasons and their fixes are below', true],
       [H ? `${H.cards.target}` : '–', 'target models uploaded to loom-draft'],
-      [t ? `${t.measured}` : '–', t && t.measured ? `of them measured on DevLab: median ${times(t.speedup_median)} over llama.cpp, faster on ${t.faster}` : 'measured on DevLab so far', true],
+      [t ? `${t.measured}` : '–', t && t.measured ? `of them measured on our dev lab: median ${times(t.speedup_median)} over llama.cpp, faster on ${t.faster}` : 'measured on DevLab so far', true],
     ]) + staleNote('coverage') + (C.partial ? '<p class="fine stale">This run covered only part of the target set.</p>' : '')
       + stack + `<div class="tbl-legend"><span><i class="sw ported"></i>ported ${C.ported}</span>${
         REASONS.map(([k, l], i) => (C.reasons[k] ? `<span><i class="sw r${i}"></i>${l.toLowerCase()} ${C.reasons[k]}</span>` : '')).join('')}</div>`

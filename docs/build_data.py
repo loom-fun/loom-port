@@ -7,16 +7,25 @@ job failed (or didn't run) keeps its previous value and its previous run, so the
 
 DIR holds the downloaded artifacts: report-reference-all/ (evaluate_all.json, support.json), report-reference-port/
 (evaluate_port.json), report-coverage/ (coverage.json, machine.txt) and report-hub/ (hub.json).
+
+The Hugging Face avatar of each loom-draft card's GGUF uploader is downloaded here too, into docs/assets/avatars/, so
+the page never loads anything from Hugging Face (some corporate proxies block it). An org whose file is already there
+is neither looked up nor downloaded again; delete the file to refresh it.
 """
 import argparse
 import datetime
+import glob
 import json
 import os
 import statistics
+import urllib.parse
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "assets", "report-data.js")
+AVATARS = os.path.join(HERE, "assets", "avatars")
 PREFIX = "window.REPORT_DATA = "
+EXT = {"image/webp": "webp", "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/svg+xml": "svg"}
 
 
 def previous(path):
@@ -67,6 +76,52 @@ def coverage(d, partial):
     return s | {"partial": partial, "machine": machine, "not_ported_models": not_ported}
 
 
+def avatar(name):
+    """Avatar URL for a Hugging Face org or user, or None if neither lookup answers."""
+    for kind in ("organizations", "users"):
+        url = f"https://huggingface.co/api/{kind}/{urllib.parse.quote(name)}/avatar"
+        try:
+            with urllib.request.urlopen(url, timeout=10) as r:
+                found = json.load(r).get("avatarUrl")
+        except (OSError, ValueError):
+            continue
+        if found:
+            return found
+    return None
+
+
+def avatar_file(org):
+    """Path of ORG's avatar relative to docs/, downloading it on first use; None if Hugging Face has none."""
+    have = glob.glob(os.path.join(AVATARS, f"{glob.escape(org)}.*"))
+    if not have:
+        url = avatar(org)
+        if not url:
+            return None
+        try:
+            with urllib.request.urlopen(url, timeout=15) as r:
+                ext, body = EXT.get(r.headers.get_content_type()), r.read()
+        except (OSError, ValueError):
+            return None
+        if not ext:
+            return None
+        os.makedirs(AVATARS, exist_ok=True)
+        have = [os.path.join(AVATARS, f"{org}.{ext}")]
+        with open(have[0], "wb") as f:
+            f.write(body)
+    return os.path.relpath(have[0], HERE).replace(os.sep, "/")
+
+
+def card_orgs(hub):
+    """The GGUF uploader of every loom-draft card in HUB. A card is named <uploader>-<model>-loom with the uploader's
+    "/" flattened, so it is matched against the longest known uploader (lmstudio-community before lmstudio)."""
+    known = {m["q4_repo"].split("/")[0] for m in (load(os.path.join(HERE, "..", "loom_next", "targets.json")) or {}).get("models", [])}
+    for m in ((load(os.path.join(HERE, "..", "loom_next", "support.json")) or {}).get("models") or {}).values():
+        known |= {f["repo"].split("/")[0] for f in (m.get("files") or {}).values() if f.get("repo")}
+    known = sorted(known, key=len, reverse=True)
+    names = [c["repo"].split("/", 1)[1] for c in hub["target"]["cards"]] + [p["model"] for p in hub["reference"]["pairs"]]
+    return {o for o in (next((o for o in known if n.startswith(f"{o}-")), None) for n in names) if o}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--artifacts", required=True)
@@ -93,6 +148,9 @@ def main():
             data[k] = old[k] | {"stale": True, "last_result": results.get(k, "missing")}
         else:
             data[k] = None
+    if data.get("hub"):
+        data["avatars"] = {o: avatar_file(o) for o in sorted(card_orgs(data["hub"]["data"]), key=str.lower)}
+        print(f"avatars: {len(data['avatars'])} orgs, {sum(v is None for v in data['avatars'].values())} without one")
     targets = load(os.path.join(HERE, "..", "loom_next", "targets.json"))
     if targets:
         data["targets"] = {"models": len(targets["models"]), "generated": targets["generated"],
