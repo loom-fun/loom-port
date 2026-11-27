@@ -15,15 +15,12 @@
    "when": {
     "has": [
      "kv_shared_from"
-    ],
-    "slug": [
-     "nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom"
     ]
    },
    "set": {
     "prefill.prune_shared": true
    },
-   "evidence": "Issue #554: corrected Bolt boundary preserves DFlash taps. E2B/E4B held after strict concurrent-output divergence; PRUNE_SHARED=1 remains experimental opt-in."
+   "evidence": "Issue #554: corrected Bolt boundary preserves DFlash taps. Every shared-KV model since 2026-11-27 (Strix Halo, hrx-loom 0.2.0, pruned vs unpruned): gemma-4-E2B-it prefill 1k/8k/32k 4511/4290/3004 -> 8830/10158/7158 tok/s, Lythri-Tada-4B 4299/4217/2968 -> 8691/9483/7014, Nemotron-3.5-Bolt-E4B (bartowski) 2633/2651/2097 -> 3697/3998/3331; decode within 3%; greedy texts (5 prompts, up to 6.9k tokens) byte-identical and strict concurrent consistency 5/5 on all three. The earlier E2B hold came from R9700 strict failures that the unpruned base shares."
   }
  ]
 }

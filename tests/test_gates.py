@@ -1,8 +1,8 @@
 """The regression gates of the generator: every change keeps them where they are.
 
-  evaluate --use all   the 43 validated GGUF packages (27 published, 16 loom-next ports) rebuilt with every validated
+  evaluate --use all   the 43 validated GGUF packages (26 published, 17 loom-next ports) rebuilt with every validated
                        input: kernels and presets identical, 43/43
-  evaluate             the same models built exactly as `port` builds them: 30/43 identical, 31 stops, nothing unexplained
+  evaluate             the same models built exactly as `port` builds them: 31/43 identical, 31 stops, nothing unexplained
 
 The 300 loom-draft models (tests/models300.json) are a longer gate: `python -m loom_next regress run` before and after a
 change, then `regress compare`.
@@ -30,7 +30,7 @@ def test_evaluate_all(tmp_path):
 
 def test_evaluate_as_port(tmp_path):
     r = evaluate(tmp_path, "")
-    assert sum(bool(v.get("identical")) for v in r.values()) == 30
+    assert sum(bool(v.get("identical")) for v in r.values()) == 31
     assert sum(bool(v["stops"]) for v in r.values()) == 31
     unexplained = [s for s, v in r.items() if not v.get("identical") and not v["stops"] and not v.get("inputs")]
     assert unexplained == []
