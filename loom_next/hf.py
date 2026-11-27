@@ -43,6 +43,25 @@ def card_base_models(repo):
     return [b for b in ([base] if isinstance(base, str) else base or []) if isinstance(b, str) and "/" in b]
 
 
+def base_chat_template(repo):
+    """(repo, chat template) of the first of the repo card's base_model repos, then the repo without -GGUF, with a Jinja
+    chat template (chat_template.jinja, else tokenizer_config.json's chat_template); (None, None) when none has one."""
+    from huggingface_hub import hf_hub_download
+    for cand in dict.fromkeys(card_base_models(repo) + [repo.removesuffix("-GGUF").removesuffix("-gguf")]):
+        for fn in ("chat_template.jinja", "tokenizer_config.json"):
+            try:
+                p = hf_hub_download(cand, fn)
+            except Exception:  # noqa: BLE001
+                continue
+            with open(p, encoding="utf-8") as f:
+                t = f.read() if fn.endswith(".jinja") else json.load(f).get("chat_template")
+            if isinstance(t, list):   # named templates: the default one
+                t = next((x.get("template") for x in t if x.get("name") == "default"), None)
+            if isinstance(t, str) and "messages" in t:
+                return cand, t
+    return None, None
+
+
 def _byte_unicode():
     """GPT-2 byte-level BPE's byte -> character table, inverted (character -> byte)."""
     bs = list(range(33, 127)) + list(range(161, 173)) + list(range(174, 256))

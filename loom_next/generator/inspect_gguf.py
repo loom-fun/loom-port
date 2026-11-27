@@ -80,6 +80,11 @@ elif KIT == "inkling2":
     _loop = {"loops": A("num_loops", 1), "core_start": A("loop.core_start", 0), "core_end": A("loop.core_end", 0)}
 vocab = tensors["token_embd.weight"]["shape"][1]
 template = field("tokenizer.chat_template", "") or ""
+if not chat_probe.reads_messages(template) and os.path.exists("base_chat_template.jinja"):
+    # port's fallback (hf.base_chat_template): the GGUF's template is not a Jinja chat template, its base model's is
+    with open("base_chat_template.jinja", encoding="utf-8") as _f:
+        template = _f.read()
+    print("chat note: the GGUF's chat template is not a Jinja chat template: base_chat_template.jinja (the base model's)")
 eos = field("tokenizer.ggml.eos_token_id")
 tokens = field("tokenizer.ggml.tokens") or []
 eos_text = tokens[eos] if eos is not None and eos < len(tokens) else ""   # templates print it as eos_token
