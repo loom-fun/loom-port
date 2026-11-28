@@ -1773,7 +1773,7 @@ def commit_kernel(G, mode="plain"):
     def pick(k, n, ind):
         """(text, value) of the raw input at channel %ch: source n if %ch is below source n + 1's offset, else further."""
         if mode == "rep":   # every channel from the capture (replay record `span` is speculative span `span` of the verification)
-            return (f"{ind}%cr{k}r = index.sub %bsrc{k}, %first : index\n{ind}%cr{k}a = index.madd %layer, %spans, %span : index\n"
+            return (f"{ind}%cr{k}r = index.sub %bsrc{k}, %first : index\n{ind}%cr{k}a = index.madd %layer, %cap_s, %span : index\n"
                     f"{ind}%cr{k}b = index.madd %cr{k}a, %cw, %cr{k}r : index\n"
                     f"{ind}%cr{k} = index.assume %cr{k}b [range(%cr{k}b, 0, 2147483646), lt(%cr{k}b, %capn)] : index\n"
                     f"{ind}%cv{k} = view.load %cap_view[%cr{k}, %ch] : view<[%capn]x{C}xf32> -> f32\n"), f"%cv{k}"
@@ -1820,7 +1820,9 @@ def commit_kernel(G, mode="plain"):
     %f_view = buffer.view %fraw[%zero] : buffer -> view<[%tokens]x{H}xf32>
 """
     cap_view = f"""    %cw = index.constant {CAP_W} : index
-    %cap_sw = index.mul %spans, %cw : index
+    %cap_sc = index.constant {CAP_SPANS} : index
+    %cap_s = index.min %spans, %cap_sc : index
+    %cap_sw = index.mul %cap_s, %cw : index
     %capn = index.mul %cap_sw, %cvisits : index
     %cap_view = buffer.view %cap[%zero] : buffer -> view<[%capn]x{C}xf32>
 """
@@ -1852,8 +1854,9 @@ def commit_kernel(G, mode="plain"):
   %layer = index.assume %layer_arg [range(%layer_arg, 0, {NV - 1})] : index
   %cvisits = index.constant {NV} : index
 """
-    if mode == "rep":
-        body = cap_view + publish
+    if mode == "rep":   # replay record `span` is speculative rank `span`: the capture holds the first CAP_SPANS
+        body = (cap_view + "    %rep_in = index.cmp ult, %span, %cap_s : index\n    scf.if %rep_in {\n"
+                + publish.replace("\n    ", "\n      ").replace("    %layer_stride", "      %layer_stride", 1) + "    }\n")
     elif mode == "plain":
         body = raw_views + publish
     else:
@@ -1873,11 +1876,13 @@ def commit_kernel(G, mode="plain"):
         %rnext = index.add %racc, %rinc : index
         scf.yield %rnext : index
       }}
-      %cap_len = index.min %length, %cw : index
+      %cap_in = index.cmp ult, %rank, %cap_s : index
+      %cap_w = index.min %length, %cw : index
+      %cap_len = scf.select %cap_in, %cap_w, %c0i : index
       scf.for %cj = [%c0i to %cap_len step %c1i] {{
         %ctok = index.add %first, %cj : index
         %bsrcc = index.assume %ctok [lt(%ctok, %tokens)] : index
-{cpick}        %crow_a = index.madd %layer, %spans, %rank : index
+{cpick}        %crow_a = index.madd %layer, %cap_s, %rank : index
         %crow_b = index.madd %crow_a, %cw, %cj : index
         %crow = index.assume %crow_b [range(%crow_b, 0, 2147483646), lt(%crow_b, %capn)] : index
         view.store {cval}, %cap_view[%crow, %ch] : f32, view<[%capn]x{C}xf32>
@@ -1910,6 +1915,9 @@ def commit_kernel(G, mode="plain"):
 
 
 CAP_W = 8   # g_ik_commit_cap rows per speculative span (the verification width's range, config @llm.width <= 8)
+CAP_SPANS = 32   # speculative spans per verification the capture holds (one per drafting row; build.py refuses more rows):
+                 # sized min(spans, CAP_SPANS) * CAP_W rows, as gen_gdn's fold banks. loom-serve prepares @llm_verify for
+                 # every packing shape, (4096, 4096) included, where spans * CAP_W rows were 39 GiB of fixed-backing workspace
 
 
 def spec_on():
@@ -1939,7 +1947,9 @@ def verify_hook(G):
         assert text.count("@g_ik_commit_cap[") == text.count("%ik_oraw, %y, %ik_cap)") == n
         anchor = "  kernel.launch @g_token_info[%t]"
         alloc = (f"  %ik_cap_bytes = index.constant {CAP_W * G['visits'] * G['C'] * 4} : offset\n"
-                 "  %ik_cap_size = index.scale %spans, %ik_cap_bytes : index, offset -> offset\n"
+                 f"  %ik_cap_sc = index.constant {CAP_SPANS} : index\n"
+                 "  %ik_cap_s = index.min %spans, %ik_cap_sc : index\n"
+                 "  %ik_cap_size = index.scale %ik_cap_s, %ik_cap_bytes : index, offset -> offset\n"
                  "  %ik_cap = buffer.alloca<global> align(256) %ik_cap_size : buffer\n")
         return text.replace(anchor, alloc + anchor, 1)
     tail = ("  // ---- inkling2 conv histories over the accepted speculative inputs, published\n"
