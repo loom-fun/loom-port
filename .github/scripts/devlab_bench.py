@@ -5,7 +5,8 @@
       Every loom-draft card tagged loom-reference-set or loom-target-set whose current programs have no Strix Halo
       performance session (info.json devices.strix-halo.performance.sessions[].programs_sha256 against card_lib
       programs_sha256 of the repo's program/ files). A card updated on the Hub has new programs, so it needs a session
-      again. Skipped: a card with a devlab-bench-model run queued or running, and a card whose current programs already
+      again; so does a session with no llama.cpp numbers from a build older than LLAMACPP_MIN's for the card's
+      architecture, which every run of that architecture is raised to. Skipped: a card with a devlab-bench-model run queued or running, and a card whose current programs already
       have a run that failed in a Loom step of the bench. A run that failed only in publish is started again once
       (PUBLISH_RETRIES); one that failed elsewhere (runner lost, a download, llama.cpp) twice, each INFRA_WAIT after the
       failure (INFRA_RETRIES).
@@ -54,6 +55,9 @@ INFRA_RETRIES = 2     # runs started again after ones that failed outside Loom's
 INFRA_WAIT = datetime.timedelta(hours=2)   # after an infra failure: an outage does not use up INFRA_RETRIES at once
 # devlab-bench-model.yml bench steps whose failure is the card's ("every step passed": the runs before the split)
 CARD_STEPS = {"card steps passed", "every step passed"}
+# llm_config.json arch -> the first lemonade-sdk/llamacpp-rocm build that loads it: older builds exit with "unknown model
+# architecture", so their sessions have Loom's numbers and no baseline (a card's llama.cpp build is raised to this)
+LLAMACPP_MIN = {"inkling2": "b1384", "inkling2_loop": "b1384"}
 LOOM_NEXT_TEXT = re.compile(r"generated (on an .*? )?with the \[loom-skills\]\([^)]*\) workflow\.")
 LOOM_NEXT = ("generated with [loom-next](https://github.com/loom-fun/loom-next) (the generator alone, no LLM in "
              "the loop).")
@@ -163,6 +167,32 @@ def llama_spec(skills, repo, cfg):
     return "none"
 
 
+def build_no(build):
+    return int(build.lstrip("b")) if build and build.lstrip("b").isdigit() else 0
+
+
+def llamacpp_for(arch, build):
+    """The llama.cpp build a card of ARCH is measured with: BUILD, raised to LLAMACPP_MIN's for that architecture."""
+    need = LLAMACPP_MIN.get(arch)
+    return need if build_no(need) > build_no(build) else build
+
+
+def baseline_facts(info, cfg, programs):
+    """arch, whether a Strix Halo session of PROGRAMS has a llama.cpp number, and the llama.cpp build of the sessions."""
+    perf = ((info.get("devices") or {}).get(GPU) or {}).get("performance") or {}
+    baselined = any(m.get("baseline") for s in perf.get("sessions") or [] if s.get("programs_sha256") == programs
+                    for m in (s.get("metrics") or {}).values())
+    return {"arch": cfg.get("arch"), "baselined": baselined,
+            "baseline_build": ((perf.get("baseline") or {}).get("version") or "").rsplit("/", 1)[-1] or None}
+
+
+def measured(c):
+    """The card's current programs have a session, and it has llama.cpp numbers unless no newer build could add them."""
+    if c["programs"] not in c["measured"]:
+        return False
+    return c["baselined"] or llamacpp_for(c["arch"], c["baseline_build"]) == c["baseline_build"]
+
+
 def card_facts(cl, skills, repo, sha):
     """The card at SHA: its programs_sha256, the programs its Strix Halo sessions measured, its weights and drafting."""
     from huggingface_hub import snapshot_download
@@ -180,7 +210,7 @@ def card_facts(cl, skills, repo, sha):
                   if f["origin"].startswith("@checkpoint/") and "mmproj" not in f["origin"].lower())
     return {"sha": sha, "programs": programs, "measured": sorted({s.get("programs_sha256") for s in sessions} - {None}),
             "weights": weights, "drafted": bool((first.get("execution") or {}).get("draft_depth")),
-            "llama_spec": llama_spec(skills, repo, cfg)}
+            "llama_spec": llama_spec(skills, repo, cfg), **baseline_facts(info, cfg, programs)}
 
 
 def nightly(skills):
@@ -205,12 +235,14 @@ def cmd_schedule(a):
             cards.setdefault(m.id, (rank, m.sha))
     for repo, (_, sha) in sorted(cards.items()):
         c = cache.get(repo) or {}
-        if c.get("sha") != sha or "llama_spec" not in c:
+        if c.get("sha") != sha or "llama_spec" not in c or "arch" not in c:
             try:
                 if c.get("sha") == sha:
                     from huggingface_hub import hf_hub_download
                     cfg = json.load(open(hf_hub_download(repo, "llm_config.json", revision=sha), encoding="utf-8"))
-                    cache[repo] = dict(c, llama_spec=llama_spec(a.skills, repo, cfg))
+                    info = json.load(open(hf_hub_download(repo, "info.json", revision=sha), encoding="utf-8"))
+                    cache[repo] = dict(c, llama_spec=llama_spec(a.skills, repo, cfg),
+                                       **baseline_facts(info, cfg, c["programs"]))
                 else:
                     cache[repo] = card_facts(cl, a.skills, repo, sha)
             except Exception as e:  # noqa: BLE001
@@ -231,7 +263,7 @@ def cmd_schedule(a):
     need, skipped, retried = [], [], {}
     for repo, (rank, _) in sorted(cards.items(), key=lambda kv: (kv[0] not in force, kv[1][0], kv[0].lower())):
         c = cache.get(repo)
-        if not c or not c["programs"] or c["programs"] in c["measured"]:
+        if not c or not c["programs"] or measured(c):
             continue
         state, why = states.get((repo, c["programs"][:16]), (None, None))
         if repo in busy:
@@ -250,11 +282,14 @@ def cmd_schedule(a):
     for repo in pick:
         c, n = cache[repo], nm.get(repo.split("/")[1].lower()) or {}
         inputs = {"repo": repo, "revision": c["sha"], "programs": c["programs"][:16],
-                  "memory_bytes": str(n.get("memory_bytes") or DEFAULT_MEMORY), "llamacpp": n.get("llamacpp") or fallback,
+                  "memory_bytes": str(n.get("memory_bytes") or DEFAULT_MEMORY),
+                  "llamacpp": llamacpp_for(c["arch"], n.get("llamacpp") or fallback),
                   "fast": str(int(c["weights"] < FAST_WEIGHTS)), "drafted": str(int(c["drafted"])),
                   "llama_spec": c["llama_spec"], "set": TAGS[cards[repo][0]]}
+        again = (f"measured with no llama.cpp baseline on {c['baseline_build']}, which can't load {c['arch']}"
+                 if c["programs"] in c["measured"] else None)
         lines.append(f"- {repo} ({inputs['set']}, programs {c['programs'][:12]}, llama.cpp {inputs['llamacpp']}, "
-                     f"llama_spec {c['llama_spec']})" + (f" ({retried[repo]})" if repo in retried else ""))
+                     f"llama_spec {c['llama_spec']})" + "".join(f" ({w})" for w in (again, retried.get(repo)) if w))
         if not a.dry_run:
             gh(f"actions/workflows/{WORKFLOW}/dispatches", "POST", {"ref": a.ref, "inputs": inputs})
     lines += [f"- skipped {repo}: {why}" for repo, why in skipped]
@@ -264,7 +299,7 @@ def cmd_schedule(a):
     for repo in sorted(force - set(need) - {r for r, _ in skipped}):
         c = cache.get(repo)
         lines.append(f"- forced {repo}: not started, " + ("not a tagged card on the Hub" if repo not in cards else
-                     "its current programs are already measured" if c and c["programs"] in c["measured"] else "no programs"))
+                     "its current programs are already measured" if c and measured(c) else "no programs"))
     print("\n".join(lines))
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         open(os.environ["GITHUB_STEP_SUMMARY"], "a").write("\n".join(lines) + "\n")
