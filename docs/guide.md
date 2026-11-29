@@ -227,6 +227,15 @@ the scripts, on a DevLab Strix Halo runner and with no LLM. A target that gets n
 error) keeps its repo. A plan that would delete more than 20 repos is refused; run the workflow by hand with a higher
 `max_delete` once the coverage is right. Use `dry_run` to see the plan and build states without changing loom-draft.
 
+### Open issues for new trending models
+
+`trending.yml` runs every night. It opens an issue (label `new-model`) for each chat LLM in the top 20 of the Hugging
+Face trending list that loom-next doesn't support yet, at most once per model. A model gets an issue only if it meets
+the target set's criteria, leaving out the popularity rank: `rank_models.py`'s name exclusions, LLM pipelines and
+provenance, a plain Q4_K_M of at most `max_gb` (80 GB) in the same repo order, and `targets_refresh.py check`'s
+exclusions on that GGUF. A model that fails gets no issue and is checked again the next night, so it is picked up once
+a Q4_K_M that fits is uploaded. `gh workflow run trending.yml -f dry_run=true` lists the issues and the skipped models.
+
 ### Build an issue with Claude Code
 
 Adding the `clearance-to-build` label to an issue starts `build-issue.yml` on a DevLab Strix Halo runner. Claude Code
