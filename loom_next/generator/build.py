@@ -214,6 +214,11 @@ if DRAFT and cfg.get("recurrent_layers") and env.get("GDN_FOLD", "").strip().low
     from gen_gdn import FOLD_SPANS  # noqa: E402
     if a.rows > FOLD_SPANS:   # the fold banks hold FOLD_SPANS speculative spans (one per drafting row)
         sys.exit(f"decode.spec.gdn_fold holds {FOLD_SPANS} drafting rows; --rows {a.rows} needs it off")
+import kits  # noqa: E402
+if DRAFT and kits.of(cfg.get("arch")) == "inkling2":
+    from gen_inkling2 import CAP_SPANS  # noqa: E402
+    if a.rows > CAP_SPANS:   # @llm_verify's conv-history capture holds CAP_SPANS speculative spans (one per drafting row)
+        sys.exit(f"inkling2's speculative capture holds {CAP_SPANS} drafting rows; --rows {a.rows} needs drafting off")
 import inproc  # noqa: E402
 inproc.run(os.path.join(HERE, "gen_llm.py"), [os.path.abspath(a.config)], env=env, capture=True)
 os.replace(os.path.join(gen, "model.loom"), os.path.join(pkg, "program", "llm.loom"))
