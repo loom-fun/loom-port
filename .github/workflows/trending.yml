@@ -1,6 +1,8 @@
 name: trending
 # Every night: open an issue (label new-model) for each chat LLM in the top 20 of the Hugging Face trending list that
-# loom-next doesn't support yet, one per model, never twice (.github/scripts/trending_issues.py, no LLM in the loop).
+# loom-next doesn't support yet and that meets the target set's criteria (loom-skills' rank_models.py and
+# targets_refresh.py check: a plain Q4_K_M of at most targets.json's max_gb, ...), one per model, never twice
+# (.github/scripts/trending_issues.py, no LLM in the loop).
 on:
   schedule:
     - cron: "0 6 * * *"
@@ -22,18 +24,30 @@ concurrency:
   group: trending
   cancel-in-progress: false
 
+env:
+  LOOM_SKILLS_REF: 6facf9ad6acd3252746ab941da73dd4da7543710
+
 jobs:
   issues:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: loom-fun/loom-skills
+          ref: ${{ env.LOOM_SKILLS_REF }}
+          path: loom-skills
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: install
+        run: python -m pip install -e .
       - name: open issues for new trending models
         env:
           GH_TOKEN: ${{ github.token }}
           HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
         run: >-
-          python .github/scripts/trending_issues.py --top "${{ inputs.top || '20' }}" ${{ inputs.dry_run && '--dry-run' || '' }}
+          python .github/scripts/trending_issues.py --top "${{ inputs.top || '20' }}" --skills loom-skills
+          ${{ inputs.dry_run && '--dry-run' || '' }}
