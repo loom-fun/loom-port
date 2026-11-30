@@ -175,6 +175,28 @@ loom-serve --model=pkg '--device=amdgpu://?completion_spin_ns=4294967295' --pool
 These are the Strix Halo flags the loom-fun model cards use. `port` prints each GPU's flags, and `pkg/info.json`
 records them (`devices.<gpu>.quick_start`).
 
+### Port and serve in one step
+
+```bash
+loom-next serve bartowski/Qwen2.5-0.5B-Instruct-GGUF        # or: loom-next serve -hf ORG/REPO[:QUANT]
+```
+
+`serve` works like `llama-server -hf ORG/REPO[:QUANT]`, in four steps:
+
+1. **Port.** It runs `port` at the repo's current commit. It never fetches a published package. The package is cached in
+   `~/.cache/loom-next/serve/`, keyed by commit, quant and generator version, so the next run skips this step. If
+   `port` stops, `serve` stops too, lists what is missing, and suggests `loom-next triage` or llama.cpp.
+2. **Weights.** It reuses the GGUF, mmproj and drafter files already in the Hugging Face cache, and downloads only the
+   missing ones. It checks the GPU, `loom-serve` and free disk space before downloading anything.
+3. **Start.** It runs `loom-serve` with the `quick_start` that `pkg/info.json` records for the detected GPU (`--gpu`
+   overrides the detection).
+4. **Ready.** It waits until `/v1/models` lists the model, then prints the URL. Ctrl+C or SIGTERM stops `loom-serve`.
+
+Options: `--host` and `--port` (default `127.0.0.1:8080`), `--revision`, `--gpu`, `--loom-serve PATH` (or
+`LOOM_SERVE`), `--hf-token`, `--offline` (only packages ported before and cached weights), `--rebuild`, and
+`--timeout`. Arguments after `--` go to `loom-serve` as they are. llama-server flags that mean nothing to Loom (`-ngl`,
+`-fa`, `-c`, `-np`, `--jinja`, ...) are accepted and ignored, so llama.cpp command lines still work.
+
 ### Port from GitHub Actions
 
 ```bash

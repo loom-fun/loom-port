@@ -56,6 +56,13 @@ loom-serve --model=out/<org>-<repo>-GGUF-loom/pkg '--device=amdgpu://?completion
 
 `port` prints the serve flags for each supported GPU. All options are in the [guide](docs/guide.md#how-to-run).
 
+Or do all of it in one step, like `llama-server -hf`: port, fetch the weights (or reuse the Hugging Face cache), and serve
+an OpenAI-compatible API on `127.0.0.1:8080`. The package is always built locally, never downloaded:
+
+```bash
+loom-next serve <org>/<repo>-GGUF[:Q4_K_M]
+```
+
 ## How it works
 
 - **Reliable generation.** A small reference set of models is validated on real hardware: kernel tests, and end-to-end
