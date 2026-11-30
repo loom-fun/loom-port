@@ -2,6 +2,7 @@
 
   loom-next triage SPEC...           what is already done, and whether an LLM is needed (header only, seconds)
   loom-next port ORG/REPO [options]  build the package (no LLM); stops when the generator can't be trusted
+  loom-next serve ORG/REPO[:QUANT]   port it, fetch its weights, and serve it with loom-serve (like llama-server -hf)
   loom-next evaluate [--slugs A,B] [--use INPUTS]
                                      rebuild the validated models as port would, and compare
   loom-next record WORK --kernel-tests LOG --gates LOG
@@ -18,9 +19,13 @@ SPEC is ORG/REPO[:FILE.gguf] on Hugging Face, or a validated model's slug of sup
 """
 import argparse
 import os
+import sys
 
 
 def main():
+    if sys.argv[1:2] == ["serve"]:   # llama-server style arguments: its own parser
+        from .serve import serve
+        return serve(sys.argv[2:])
     ap = argparse.ArgumentParser(prog="loom-next", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("triage")
