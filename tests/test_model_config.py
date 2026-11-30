@@ -7,7 +7,7 @@ import sys
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "loom_next", "generator"))
+sys.path.insert(0, os.path.join(ROOT, "loom_port", "generator"))
 import model_config  # noqa: E402
 
 CONFIGS = sorted(glob.glob(os.path.join(ROOT, "hub", "*", "llm_config.json")))

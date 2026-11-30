@@ -27,7 +27,7 @@ import urllib.request
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 LABEL = "clearance-to-build"
-REPO = os.environ.get("GITHUB_REPOSITORY", "loom-fun/loom-next")
+REPO = os.environ.get("GITHUB_REPOSITORY", "loom-fun/loom-port")
 RUN_URL = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{REPO}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
 
 
@@ -35,7 +35,7 @@ def api(path, method="GET", data=None):
     req = urllib.request.Request(f"https://api.github.com/{path}", method=method,
                                  data=json.dumps(data).encode() if data is not None else None,
                                  headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}",
-                                          "Accept": "application/vnd.github+json", "User-Agent": "loom-next-build-issue"})
+                                          "Accept": "application/vnd.github+json", "User-Agent": "loom-port-build-issue"})
     with urllib.request.urlopen(req, timeout=60) as r:
         body = r.read()
         return json.loads(body) if body else None

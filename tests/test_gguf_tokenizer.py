@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("tokenizers")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from loom_next import gguf_tokenizer as gt  # noqa: E402
+from loom_port import gguf_tokenizer as gt  # noqa: E402
 
 
 class G(dict):
@@ -137,14 +137,14 @@ HEADERS = os.path.join(ROOT, "corpus", "headers")
 def _validated():
     if not os.path.isdir(HEADERS):
         return []
-    from loom_next import corpus
+    from loom_port import corpus
     return sorted(corpus.models().items())
 
 
 @pytest.mark.parametrize("slug, m", _validated(), ids=lambda x: x if isinstance(x, str) else "")
 def test_validated_models(slug, m):
     """Every validated model's tokenizer is generated, with exactly port's added tokens."""
-    from loom_next import corpus, gguf_header, port
+    from loom_port import corpus, gguf_header, port
     f = corpus.main_file(m) or next(v for k, v in m["files"].items() if "mmproj" not in k.lower())
     g = gguf_header.parsed(corpus.header(f), corpus.BLOBS)
     tok, why, _ = gt.generate(g)

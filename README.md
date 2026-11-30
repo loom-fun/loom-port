@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" width="72" alt="loom-next logo">
+  <img src="docs/assets/logo.svg" width="72" alt="loom-port logo">
 </p>
 
-<h1 align="center">loom-next</h1>
+<h1 align="center">loom-port</h1>
 
 <p align="center">
   <b>Convert most GGUFs to Loom in seconds, with no LLM, and run them faster than llama.cpp.</b>
@@ -26,8 +26,8 @@
 [Loom](https://loom-fun.dev) is an MLIR-like intermediate representation that is very friendly to LLMs. Loom models
 are often significantly faster than llama.cpp, but each one usually takes an AI agent hours to port.
 
-**loom-next builds the Loom package straight from the GGUF header.** If everything a model needs was already validated
-on hardware in another model, the package is generated on the spot. If not, loom-next stops and lists exactly what is
+**loom-port builds the Loom package straight from the GGUF header.** If everything a model needs was already validated
+on hardware in another model, the package is generated on the spot. If not, loom-port stops and lists exactly what is
 missing, instead of guessing.
 
 - **~80%** of the top 500 chat models on Hugging Face convert with no LLM.
@@ -40,13 +40,13 @@ missing, instead of guessing.
 ## Quick start
 
 ```bash
-pip install git+https://github.com/loom-fun/loom-next
-loom-next port <org>/<repo>-GGUF    # Q4_K_M by default; writes out/<org>-<repo>-GGUF-loom/
+pip install git+https://github.com/loom-fun/loom-port
+loom-port <org>/<repo>-GGUF    # Q4_K_M by default; writes out/<org>-<repo>-GGUF-loom/
 ```
 
-If the model needs something no validated model has, `port` stops before building and lists what is missing.
+If the model needs something no validated model has, loom-port stops before building and lists what is missing.
 
-Pass `--weights model.gguf` to `port` to include the real weights, then serve the package with Loom 0.2.0 (Linux):
+Pass `--weights model.gguf` to include the real weights, then serve the package with Loom 0.2.0 (Linux):
 
 ```bash
 pip install "hrx-loom[hf]==0.2.0"
@@ -54,7 +54,7 @@ loom-serve --model=out/<org>-<repo>-GGUF-loom/pkg '--device=amdgpu://?completion
   --pool_backing=fixed --parameter_mode=preload
 ```
 
-`port` prints the serve flags for each supported GPU. All options are in the [guide](docs/guide.md#how-to-run).
+loom-port prints the serve flags for each supported GPU. All options are in the [guide](docs/guide.md#how-to-run).
 
 ## How it works
 
@@ -68,7 +68,7 @@ loom-serve --model=out/<org>-<repo>-GGUF-loom/pkg '--device=amdgpu://?completion
   turn into fixes to the generator.
 
 ```
-$ loom-next triage unsloth/Qwen3-32B-GGUF
+$ loom-port triage unsloth/Qwen3-32B-GGUF
 == unsloth/Qwen3-32B-GGUF  (arch qwen3)
 kernels : 79% already validated, 21% re-specialized by the generator, 0% new
 config  : inspect_gguf.py (kit none)
@@ -98,4 +98,4 @@ verdict : NO LLM - build, then the golden/e2e check (every kernel has a validate
 The generator started as a copy of [loom-skills](https://github.com/loom-fun/loom-skills) (MIT). See
 [`LICENSE-loom-skills`](LICENSE-loom-skills) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
-If loom-next is useful to you, consider giving it a star.
+If loom-port is useful to you, consider giving it a star.

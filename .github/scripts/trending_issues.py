@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open one issue per chat LLM that enters the top N of the Hugging Face trending list and loom-next doesn't support yet.
+"""Open one issue per chat LLM that enters the top N of the Hugging Face trending list and loom-port doesn't support yet.
 
   trending_issues.py [--top 20] [--skills LOOM_SKILLS] [--dry-run]
 
@@ -9,11 +9,11 @@
               its own (an instruct model is not its base, and a fine-tune can bring a new weight format)
   chat LLMs   the repo's pipeline, or the first one up its base_model chain when it has none, is one of rank_models.py's
               LLM pipelines
-  supported   no issue for a model in the reference set (loom_next/support.json) or one the last coverage run ported
-              (loom_next/targets.json without the not-ported models of docs/assets/report-data.js)
+  supported   no issue for a model in the reference set (loom_port/support.json) or one the last coverage run ported
+              (loom_port/targets.json without the not-ported models of docs/assets/report-data.js)
   repeated    every issue carries a `loom-trending: MODEL` marker; a model with an issue, open or closed, never gets
               another (matched on the model id and on its name without org, -GGUF/-BF16/... suffixes and letter case)
-  in scope    the target set's criteria (loom_next/targets.json "selection"), only its popularity rank left out:
+  in scope    the target set's criteria (loom_port/targets.json "selection"), only its popularity rank left out:
               rank_models.py's (loom-skills, --skills) name exclusions, LLM pipeline and provenance (the publisher's own model,
               or an organization's on another base), a plain (non-UD) Q4_K_M found in its repo order whose files are at most
               targets.json's max_gb, then targets_refresh.py check's exclusions on that GGUF. A model out of scope gets no
@@ -45,7 +45,7 @@ def hub_get(path, **params):
     url = f"{HUB}/api/{path}"
     if params:
         url += "?" + urllib.parse.urlencode(params, doseq=True)
-    req = urllib.request.Request(url, headers={"User-Agent": "loom-next-trending"})
+    req = urllib.request.Request(url, headers={"User-Agent": "loom-port-trending"})
     if os.environ.get("HF_TOKEN"):
         req.add_header("Authorization", f"Bearer {os.environ['HF_TOKEN']}")
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -163,9 +163,9 @@ def scope(rm, tr, api, max_gb, model, info, hits):
 
 
 def supported():
-    """{model id or name key: why} for the models loom-next already supports."""
+    """{model id or name key: why} for the models loom-port already supports."""
     out = {}
-    for name, m in json.load(open(os.path.join(ROOT, "loom_next", "support.json"), encoding="utf-8"))["models"].items():
+    for name, m in json.load(open(os.path.join(ROOT, "loom_port", "support.json"), encoding="utf-8"))["models"].items():
         repos = {f["repo"] for f in m.get("files", {}).values() if f.get("repo")} | {m.get("evidence", {}).get("repo")}
         for r in filter(None, repos):
             out[r.lower()] = out[name_key(r)] = f"in the reference set ({name})"
@@ -177,7 +177,7 @@ def supported():
     except Exception as ex:  # noqa: BLE001  no coverage data: only the reference set counts as supported
         print(f"no coverage data ({type(ex).__name__}: {ex}): only the reference set counts as supported", file=sys.stderr)
         return out
-    for m in json.load(open(os.path.join(ROOT, "loom_next", "targets.json"), encoding="utf-8"))["models"]:
+    for m in json.load(open(os.path.join(ROOT, "loom_port", "targets.json"), encoding="utf-8"))["models"]:
         if m["model"] not in not_ported:
             why = f"ported by the coverage run (target set rank {m['rank']})"
             for k in (m["model"].lower(), m["q4_repo"].lower(), name_key(m["model"])):
@@ -189,7 +189,7 @@ def coverage_status(model):
     """What the target set and the last coverage run say about model, for the issue body."""
     try:
         targets = {name_key(m["model"]): m for m in
-                   json.load(open(os.path.join(ROOT, "loom_next", "targets.json"), encoding="utf-8"))["models"]}
+                   json.load(open(os.path.join(ROOT, "loom_port", "targets.json"), encoding="utf-8"))["models"]}
         s = open(os.path.join(ROOT, "docs", "assets", "report-data.js"), encoding="utf-8").read()
         np = {name_key(m["model"]): m for m in json.loads(s[s.index("{"):s.rindex("}") + 1])["coverage"]["data"]["not_ported_models"]}
     except Exception:  # noqa: BLE001
@@ -200,7 +200,7 @@ def coverage_status(model):
         return (f"In the target set (rank {m['rank']}, `{m['repo']}`, arch `{m.get('arch')}`), not ported by the last "
                 f"coverage run: **{m['reason']}**: {m.get('detail', '')}")
     if k not in targets:
-        return "Not in the target set (`loom_next/targets.json`)."
+        return "Not in the target set (`loom_port/targets.json`)."
     return None
 
 
@@ -226,8 +226,8 @@ def issued(repo):
 
 
 def body(model, info, hits, entry, max_gb, status):
-    lines = [f"[`{model}`]({HUB}/{model}) is in the top of the Hugging Face trending list and loom-next doesn't support it yet.",
-             "", "**Goal:** add support for this model: `loom-next port` builds a validated package for its Q4_K_M GGUF.", "",
+    lines = [f"[`{model}`]({HUB}/{model}) is in the top of the Hugging Face trending list and loom-port doesn't support it yet.",
+             "", "**Goal:** add support for this model: `loom-port` builds a validated package for its Q4_K_M GGUF.", "",
              "| trending | repo | pipeline | trending score |", "|---:|---|---|---:|"]
     for h in hits:
         lines.append(f"| #{h['rank']} | [`{h['id']}`]({HUB}/{h['id']}) | {h.get('pipeline_tag') or ''} | {h.get('trendingScore', '')} |")
@@ -239,14 +239,14 @@ def body(model, info, hits, entry, max_gb, status):
     ggufs = [h["id"] for h in hits if "gguf" in (h.get("tags") or [])]
     if ggufs:
         lines.append(f"- GGUF repos among the trending: {', '.join(f'`{g}`' for g in ggufs)}")
-    lines.append(f"- Meets the target set's criteria (`loom_next/targets.json` \"selection\"): Q4_K_M "
+    lines.append(f"- Meets the target set's criteria (`loom_port/targets.json` \"selection\"): Q4_K_M "
                  f"[`{entry['q4_repo']}`]({HUB}/{entry['q4_repo']}) is {entry['q4_gb']} GB (at most {max_gb:g}), "
                  f"arch `{entry['arch']}`" + (f", {entry['params_b']}B parameters" if entry["params_b"] else ""))
     if entry["flags"]:
         lines.append(f"- For review (targets_refresh.py check): {'; '.join(entry['flags'])}")
     if status:
         lines.append(f"- {status}")
-    lines += ["", "Start with:", "```", f"loom-next triage {entry['q4_repo']}", "```",
+    lines += ["", "Start with:", "```", f"loom-port triage {entry['q4_repo']}", "```",
               "", "_Opened by `.github/workflows/trending.yml` (`.github/scripts/trending_issues.py`)._",
               f"<!-- loom-trending: {model} -->"]
     return "\n".join(lines)
@@ -255,7 +255,7 @@ def body(model, info, hits, entry, max_gb, status):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--top", type=int, default=20)
-    ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "loom-fun/loom-next"))
+    ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "loom-fun/loom-port"))
     ap.add_argument("--skills", default=os.environ.get("LOOM_SKILLS", "loom-skills"),
                     help="a loom-skills checkout (its rank_models.py selects the target set)")
     ap.add_argument("--dry-run", action="store_true", help="print the issues, open nothing")
@@ -263,7 +263,7 @@ def main():
     rm, tr = criteria(a.skills)
     from huggingface_hub import HfApi
     api = HfApi()
-    max_gb = json.load(open(os.path.join(ROOT, "loom_next", "targets.json"), encoding="utf-8"))["max_gb"]
+    max_gb = json.load(open(os.path.join(ROOT, "loom_port", "targets.json"), encoding="utf-8"))["max_gb"]
 
     trending = hub_get("models", sort="trendingScore", limit=a.top,
                        **{"expand[]": ["pipeline_tag", "tags", "trendingScore", "createdAt", "cardData", "safetensors",

@@ -58,8 +58,8 @@ CARD_STEPS = {"card steps passed", "every step passed"}
 # llm_config.json arch -> the first lemonade-sdk/llamacpp-rocm build that loads it: older builds exit with "unknown model
 # architecture", so their sessions have Loom's numbers and no baseline (a card's llama.cpp build is raised to this)
 LLAMACPP_MIN = {"inkling2": "b1384", "inkling2_loop": "b1384"}
-LOOM_NEXT_TEXT = re.compile(r"generated (on an .*? )?with the \[loom-skills\]\([^)]*\) workflow\.")
-LOOM_NEXT = ("generated with [loom-next](https://github.com/loom-fun/loom-next) (the generator alone, no LLM in "
+LOOM_PORT_TEXT = re.compile(r"generated (on an .*? )?with the \[loom-skills\]\([^)]*\) workflow\.")
+LOOM_PORT = ("generated with [loom-port](https://github.com/loom-fun/loom-port) (the generator alone, no LLM in "
              "the loop).")
 
 
@@ -377,7 +377,7 @@ def cmd_ingest(a):
                       allow_patterns=["program/**", "gen/**", "*.json", "*.lock", "README.md", "REPORT.md", "weights.loom"])
     shutil.rmtree(os.path.join(pkg, ".cache"), ignore_errors=True)
     model_before = open(os.path.join(pkg, "model.json"), "rb").read()
-    loom_next = "github.com/loom-fun/loom-next" in open(os.path.join(pkg, "README.md"), encoding="utf-8").read()
+    loom_port = "github.com/loom-fun/loom-port" in open(os.path.join(pkg, "README.md"), encoding="utf-8").read()
     py = sys.executable
 
     def run(*args):
@@ -406,9 +406,9 @@ def cmd_ingest(a):
         if why:
             sys.exit(f"make_info.py build changed model.json ({why}): a card-only upload would not match its package; not uploaded")
     run(py, os.path.join(card, "render_card.py"), pkg)
-    if loom_next:
+    if loom_port:
         p = os.path.join(pkg, "README.md")
-        s = LOOM_NEXT_TEXT.sub(LOOM_NEXT, open(p, encoding="utf-8").read(), count=1)
+        s = LOOM_PORT_TEXT.sub(LOOM_PORT, open(p, encoding="utf-8").read(), count=1)
         open(p, "w", encoding="utf-8", newline="\n").write(s)
     if a.no_upload:
         print(f"not uploaded (--no-upload): the card is in {pkg}")

@@ -4,13 +4,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const slot = document.querySelector('.footer-placeholder');
   if (!slot) return;
   const d = window.REPORT_DATA || {};
-  const gh = 'https://github.com/loom-fun/loom-next';
+  const gh = 'https://github.com/loom-fun/loom-port';
   slot.outerHTML = `
     <footer class="footer">
       <div class="wrap">
         <div class="footer-grid">
           <div>
-            <a class="wordmark" href="index.html"><img src="assets/logo.svg" alt="">loom-next</a>
+            <a class="wordmark" href="index.html"><img src="assets/logo.svg" alt="">loom-port</a>
             <p>Loom packages generated from a GGUF header with no LLM in the loop, and stopped when the generator can't be trusted.</p>
           </div>
           <div>
@@ -23,7 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <h5>validation</h5>
             <a href="${gh}/actions/workflows/report.yml" target="_blank" rel="noopener">report workflow ↗</a>
             <a href="${gh}/actions/workflows/devlab-bench.yml" target="_blank" rel="noopener">devlab-bench ↗</a>
-            <a href="${gh}/blob/main/loom_next/targets.json" target="_blank" rel="noopener">the target set ↗</a>
+            <a href="${gh}/blob/main/loom_port/targets.json" target="_blank" rel="noopener">the target set ↗</a>
           </div>
           <div>
             <h5>models</h5>

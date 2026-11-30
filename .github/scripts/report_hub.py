@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """What Hugging Face says about the report's claims (no LLM, no GPU): the loom-draft cards and their Strix Halo speed.
 
-  report_hub.py [--support loom_next/support.json] -o hub.json
+  report_hub.py [--support loom_port/support.json] -o hub.json
 
   * the loom-draft cards tagged loom-reference-set and loom-target-set (what was ported and uploaded);
   * per reference model published on loom-fun, the Strix Halo speedup over llama.cpp of its loom-draft card (built by
-    loom-next) against its loom-fun card (built by loom-skills' agent): the geometric mean of loom / llama.cpp over the
+    loom-port) against its loom-fun card (built by loom-skills' agent): the geometric mean of loom / llama.cpp over the
     timed metrics both cards measured, from their DevLab sessions (else any session) of info.json. A loom-draft card
     whose programs are the loom-fun card's carries the loom-fun session itself (same source): that is "same programs",
     not a measurement. Only loom-draft sessions from a source the loom-fun card doesn't have count as "measured";
@@ -72,7 +72,7 @@ def per_metric(metrics):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--support", default=os.path.join("loom_next", "support.json"))
+    ap.add_argument("--support", default=os.path.join("loom_port", "support.json"))
     ap.add_argument("-o", required=True)
     a = ap.parse_args()
     api = HfApi()

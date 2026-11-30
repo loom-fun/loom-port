@@ -1,4 +1,4 @@
-You are working on loom-next, unattended, on a DevLab Strix Halo machine (gfx1151 GPU, Linux). A maintainer labeled
+You are working on loom-port, unattended, on a DevLab Strix Halo machine (gfx1151 GPU, Linux). A maintainer labeled
 issue #{{ISSUE}} `clearance-to-build`: turn it into a pull request. Nobody will answer questions during this run.
 
 # The issue
@@ -19,20 +19,20 @@ deadline the run is killed, and only what is committed is kept (as a draft PR).
 
 # How to grow this repo
 
-loom-next builds Loom packages from GGUF headers with no LLM. Every change you make should let the next model of the
+loom-port builds Loom packages from GGUF headers with no LLM. Every change you make should let the next model of the
 same kind port without anyone touching the code again. Before you write code, read `README.md` and `docs/guide.md`
 (especially "Add an architecture" and "What's in the repo").
 
-1. **Start from the evidence.** Run `loom-next triage <GGUF repo>` and `loom-next port <GGUF repo> --out <dir>` on the
+1. **Start from the evidence.** Run `loom-port triage <GGUF repo>` and `loom-port <GGUF repo> --out <dir>` on the
    model's Q4_K_M GGUF, and let the stops it lists drive the work.
 2. **Support the unit, not the model.** Add the missing unit (architecture, tensor role, weight format, metadata key) to
    the generator generally, so it applies to every model that has it. Don't check model names or repo ids, and don't
-   copy a kernel for one model. Extend the existing tables, kits (`loom_next/generator/kits.py`) and choices
-   (`loom_next/choices/`) rather than adding a parallel path. When a near-twin is already supported, re-specialize it.
+   copy a kernel for one model. Extend the existing tables, kits (`loom_port/generator/kits.py`) and choices
+   (`loom_port/choices/`) rather than adding a parallel path. When a near-twin is already supported, re-specialize it.
 3. **Only claim what is validated on hardware.** A new kernel or setting is supported only after it passes the kernel
-   tests and the gates on this GPU against llama.cpp. Then add it with `loom-next record` (guide, "Add an architecture").
+   tests and the gates on this GPU against llama.cpp. Then add it with `loom-port record` (guide, "Add an architecture").
    loom-skills is at `{{LOOM_SKILLS}}` (gates.sh is under `skills/loom-benchmark/`). Never hand-edit
-   `loom_next/support.json`, `loom_next/targets.json`, `corpus/` or `docs/assets/report-data.js`. If validation
+   `loom_port/support.json`, `loom_port/targets.json`, `corpus/` or `docs/assets/report-data.js`. If validation
    doesn't finish in time, don't record it: the PR stays a draft that says what is left.
 4. **Don't regress.** `python -m pytest tests` must pass (it includes `evaluate`: every reference model is still built
    identically). Add tests in `tests/` for logic you add.
@@ -44,7 +44,7 @@ same kind port without anyone touching the code again. Before you write code, re
 
 # Environment
 
-- The repo is checked out on branch `{{BRANCH}}`, and `loom-next` is installed from it in editable mode. Commit there.
+- The repo is checked out on branch `{{BRANCH}}`, and `loom-port` is installed from it in editable mode. Commit there.
   Don't push, open PRs, or change git remotes: the workflow does that after you exit.
 - Work files, downloads and GGUF weights go under `{{WORK}}`, never in the repo.
 - You have no secrets and must not upload anything to Hugging Face.

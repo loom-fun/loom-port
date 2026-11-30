@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Refresh loom_next/targets.json from loom-skills' rank_models.py: one entry per model, chat LLMs only.
+"""Refresh loom_port/targets.json from loom-skills' rank_models.py: one entry per model, chat LLMs only.
 
   rank_models.py --top 800 --max-gb 80 --pages 13 --trending-pages 4 -o ranked.json      (loom-skills skills/loom-fleet/scripts;
                                                                          the Hub refuses skip > 3000, so 13 pages is the most)
   targets_refresh.py check ranked.json -o checked.json        every entry's verdict (reads GGUF headers and Hub metadata)
-  targets_refresh.py build ranked.json checked.json [-n 500] [-o loom_next/targets.json]
+  targets_refresh.py build ranked.json checked.json [-n 500] [-o loom_port/targets.json]
                                                              the first N that pass, in rank order, with what changed
 
 check, per entry in rank order:
@@ -29,7 +29,7 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "loom_next", "generator"))
+sys.path.insert(0, os.path.join(ROOT, "loom_port", "generator"))
 import chat_probe  # noqa: E402
 
 VARIANT = re.compile(r"(-gguf|-bf16|-fp16|-qat.*|-mobile.*|-unquantized)$", re.I)
@@ -123,8 +123,8 @@ def hub_reasons(api, model, q4_repo):
 
 
 def check_one(api, e):
-    from loom_next import hf
-    from loom_next.generator import gguf_file
+    from loom_port import hf
+    from loom_port.generator import gguf_file
     try:
         main, _ = hf.pick_gguf(e["q4_repo"], "Q4_K_M")
     except BaseException as ex:   # noqa: BLE001  pick_gguf sys.exit()s when the repo has no such file
@@ -227,7 +227,7 @@ def cmd_build(a):
     dups = [{"ranked": r["rank"], "model": r["model"], "q4_repo": r["q4_repo"], "duplicate_of": r["duplicate_of"], "by": r["dup_by"]}
             for r in rows if "duplicate_of" in r and r["rank"] <= cut]
     out = {
-        "about": "The target set: the popular Hugging Face models loom-next aims to cover, one entry per model. port is run on "
+        "about": "The target set: the popular Hugging Face models loom-port aims to cover, one entry per model. port is run on "
                  "each model's q4_repo (Q4_K_M) by .github/workflows/report.yml.",
         "generated": ranked["generated"], "max_gb": ranked["max_gb"],
         "selection": {
@@ -241,7 +241,7 @@ def cmd_build(a):
             "duplicates": "a later entry is dropped when its Q4_K_M repo, its model name without -GGUF/-BF16/... suffixes, or its "
                           "Q4_K_M file's SHA256 matches an earlier one ('duplicates')",
             "exclusions": [
-                "the Q4_K_M file loom-next converts (hf.pick_gguf, with every split part) has size 0 on the Hub",
+                "the Q4_K_M file loom-port converts (hf.pick_gguf, with every split part) has size 0 on the Hub",
                 "its GGUF header has no general.architecture (or can't be read: big-endian)",
                 "its GGUF header has no (or an empty) tokenizer.chat_template",
                 "its architecture is a known non-LLM (encoders, image/video/audio generators: e.g. sdxl, cosmos, lumina2, "
@@ -276,7 +276,7 @@ def main():
     b.add_argument("ranked")
     b.add_argument("checked")
     b.add_argument("-n", type=int, default=500)
-    b.add_argument("-o", default=os.path.join(ROOT, "loom_next", "targets.json"))
+    b.add_argument("-o", default=os.path.join(ROOT, "loom_port", "targets.json"))
     b.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
     {"check": cmd_check, "build": cmd_build}[a.cmd](a)

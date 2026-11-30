@@ -41,7 +41,7 @@ def load(path):
 
 
 def evaluate_summary(results, support):
-    """The counts evaluate prints at the end of a run (loom_next/evaluate.py)."""
+    """The counts evaluate prints at the end of a run (loom_port/evaluate.py)."""
     src = {s: (support.get(s) or {}).get("source") for s in results}
     same = [s for s, r in results.items() if r.get("identical")]
     secs = sorted(r["seconds"] for r in results.values() if r.get("seconds") is not None)
@@ -114,8 +114,8 @@ def avatar_file(org):
 def card_orgs(hub):
     """The GGUF uploader of every loom-draft card in HUB. A card is named <uploader>-<model>-loom with the uploader's
     "/" flattened, so it is matched against the longest known uploader (lmstudio-community before lmstudio)."""
-    known = {m["q4_repo"].split("/")[0] for m in (load(os.path.join(HERE, "..", "loom_next", "targets.json")) or {}).get("models", [])}
-    for m in ((load(os.path.join(HERE, "..", "loom_next", "support.json")) or {}).get("models") or {}).values():
+    known = {m["q4_repo"].split("/")[0] for m in (load(os.path.join(HERE, "..", "loom_port", "targets.json")) or {}).get("models", [])}
+    for m in ((load(os.path.join(HERE, "..", "loom_port", "support.json")) or {}).get("models") or {}).values():
         known |= {f["repo"].split("/")[0] for f in (m.get("files") or {}).values() if f.get("repo")}
     known = sorted(known, key=len, reverse=True)
     names = [c["repo"].split("/", 1)[1] for c in hub["target"]["cards"]] + [p["model"] for p in hub["reference"]["pairs"]]
@@ -151,7 +151,7 @@ def main():
     if data.get("hub"):
         data["avatars"] = {o: avatar_file(o) for o in sorted(card_orgs(data["hub"]["data"]), key=str.lower)}
         print(f"avatars: {len(data['avatars'])} orgs, {sum(v is None for v in data['avatars'].values())} without one")
-    targets = load(os.path.join(HERE, "..", "loom_next", "targets.json"))
+    targets = load(os.path.join(HERE, "..", "loom_port", "targets.json"))
     if targets:
         data["targets"] = {"models": len(targets["models"]), "generated": targets["generated"],
                            "summary": targets["selection"]["summary"]}

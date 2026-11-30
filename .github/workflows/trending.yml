@@ -1,6 +1,6 @@
 name: trending
 # Every night: open an issue (label new-model) for each chat LLM in the top 20 of the Hugging Face trending list that
-# loom-next doesn't support yet and that meets the target set's criteria (loom-skills' rank_models.py and
+# loom-port doesn't support yet and that meets the target set's criteria (loom-skills' rank_models.py and
 # targets_refresh.py check: a plain Q4_K_M of at most targets.json's max_gb, ...), one per model, never twice
 # (.github/scripts/trending_issues.py, no LLM in the loop).
 on:

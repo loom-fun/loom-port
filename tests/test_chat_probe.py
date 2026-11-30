@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "loom_next", "generator"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "loom_port", "generator"))
 import chat_probe as cp  # noqa: E402
 
 # Mistral v3 / Tekken: the system message opens the last user message.

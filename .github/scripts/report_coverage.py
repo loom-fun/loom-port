@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The target set's coverage: `port` on every model of loom_next/targets.json, JOBS at a time, timed (no LLM).
+"""The target set's coverage: `port` on every model of loom_port/targets.json, JOBS at a time, timed (no LLM).
 
-  report_coverage.py [--targets loom_next/targets.json] [--jobs 10] [--limit N] [--timeout 600] -o coverage.json
+  report_coverage.py [--targets loom_port/targets.json] [--jobs 10] [--limit N] [--timeout 600] -o coverage.json
 
 Run from the repo root with corpus/ removed (port must not read it). Every entry counts as its own model. Entries whose
 Q4_K_M repo an earlier rank already has are ported once, and share that result ("same_repo_as": the earlier rank).
@@ -55,7 +55,7 @@ def classify(status, log):
 
 def one(m, root, timeout):
     work = os.path.join(root, f"{m['rank']:03d}")
-    cmd = [sys.executable, "-m", "loom_next", "port", m["q4_repo"], "--quant", "Q4_K_M", "--out", work]
+    cmd = [sys.executable, "-m", "loom_port", "port", m["q4_repo"], "--quant", "Q4_K_M", "--out", work]
     t0 = time.time()
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, text=True,
@@ -81,7 +81,7 @@ def pct(xs, q):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--targets", default=os.path.join("loom_next", "targets.json"))
+    ap.add_argument("--targets", default=os.path.join("loom_port", "targets.json"))
     ap.add_argument("--jobs", type=int, default=10)
     ap.add_argument("--limit", type=int, default=0, help="only the first N ranks (a quick test)")
     ap.add_argument("--timeout", type=int, default=600)

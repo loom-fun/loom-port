@@ -8,10 +8,10 @@ import pytest
 
 tokenizers = pytest.importorskip("tokenizers")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "loom_next", "generator"))
+sys.path.insert(0, os.path.join(ROOT, "loom_port", "generator"))
 sys.path.insert(0, ROOT)
 import runtime_tokenizer as rt  # noqa: E402
-from loom_next import gguf_tokenizer as gt  # noqa: E402
+from loom_port import gguf_tokenizer as gt  # noqa: E402
 
 # a letter, mark, number, punctuation, symbol, separator and other of each script range, upper and lower case
 TEXT = ("HelloWorld XMLHttpRequest iPhone ÉCOLE école ÜberMaß ΑθήναΣ σοφία МоскваКРЕМЛЬ ДОМдом ǅungla ʰmodifier "
