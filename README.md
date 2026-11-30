@@ -46,7 +46,7 @@ loom-next port <org>/<repo>-GGUF    # Q4_K_M by default; writes out/<org>-<repo>
 
 If the model needs something no validated model has, `port` stops before building and lists what is missing.
 
-Pass `--weights model.gguf` to `port` to include the real weights, then serve the package with Loom 0.2.0 (Linux):
+Pass `--weights model.gguf` to `port` to include the real weights, then serve the package with Loom 0.2.0 (Linux or Windows):
 
 ```bash
 pip install "hrx-loom[hf]==0.2.0"

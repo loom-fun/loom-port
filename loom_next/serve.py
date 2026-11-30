@@ -240,29 +240,9 @@ def fetch_weights(work, offline):
                 shutil.copy(real, link)
 
 
-def gpu_description():
-    """What this machine's GPU is called: its gfx targets (KFD topology), rocminfo's marketing names, lspci's display lines."""
-    parts = []
-    for props in sorted(__import__("glob").glob("/sys/class/kfd/kfd/topology/nodes/*/properties")):
-        try:
-            v = int(next(ln.split()[1] for ln in open(props) if ln.startswith("gfx_target_version")))
-        except (OSError, StopIteration, ValueError):
-            continue
-        if v:
-            parts.append(f"gfx{v // 10000}{(v // 100) % 100:x}{v % 100:x}")
-    for cmd in (["rocminfo"], ["lspci"]):
-        if shutil.which(cmd[0]):
-            try:
-                o = subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout
-            except (OSError, subprocess.SubprocessError):
-                continue
-            parts += [ln.split(":", 1)[1].strip() for ln in o.splitlines() if "Marketing Name" in ln]
-            parts += [ln for ln in o.splitlines() if re.search(r"VGA|Display|3D controller", ln) and "AMD" in ln]
-    return " | ".join(dict.fromkeys(parts))
-
-
 def pick_device(info, gpu):
-    """(the GPU as the user reads it, quick_start) of the package for this machine's GPU, or for GPU (a device key or alias)."""
+    """(the GPU as the user reads it, quick_start) of the package for GPU (a device key or alias), else for the default device
+    (the one packages are built for, Strix Halo). The machine's GPU is not detected."""
     sys.path.insert(0, os.path.join(HERE, "choices"))
     import registry
     devs = registry.devices()
@@ -272,14 +252,8 @@ def pick_device(info, gpu):
             raise Stop(f"--gpu {gpu}: unknown GPU; known: {', '.join(devs)}")
         seen = "--gpu"
     else:
-        desc = gpu_description()
-        key = next((k for k, d in devs.items() if (d.get("card") or {}).get("detect")
-                    and re.search(d["card"]["detect"]["pattern"], desc, re.I if "i" in d["card"]["detect"].get("flags", "") else 0)), None)
-        if not key:
-            raise Stop("No supported AMD GPU found on this machine" + (f" ({desc})" if desc else "")
-                       + f". Supported: {', '.join(d.get('short') or k for k, d in devs.items())}. "
-                       "Pass --gpu to choose one, or serve the package on another machine.")
-        seen = desc.split(" | ")[0]
+        key = next(k for k, d in devs.items() if d.get("build_memory_gib"))
+        seen = "default; --gpu picks another"
     name = devs[key].get("short") or key
     d = info["devices"].get(key)
     if not d:
@@ -290,11 +264,12 @@ def pick_device(info, gpu):
 
 
 def find_loom_serve(explicit):
+    here = os.path.dirname(sys.executable)   # this Python's environment, activated or not (Windows: its Scripts folder)
     cands = [explicit, os.environ.get("LOOM_SERVE"), shutil.which("loom-serve"),
-             os.path.join(os.path.dirname(sys.executable), "loom-serve")]
+             shutil.which("loom-serve", path=os.pathsep.join([here, os.path.join(here, "Scripts")]))]
     exe = next((c for c in cands if c and os.path.isfile(os.path.expanduser(c))), None)
     if not exe:
-        raise Stop("loom-serve was not found. Install Loom 0.2.0 (Linux):  pip install \"hrx-loom[hf]==0.2.0\"\n"
+        raise Stop("loom-serve was not found. Install Loom 0.2.0:  pip install \"hrx-loom[hf]==0.2.0\"\n"
                    "or point to it with --loom-serve PATH (or LOOM_SERVE).")
     return os.path.expanduser(exe)
 
@@ -380,7 +355,7 @@ def parse(argv):
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--revision", default="main", help="the GGUF repo's branch, tag or commit")
-    ap.add_argument("--gpu", default=None, help="the GPU to use the package's settings for (default: detected), e.g. strix-halo")
+    ap.add_argument("--gpu", default=None, help="the GPU to use the package's settings for (default: strix-halo), e.g. radeon-r9700")
     ap.add_argument("--loom-serve", default=None, help="the loom-serve executable (default: LOOM_SERVE, then PATH)")
     ap.add_argument("--hf-token", default=None, help="Hugging Face token (default: HF_TOKEN or `hf auth login`)")
     ap.add_argument("--offline", action="store_true", help="use only packages ported before and cached weights")

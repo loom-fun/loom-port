@@ -165,7 +165,7 @@ a newer revision).
 ### Serve a package
 
 Packages need Loom 0.2.0. Put the real GGUF in `pkg/parameter/` (or pass `--weights` to `port`), and the drafter's
-GGUF if it has one, then on Linux:
+GGUF if it has one, then on Linux or Windows:
 
 ```bash
 pip install "hrx-loom[hf]==0.2.0"
@@ -187,9 +187,10 @@ loom-next serve bartowski/Qwen2.5-0.5B-Instruct-GGUF        # or: loom-next serv
    `~/.cache/loom-next/serve/`, keyed by commit, quant and generator version, so the next run skips this step. If
    `port` stops, `serve` stops too, lists what is missing, and suggests `loom-next triage` or llama.cpp.
 2. **Weights.** It reuses the GGUF, mmproj and drafter files already in the Hugging Face cache, and downloads only the
-   missing ones. It checks the GPU, `loom-serve` and free disk space before downloading anything.
-3. **Start.** It runs `loom-serve` with the `quick_start` that `pkg/info.json` records for the detected GPU (`--gpu`
-   overrides the detection).
+   missing ones. It checks that the GPU's settings exist, that `loom-serve` is installed, and that there is enough free
+   disk space before downloading anything.
+3. **Start.** It runs `loom-serve` with the `quick_start` that `pkg/info.json` records for the Strix Halo. The GPU isn't
+   detected: pass `--gpu` (for example `--gpu radeon-r9700`) to use another GPU's settings.
 4. **Ready.** It waits until `/v1/models` lists the model, then prints the URL. Ctrl+C or SIGTERM stops `loom-serve`.
 
 Options: `--host` and `--port` (default `127.0.0.1:8080`), `--revision`, `--gpu`, `--loom-serve PATH` (or
