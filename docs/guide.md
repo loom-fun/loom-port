@@ -123,13 +123,16 @@ once.
 loom-port bartowski/Qwen2.5-3B-Instruct-GGUF
 ```
 
-This is the `port` command (`loom-port port ORG/REPO` is the same). The package is written to `out/<repo>-loom`.
-Options:
+This is the `port` command (`loom-port port ORG/REPO` is the same). The package is written to `out/<repo>-loom/pkg`,
+and `port` ends with the one command that serves it (see [Serve a package](#serve-a-package)). Options:
 
 * `--quant Q` picks the GGUF quant. The default is Q4_K_M, or the quant `loom_port/drafters.json` measured the repo
   with.
 * `--out DIR` sets the output folder.
-* `--weights FILE.gguf` adds the real weights. Without it, the package contains a header-only placeholder.
+* `--weights FILE.gguf` puts the real GGUF in `pkg/parameter/`, instead of a header-only placeholder. A model with no
+  drafter and no vision projector then serves from `pkg/` directly, and the command `port` prints is `loom-serve` alone.
+* `--gpu GPU` prints the serve command for another GPU (a key or alias of `loom_port/choices/device/`, for example
+  `radeon-r9700`). The default is the Strix Halo.
 * `--tokenizer FILE` uses a specific `tokenizer.json`. By default it is generated from the GGUF's own vocabulary with
   llama.cpp's tokenization rules (`loom_port/gguf_tokenizer.py`), and checked against the base model's `tokenizer.json`
   on Hugging Face. When the two disagree, `port` prints a warning and keeps one: the Hugging Face file when the
@@ -138,7 +141,7 @@ Options:
 * `--unvalidated` builds even when `port` would stop. Use it only to validate a new architecture on hardware (below).
 
 A model whose GGUF repo has an entry in `loom_port/drafters.json` is built with the drafter measured for it: a DFlash
-drafter or a Gemma 4 assistant from another repo (only its header is read; `port` prints where the real file is), or
+drafter or a Gemma 4 assistant from another repo (only its header is read; `loom-fetch` gets the real file), or
 the GGUF's own MTP block, at the measured depth. Any other model gets build.py's default: its MTP block if the GGUF has
 one, else no speculative decoding. `loom-port drafters` lists the entries; `drafters --import-corpus`
 re-reads them from the loom-fun packages in `corpus/`.
@@ -165,16 +168,23 @@ a newer revision).
 
 ### Serve a package
 
-Packages need Loom 0.2.0. Put the real GGUF in `pkg/parameter/` (or pass `--weights` to `port`), and the drafter's
-GGUF if it has one, then on Linux:
+Packages need Loom 0.2.0 (`pip install "hrx-loom[hf]==0.2.0"`, Linux or Windows). `port` records where every
+parameter file comes from in `pkg/model.json` (`origins`: the GGUF repo, and the drafter's repo if it has one, each at
+the commit `port` read) and writes the `pkg/model.json.lock` that `loom-fetch` checks the files against. It then prints
+one command:
 
 ```bash
-pip install "hrx-loom[hf]==0.2.0"
-loom-serve --model=pkg '--device=amdgpu://?completion_spin_ns=4294967295' --pool_backing=fixed --parameter_mode=preload
+loom-fetch out/<repo>-loom/pkg/model.json --preset=chat --output=out/<repo>-loom/serve && \
+  loom-serve --model=out/<repo>-loom/serve '--device=amdgpu://?completion_spin_ns=4294967295' \
+  --pool_backing=fixed --parameter_mode=preload
 ```
 
-These are the Strix Halo flags the loom-fun model cards use. `port` prints each GPU's flags, and `pkg/info.json`
-records them (`devices.<gpu>.quick_start`).
+`loom-fetch` installs the package into `out/<repo>-loom/serve` (it does not install into `pkg/` itself). The weights
+come from the Hugging Face cache, and the missing ones are downloaded into it, so running the command again takes a
+second. On Windows, `port` prints the same command in PowerShell syntax (`loom-fetch ...; if ($?) { loom-serve ... }`).
+
+The `loom-serve` flags are the Strix Halo ones the loom-fun model cards use. `pkg/info.json` records each GPU's flags
+(`devices.<gpu>.quick_start`), and `port --gpu GPU` prints the command for another GPU.
 
 ### Port from GitHub Actions
 
