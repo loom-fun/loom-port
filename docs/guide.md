@@ -181,7 +181,9 @@ loom-fetch out/<repo>-loom/pkg/model.json --preset=chat --output=out/<repo>-loom
 
 `loom-fetch` installs the package into `out/<repo>-loom/serve` (it does not install into `pkg/` itself). The weights
 come from the Hugging Face cache, and the missing ones are downloaded into it, so running the command again takes a
-second. On Windows, `port` prints the same command in PowerShell syntax (`loom-fetch ...; if ($?) { loom-serve ... }`).
+second. On Windows, `port` wraps the pair in `cmd /c "loom-fetch ... && loom-serve ..."`, so the line works in cmd.exe,
+Windows PowerShell 5.1 (which has no `&&`) and PowerShell 7. Paths under the current directory are printed relative to
+it.
 
 The `loom-serve` flags are the Strix Halo ones the loom-fun model cards use. `pkg/info.json` records each GPU's flags
 (`devices.<gpu>.quick_start`), and `port --gpu GPU` prints the command for another GPU.

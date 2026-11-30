@@ -73,16 +73,18 @@ def device(gpu=None):
 
 
 def quote(arg, windows=None):
-    """ARG for the shell the user pastes into: PowerShell on Windows, a POSIX shell elsewhere."""
+    """ARG for the shell the user pastes into: a POSIX shell, or on Windows cmd.exe (the line runs in `cmd /c`)."""
     if not (os.name == "nt" if windows is None else windows):
         return shlex.quote(arg)
-    return arg if re.fullmatch(r"[\w@%+=:,./\\-]+", arg) else "'" + arg.replace("'", "''") + "'"
+    return arg if re.fullmatch(r"[\w@+=:,./\\?-]+", arg) else f'"{arg}"'
 
 
 def command(pkg, inst, qs, ready=False, windows=None):
     """The one line that serves the package PKG with the flags QS (its info.json's quick_start for a GPU): loom-fetch
     installs it into INST (a second run reuses the weights and takes a second), then loom-serve serves it.
-    READY: PKG already holds every real parameter file (--weights), so loom-serve reads it directly."""
+    READY: PKG already holds every real parameter file (--weights), so loom-serve reads it directly.
+    On Windows the pair runs in `cmd /c "..."`: the same line then works in cmd.exe, Windows PowerShell 5.1 (which has no
+    &&) and PowerShell 7."""
     windows = os.name == "nt" if windows is None else windows
     line = lambda *args: " ".join(quote(a, windows) for a in args)
     flags = [f"--device={qs['device']}", *qs["args"]]
@@ -90,4 +92,4 @@ def command(pkg, inst, qs, ready=False, windows=None):
         return line("loom-serve", f"--model={pkg}", f"--preset={qs['preset']}", *flags)
     fetch = line("loom-fetch", os.path.join(pkg, "model.json"), f"--preset={qs['preset']}", f"--output={inst}")
     serve = line("loom-serve", f"--model={inst}", *flags)
-    return f"{fetch}; if ($?) {{ {serve} }}" if windows else f"{fetch} && {serve}"
+    return f'cmd /c "{fetch} && {serve}"' if windows else f"{fetch} && {serve}"
