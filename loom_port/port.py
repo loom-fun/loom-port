@@ -10,8 +10,10 @@ import re
 import shutil
 import sys
 
-from . import coverage, drafters, gguf_header, gguf_tokenizer, hf, loom_ir, serving, support, workspace
+from . import coverage, drafters, gguf_header, gguf_tokenizer, hf, loom_ir, serving, support, ui, workspace
 from .triage import inspect_dumps, stops
+
+UI = ui.Plain()   # port() picks the real one: a terminal's, or the plain [n] lines
 
 
 def _header(src):
@@ -47,17 +49,26 @@ def sizing(out):
     return {"context": int(m.group(1)), "pool": int(m.group(2))} if m else {}
 
 
-def compare_validated(got):
-    """'N identical to some validated package' when corpus/ (their expected kernels) is there: a report, never an input."""
+def validated_share(got):
+    """{"same", "pct", "novel"}: how many of GOT are identical to some validated package, their share of the lines, and the
+    names of the others; None without corpus/ (their expected kernels). A report, never an input."""
     from . import corpus
     if not os.path.isdir(corpus.HEADERS):
-        return ""
+        return None
     known = corpus.validated_l0()
     same = [h for h in got if h in known]
-    novel = sorted(got[h][0] for h in got if h not in known)
     lines = sum(v[1] for v in got.values())
-    return (f"; {len(same)} identical to some validated package ({100 * sum(got[h][1] for h in same) / max(1, lines):.0f}% "
-            f"of lines), {len(novel)} never validated: {novel[:12]}")
+    return {"same": len(same), "pct": 100 * sum(got[h][1] for h in same) / max(1, lines),
+            "novel": sorted(got[h][0] for h in got if h not in known)}
+
+
+def compare_validated(got):
+    """'N identical to some validated package' when corpus/ is there."""
+    v = validated_share(got)
+    if v is None:
+        return ""
+    return (f"; {v['same']} identical to some validated package ({v['pct']:.0f}% "
+            f"of lines), {len(v['novel'])} never validated: {v['novel'][:12]}")
 
 
 def tokenizer(repo, d, header, accepted, tokens, merges, work):
@@ -76,9 +87,11 @@ def tokenizer(repo, d, header, accepted, tokens, merges, work):
         return out
     if gen is None:
         if src:
-            print(f"[3] tokenizer.json from {src} (not generated from the GGUF: {why})")
+            UI.info(f"[3] tokenizer.json from {src} (not generated from the GGUF: {why})")
+            UI.tag(f"from {src}")
         else:
-            print(f"[3] no tokenizer.json: not generated from the GGUF ({why}) and none found on Hugging Face")
+            UI.info(f"[3] no tokenizer.json: not generated from the GGUF ({why}) and none found on Hugging Face")
+            UI.note("no tokenizer.json: not generated from the GGUF and none found on Hugging Face", warn=True)
         return path
     if hf_tok is None:
         tok, note, warn = gen, "no Hugging Face tokenizer.json to cross-check", None
@@ -89,15 +102,30 @@ def tokenizer(repo, d, header, accepted, tokens, merges, work):
     else:
         tok, which, note, warn = gguf_tokenizer.pick(gen, gaps, hf_tok, src)
         if which == "hf":
-            print(f"[3] tokenizer.json from {src}, not the GGUF's ({rules})\n    warning: {warn}")
+            UI.info(f"[3] tokenizer.json from {src}, not the GGUF's ({rules})\n    warning: {warn}")
+            UI.tag(f"from {src}")
+            UI.note(warn[:160], warn=True)
             return path if tok is hf_tok else write(tok)
     out = write(tok)
-    print(f"[3] tokenizer.json generated from the GGUF ({rules})" + (f": {note}" if note else "")
-          + (f"\n    warning: {warn}" if warn else ""))
+    UI.info(f"[3] tokenizer.json generated from the GGUF ({rules})" + (f": {note}" if note else "")
+            + (f"\n    warning: {warn}" if warn else ""))
+    UI.tag("generated from the GGUF")
+    if note:
+        UI.note(note)
+    if warn:
+        UI.note(warn[:160], warn=True)
     return out
 
 
 def port(a):
+    global UI
+    UI = ui.make()
+    UI.begin(a.repo)
+    ui.run(UI, lambda: _port(a))
+
+
+def _port(a):
+    UI.step("Finding the GGUF")
     serving.device(getattr(a, "gpu", None))
     rev = serving.commit(a.repo, a.revision)   # the headers read and the origins the card records are of one commit
     revs = {a.repo: rev}
@@ -107,19 +135,26 @@ def port(a):
     work = os.path.abspath(a.out or os.path.join(os.getcwd(), "out", slug))
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
+    UI.attach(os.path.join(work, "port.log"))
 
     split = hf.parts(main_f)
-    print(f"[1] header of {main_f}" + (f" (+ {len(split) - 1} more parts)" if len(split) > 1 else "")
-          + (f" + {mmproj_f}" if mmproj_f else ""))
+    UI.info(f"[1] header of {main_f}" + (f" (+ {len(split) - 1} more parts)" if len(split) > 1 else "")
+            + (f" + {mmproj_f}" if mmproj_f else ""))
+    UI.ok(os.path.basename(main_f) + (f" (+{len(split) - 1} parts)" if len(split) > 1 else "")
+          + (" + vision projector" if mmproj_f else ""))
+    UI.step("Reading the header")
     main_name = os.path.basename(main_f)
     dumps = {os.path.basename(p): gguf_header.dump(hf.url(a.repo, p, rev), gguf_header.CACHE) for p in split}
     if mmproj_f:
         dumps[os.path.basename(mmproj_f)] = gguf_header.dump(hf.url(a.repo, mmproj_f, rev), gguf_header.CACHE)
     arch, U = coverage.units(dumps[main_name])
     s = coverage.score(U, support.pool())
-    print(f"    {arch}: {100 * s['have']:.0f}% of kernels already validated, {100 * s['regen']:.0f}% re-specialized, "
-          f"{100 * s['new']:.0f}% new {s['new_units']}")
+    UI.info(f"    {arch}: {100 * s['have']:.0f}% of kernels already validated, {100 * s['regen']:.0f}% re-specialized, "
+            f"{100 * s['new']:.0f}% new {s['new_units']}")
+    UI.ok(f"{arch} architecture, {dumps[main_name]['size'] / 1e9:.1f} GB of weights")
+    UI.coverage(s)
 
+    UI.step("Model config")
     kit = workspace.kit_of(arch)
     header = gguf_header.parsed(dumps[main_name], gguf_header.CACHE)
     if "messages" not in (header.get("tokenizer.chat_template") or ""):
@@ -127,40 +162,54 @@ def port(a):
         if tpl:
             with open(os.path.join(work, "base_chat_template.jinja"), "w", encoding="utf-8") as f:
                 f.write(tpl)
-            print(f"[2] the GGUF's chat template reads no messages: {src}'s is the fallback")
+            UI.info(f"[2] the GGUF's chat template reads no messages: {src}'s is the fallback")
+            UI.note(f"the GGUF's chat template reads no messages: using {src}'s")
     cfg, warns = inspect_dumps(dumps, main_name, work)
     if cfg is None:
         if s["new_units"]:   # never validated: the generator can't read it, and port would stop for these anyway
-            print(f"[2] inspect_gguf.py can't read this model ({warns[-1][-150:] if warns else 'no output'})"
-                  + "".join(f"\n    stop: port op {u}" for u in s["new_units"]))
-            sys.exit("    -> needs an LLM, stopping")
-        sys.exit(f"[2] inspect_gguf.py failed: {warns}")
+            UI.info(f"[2] inspect_gguf.py can't read this model ({warns[-1][-150:] if warns else 'no output'})"
+                    + "".join(f"\n    stop: port op {u}" for u in s["new_units"]))
+            UI.fail("    -> needs an LLM, stopping", "Needs an LLM-assisted port: the generator can't read this model "
+                    "and it has never-validated ops", [f"port op {u}" for u in s["new_units"]])
+        UI.fail(f"[2] inspect_gguf.py failed: {warns}", "The generator can't read this model's config")
     todo = stops(cfg, warns, s["new_units"])
-    print(f"[2] config from inspect_gguf.py (kit {kit or 'none'})" + "".join(f"\n    stop: {t[:150]}" for t in todo))
+    UI.info(f"[2] config from inspect_gguf.py (kit {kit or 'none'})" + "".join(f"\n    stop: {t[:150]}" for t in todo))
     if todo and not a.unvalidated:
-        sys.exit("    -> needs an LLM, stopping")
+        UI.fail("    -> needs an LLM, stopping",
+                "Needs an LLM-assisted port: the generator can't be trusted with these yet", [t[:150] for t in todo])
+    UI.tag(("nothing needs review" if not todo else f"{len(todo)} item(s) need review")
+           + (f", kit {kit}" if kit else ""))
     if todo:
-        print("    --unvalidated: building anyway; validate the package on hardware, then `record` it")
+        UI.info("    --unvalidated: building anyway; validate the package on hardware, then `record` it")
+        UI.note(f"--unvalidated: building despite {len(todo)} stop(s); validate on hardware, then `record` it", warn=True)
 
+    UI.step("Tokenizer")
     added = added_tokens(header)
     accepted = [added, added_tokens(header, (2, 3, 4))]
     tokens, merges = gguf_vocab(header)
     if not a.tokenizer:
         a.tokenizer = tokenizer(a.repo, dumps[main_name], header, accepted, tokens, merges, work)
+    else:
+        UI.tag(f"from {a.tokenizer}")
     if a.tokenizer:
         missing = hf.added_missing(json.load(open(a.tokenizer, encoding="utf-8")), accepted, tokens)
         if missing:
-            sys.exit(f"[3] {a.tokenizer}: {len(missing)} GGUF control tokens are not added tokens (first: {missing[0]['content']!r})")
+            UI.fail(f"[3] {a.tokenizer}: {len(missing)} GGUF control tokens are not added tokens (first: {missing[0]['content']!r})",
+                    f"{len(missing)} of the GGUF's control tokens are not added tokens of the tokenizer "
+                    f"(first: {missing[0]['content']!r})")
         if os.path.abspath(a.tokenizer) != os.path.join(work, "tokenizer_min.json"):
             shutil.copy(a.tokenizer, os.path.join(work, "tokenizer_min.json"))
-        print("[3] tokenizer.json: the GGUF's control tokens within its ids are added tokens")
+        UI.info("[3] tokenizer.json: the GGUF's control tokens within its ids are added tokens")
     else:
         json.dump({"added_tokens": added}, open(os.path.join(work, "tokenizer_min.json"), "w"), separators=(",", ":"))
-        print(f"[3] tokenizer_min.json: {len(added)} added tokens from the GGUF vocabulary (serving needs a full tokenizer.json)")
+        UI.info(f"[3] tokenizer_min.json: {len(added)} added tokens from the GGUF vocabulary (serving needs a full tokenizer.json)")
 
     if mmproj_f:
+        UI.step("Vision")
         cfg, note = workspace.vision(work, cfg, a.repo, os.path.basename(mmproj_f))
-        print(f"[4] vision: {'yes, ' if 'vision' in cfg else 'no, '}{note}")
+        UI.info(f"[4] vision: {'yes, ' if 'vision' in cfg else 'no, '}{note}")
+        UI.tag(f"{'yes' if 'vision' in cfg else 'no'}, {note}"[:90])
+    UI.step("Build settings")
     cfg["model_id"] = model_id = a.repo.split("/")[-1].lower().removesuffix("-gguf")
     drafter_files = drafters.files(drafter) if drafter else []
     for repo, _ in drafter_files:
@@ -170,15 +219,22 @@ def port(a):
         for repo, f in drafter_files:
             gguf_header.write_stub(gguf_header.dump(hf.url(repo, f, drev(repo)), gguf_header.CACHE), os.path.join(work, f), gguf_header.CACHE)
         cfg = drafters.apply(cfg, drafter)
-        print(f"[4] drafter: {drafters.describe(drafter)} (measured for {drafter['slug']})")
+        UI.info(f"[4] drafter: {drafters.describe(drafter)} (measured for {drafter['slug']})")
+        spec = f"drafter {drafters.describe(drafter)}"
     else:
-        print(f"[4] drafter: build.py's default ({'the GGUF MTP block' if cfg.get('mtp') else 'none'}), none measured for {a.repo}")
-    print(f"[4] build settings: build.py's defaults at the {workspace.build_memory_gib()} GiB budget")
+        default = "the GGUF MTP block" if cfg.get("mtp") else "none"
+        UI.info(f"[4] drafter: build.py's default ({default}), none measured for {a.repo}")
+        spec = "MTP drafter (the GGUF's)" if cfg.get("mtp") else "no drafter"
+    UI.info(f"[4] build settings: build.py's defaults at the {workspace.build_memory_gib()} GiB budget")
+    UI.ok(f"{spec}, {workspace.build_memory_gib()} GiB memory budget")
 
+    UI.step("Building the package")
     rc, o = workspace.build(work, cfg, build_args(model_id, slug=slug))
     if rc:
         errs = [ln for ln in o.splitlines() if re.match(r"\w+(Error|Exception|Interrupt)\b", ln)]
-        sys.exit("[5] build.py failed: " + (f"{errs[0]}\n" if errs else "") + o.strip()[-600:])
+        UI.detail(o)
+        UI.fail("[5] build.py failed: " + (f"{errs[0]}\n" if errs else "") + o.strip()[-600:],
+                "build.py failed" + (f": {errs[0][:200]}" if errs else ""))
     b = sizing(o)
     json.dump({"repo": a.repo, "revision": rev, "files": {os.path.basename(p): p for p in split + ([mmproj_f] if mmproj_f else [])},
                "main": main_name, "arch": arch, "kit": kit, "model_id": model_id,
@@ -188,42 +244,60 @@ def port(a):
               open(os.path.join(work, "port.json"), "w", encoding="utf-8"), indent=1)
     pkg = os.path.join(work, "pkg")
     got = loom_ir.l0set(os.path.join(pkg, "program"))
-    print(f"[5] built {len(got)} kernels/programs, context {b.get('context')}, KV pool {b.get('pool')}{compare_validated(got)}")
+    UI.info(f"[5] built {len(got)} kernels/programs, context {b.get('context')}, KV pool {b.get('pool')}{compare_validated(got)}")
+    UI.tag(f"{len(got)} kernels/programs" + (f", {b['context']:,} context, {b['pool']:,} KV pool" if b else ""))
+    v = validated_share(got)
+    if v:
+        UI.note(f"{v['same']} identical to a validated package ({v['pct']:.0f}% of lines), "
+                f"{len(v['novel'])} never validated (listed in the log)" if v["novel"] else
+                f"all identical to validated packages")
+
+    UI.step("Pinning the weights")
     where = {os.path.basename(p): (a.repo, p) for p in split + ([mmproj_f] if mmproj_f else [])}
     where.update({os.path.basename(f): (repo, f) for repo, f in drafter_files})
     params = serving.pin(pkg, where, revs, a.repo)
+    UI.tag(f"{sum(params.values()) / 1e9:.1f} GB in {len(params)} file{'s' if len(params) != 1 else ''}, at commit {rev[:7]}")
     if a.weights:
         dst = os.path.join(work, "pkg", "parameter", main_name)
         if os.path.getsize(a.weights) != dumps[main_name]["size"]:
-            sys.exit(f"--weights {a.weights}: size differs from the header's file")
+            UI.fail(f"--weights {a.weights}: size differs from the header's file")
         if os.path.lexists(dst):
             os.remove(dst)
         try:
             os.link(os.path.realpath(a.weights), dst)   # an HF cache snapshot is a relative symlink: link its blob
         except OSError:
             shutil.copy(a.weights, dst)
-        print(f"    weights: {dst}")
-    print(f"    package: {pkg}")
+        UI.info(f"    weights: {dst}")
+        UI.note(f"weights linked from {a.weights}")
+    UI.info(f"    package: {pkg}")
+    UI.ok()
     serve_hint(a, work, params, main_name)
 
 
 def serve_hint(a, work, params, main_name):
     """[6]: the one command line that serves the package on the --gpu (default Strix Halo), or why there is none."""
     key, name = serving.device(getattr(a, "gpu", None))
+    title = a.repo.split("/")[-1].removesuffix("-GGUF").removesuffix("-gguf")
+    pkg = os.path.join(work, "pkg")
     with open(os.path.join(work, "pkg", "info.json"), encoding="utf-8") as f:
         qs = (json.load(f)["devices"].get(key) or {}).get("quick_start")
     if not qs:
-        print(f"[6] not served on {name}: the model was not sized for it, or does not fit")
+        UI.info(f"[6] not served on {name}: the model was not sized for it, or does not fit")
+        UI.done(title, pkg, f"Not served on {name}: the model was not sized for it, or does not fit")
         return
     if not os.path.exists(os.path.join(work, "pkg", "tokenizer.json")):
-        print("[6] not served: the package has no tokenizer.json (pass --tokenizer)")
+        UI.info("[6] not served: the package has no tokenizer.json (pass --tokenizer)")
+        UI.done(title, pkg, "Not served: the package has no tokenizer.json (pass --tokenizer)")
         return
     ready = bool(a.weights) and set(params) == {main_name}
     size = sum(params.values()) / 1e9
-    print(f"[6] serve it on {name}" + ("" if getattr(a, "gpu", None) else " (--gpu picks another GPU)")
-          + ' with Loom 0.2.0 (pip install "hrx-loom[hf]==0.2.0")'
-          + ("" if ready else f"; the first run fetches the weights ({size:.1f} GB, or reuses the Hugging Face cache's)")
-          + ":\n")
+    UI.info(f"[6] serve it on {name}" + ("" if getattr(a, "gpu", None) else " (--gpu picks another GPU)")
+            + ' with Loom 0.2.0 (pip install "hrx-loom[hf]==0.2.0")'
+            + ("" if ready else f"; the first run fetches the weights ({size:.1f} GB, or reuses the Hugging Face cache's)")
+            + ":\n")
     here = os.path.join(os.getcwd(), "")
     work = os.path.relpath(work) if work.startswith(here) else work   # shorter, and no spaces from the user's folder
-    print(serving.command(os.path.join(work, "pkg"), os.path.join(work, serving.INSTALL), qs, ready))
+    rel_pkg, inst = os.path.join(work, "pkg"), os.path.join(work, serving.INSTALL)
+    UI.info(serving.command(rel_pkg, inst, qs, ready))
+    UI.done(title, pkg, {"gpu": name, "other_gpu": not getattr(a, "gpu", None), "size": size, "ready": ready,
+                         "cmds": serving.commands(rel_pkg, inst, qs, ready)})

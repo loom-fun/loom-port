@@ -86,10 +86,19 @@ def command(pkg, inst, qs, ready=False, windows=None):
     On Windows the pair runs in `cmd /c "..."`: the same line then works in cmd.exe, Windows PowerShell 5.1 (which has no
     &&) and PowerShell 7."""
     windows = os.name == "nt" if windows is None else windows
+    cmds = commands(pkg, inst, qs, ready, windows)
+    if len(cmds) == 1:
+        return cmds[0]
+    fetch, serve = cmds
+    return f'cmd /c "{fetch} && {serve}"' if windows else f"{fetch} && {serve}"
+
+
+def commands(pkg, inst, qs, ready=False, windows=None):
+    """command()'s lines one by one: [loom-fetch ..., loom-serve ...], or [loom-serve ...] when READY."""
+    windows = os.name == "nt" if windows is None else windows
     line = lambda *args: " ".join(quote(a, windows) for a in args)
     flags = [f"--device={qs['device']}", *qs["args"]]
     if ready:
-        return line("loom-serve", f"--model={pkg}", f"--preset={qs['preset']}", *flags)
-    fetch = line("loom-fetch", os.path.join(pkg, "model.json"), f"--preset={qs['preset']}", f"--output={inst}")
-    serve = line("loom-serve", f"--model={inst}", *flags)
-    return f'cmd /c "{fetch} && {serve}"' if windows else f"{fetch} && {serve}"
+        return [line("loom-serve", f"--model={pkg}", f"--preset={qs['preset']}", *flags)]
+    return [line("loom-fetch", os.path.join(pkg, "model.json"), f"--preset={qs['preset']}", f"--output={inst}"),
+            line("loom-serve", f"--model={inst}", *flags)]
