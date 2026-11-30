@@ -6,7 +6,7 @@ name: build-issue
 # Claude's reasons, so the trending workflow never opens it again. The label is removed at the end, so adding it again
 # starts over.
 # Claude Code signs in by workload identity federation (the GitHub OIDC token exchanged for a short-lived Anthropic token;
-# no API key secret). The federation rule must accept this repository's issues events (sub repo:loom-fun/loom-next:ref:
+# no API key secret). The federation rule must accept this repository's issues events (sub repo:loom-fun/loom-port:ref:
 # refs/heads/main, audience https://api.anthropic.com). Claude gets no GitHub credentials; the publish step pushes.
 run-name: build issue ${{ github.event.issue.number || inputs.issue }}
 on:
@@ -81,7 +81,7 @@ jobs:
           echo loom-skills/ >> .git/info/exclude
           {
             echo "WORK=$work"
-            echo "LOOM_NEXT_CACHE=$work/cache"
+            echo "LOOM_PORT_CACHE=$work/cache"
             echo "HF_HOME=$work/hf"
             echo "LOOM_SKILLS=$GITHUB_WORKSPACE/loom-skills"
             echo "BRANCH=claude/issue-$ISSUE-$GITHUB_RUN_ID"

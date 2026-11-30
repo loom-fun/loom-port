@@ -1,8 +1,8 @@
 name: draft-sync
 # After every merge to main that can change a package: bring loom-draft in line with main (.github/scripts/draft_publish.py,
 # no LLM in the loop).
-#   coverage  report_coverage.py: port on every model of loom_next/targets.json, which decides the loom-target-set
-#   plan      the repos loom-draft should hold: ported targets and loom_next/support.json's reference set; refused when it
+#   coverage  report_coverage.py: port on every model of loom_port/targets.json, which decides the loom-target-set
+#   plan      the repos loom-draft should hold: ported targets and loom_port/support.json's reference set; refused when it
 #             would delete more than max_delete repos (a broken coverage run must not empty loom-draft)
 #   build     port / copy each wanted repo and compare it with the live one: new, programs, package, revision, unchanged
 #   push      only new and programs: devlab-bench.yml measures a card again when its programs change, so a repo whose
@@ -14,7 +14,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "loom_next/**"
+      - "loom_port/**"
       - "corpus/**"
       - ".github/scripts/draft_publish.py"
       - ".github/scripts/report_coverage.py"
@@ -71,7 +71,7 @@ jobs:
           {
             echo "WORK=$work"
             echo "LOOM_DRAFT_DIR=$work"
-            echo "LOOM_NEXT_CACHE=$work/cache"
+            echo "LOOM_PORT_CACHE=$work/cache"
             echo "LOOM_SKILLS=$GITHUB_WORKSPACE/loom-skills"
             echo "PY=$work/venv/bin/python"
           } >> "$GITHUB_ENV"

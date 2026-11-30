@@ -11,7 +11,7 @@ dp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dp)
 
 REFS = {dp.ref_name(slug, m).lower() for slug, m in dp.support.load()["models"].items()}
-TARGETS = [m for m in json.load(open(os.path.join(ROOT, "loom_next", "targets.json"), encoding="utf-8"))["models"]
+TARGETS = [m for m in json.load(open(os.path.join(ROOT, "loom_port", "targets.json"), encoding="utf-8"))["models"]
            if dp.draft_name(m["q4_repo"]).lower() not in REFS]
 
 

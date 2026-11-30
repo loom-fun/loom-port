@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish loom-draft from loom-next: the target set's models that port and the reference set, each tagged with its sets.
+"""Publish loom-draft from loom-port: the target set's models that port and the reference set, each tagged with its sets.
 
   draft_publish.py plan --coverage COVERAGE.json [--max-delete N]
                                                    manifest.json: the repos loom-draft should hold; prints what would change
@@ -10,16 +10,16 @@
   draft_publish.py delete [--yes]                  delete the repos in neither set (a dry run without --yes)
   draft_publish.py retag                           set every repo's loom-target-set / loom-reference-set tags to its sets
 
-The sets: loom-target-set is every model of loom_next/targets.json that report_coverage.py (COVERAGE.json) ported, named
-<q4_repo without -GGUF, / as ->-loom; loom-reference-set is every model of loom_next/support.json, under its loom-fun name
-(loom-next records drop -GGUF). A model in both carries both tags. A target that COVERAGE.json gives no verdict (a timeout,
+The sets: loom-target-set is every model of loom_port/targets.json that report_coverage.py (COVERAGE.json) ported, named
+<q4_repo without -GGUF, / as ->-loom; loom-reference-set is every model of loom_port/support.json, under its loom-fun name
+(loom-port records drop -GGUF). A model in both carries both tags. A target that COVERAGE.json gives no verdict (a timeout,
 an error before any stop line) keeps its repo as it is. .github/workflows/draft-sync.yml runs plan, build, push, retag and
 delete after every merge to main.
 
 Build states, against the live repo: new, programs (program/ differs: devlab-bench measures it again), package (other files
 differ; a new card would drop the repo's measurements while its programs, so its bench, stay), revision (only the upstream
 revisions), unchanged. Push new and programs. A reference model is its validated package: the loom-fun package at the
-revision support.json pins (program/ rebuilt by evaluate's gate where the generator changed since), or a loom-next record
+revision support.json pins (program/ rebuilt by evaluate's gate where the generator changed since), or a loom-port record
 ported with its recorded settings and refused unless its kernels are the corpus's.
 
 Needs HF_TOKEN with write access to the org. State lives in DIR ($LOOM_DRAFT_DIR, default ./draft): manifest.json,
@@ -52,7 +52,7 @@ ORG = "loom-draft"
 R, T = "loom-reference-set", "loom-target-set"
 GPUS = "strix-halo,radeon-r9700"
 CARD_FILES = {"README.md", "REPORT.md", "info.json"}
-LOOM_NEXT = ("generated with [loom-next](https://github.com/loom-fun/loom-next) (the generator alone, no LLM in "
+LOOM_PORT = ("generated with [loom-port](https://github.com/loom-fun/loom-port) (the generator alone, no LLM in "
              "the loop).")
 PY = sys.executable
 HF_AUTH = """import os, runpy, sys, urllib.request as u
@@ -69,7 +69,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 api = HfApi()
 lock = threading.Lock()
 sys.path.insert(0, SRC)
-from loom_next import corpus, loom_ir, support  # noqa: E402
+from loom_port import corpus, loom_ir, support  # noqa: E402
 
 
 def draft_name(checkpoint):
@@ -91,7 +91,7 @@ def unsettled(r):
 def wanted(coverage, have=()):
     """{lower name: entry} of the repos loom-draft should hold. A target with no verdict that loom-draft already has is
     held: kept as it is (not built, not deleted) until a run decides it."""
-    targets = {m["rank"]: m for m in json.load(open(os.path.join(SRC, "loom_next", "targets.json"), encoding="utf-8"))["models"]}
+    targets = {m["rank"]: m for m in json.load(open(os.path.join(SRC, "loom_port", "targets.json"), encoding="utf-8"))["models"]}
     out = {}
     for r in json.load(open(coverage, encoding="utf-8"))["models"]:
         m = targets[r["rank"]]
@@ -278,7 +278,7 @@ def card(out, name, tags, quick_start):
         f.write("\n")
     card_tool("render_card.py", out)
     r = os.path.join(out, "README.md")
-    s = re.sub(r"generated (on an .*? )?with the \[loom-skills\]\([^)]*\) workflow\.", LOOM_NEXT, open(r, encoding="utf-8").read(), count=1)
+    s = re.sub(r"generated (on an .*? )?with the \[loom-skills\]\([^)]*\) workflow\.", LOOM_PORT, open(r, encoding="utf-8").read(), count=1)
     open(r, "w", encoding="utf-8", newline="\n").write(s)
 
 
@@ -306,7 +306,7 @@ def run_log(name, r):
 def do_target(e):
     work = os.path.join(WORK, e["name"])
     shutil.rmtree(work, ignore_errors=True)
-    r = subprocess.run([PY, "-m", "loom_next", "port", e["checkpoint"], "--quant", e["file"], "--out", work], cwd=SRCP,
+    r = subprocess.run([PY, "-m", "loom_port", "port", e["checkpoint"], "--quant", e["file"], "--out", work], cwd=SRCP,
                        capture_output=True, text=True, timeout=900, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     run_log(e["name"], r)
     if r.returncode:
@@ -316,7 +316,7 @@ def do_target(e):
     return {"state": "built", "out": finish(work, e)}
 
 
-def do_loomnext(e):
+def do_loomport(e):
     """The validated package: port the recorded GGUF revision with the recorded build settings, drafter and (no)
     vision; refused unless identical. The GGUF repo's main can move on (a re-upload in another layout) and drafters.json
     with it."""
@@ -328,7 +328,7 @@ def do_loomnext(e):
     rev = main.get("revision") or "main"
     code = f"""
 import sys; sys.argv = ['port']
-from loom_next import port as P, corpus, drafters, hf
+from loom_port import port as P, corpus, drafters, hf
 m = corpus.models()[{slug!r}]; v = corpus.validated_config({slug!r})
 P.build_args = lambda model_id, slug=None: corpus.build_args(m, slug)
 P.drafters.lookup = lambda repo: drafters.entry_of({slug!r}, v)
@@ -352,7 +352,7 @@ def rebuild_programs(slug, into):
     """evaluate --use all's build of SLUG (the regression gate's), its program/ copied over INTO/program."""
     code = f"""
 import shutil, sys
-from loom_next import evaluate as ev
+from loom_port import evaluate as ev
 keep = shutil.rmtree
 ev.shutil.rmtree = lambda p, ignore_errors=False: None
 _, res, _ = ev.rebuild({slug!r}, {into + "_rebuild"!r}, set(ev.INPUTS))
@@ -463,7 +463,7 @@ def compare(e, out):
 
 
 def kind(e):
-    return "target" if not e["reference"] else ("loomfun" if e.get("source") == "loom-fun" else "loomnext")
+    return "target" if not e["reference"] else ("loomfun" if e.get("source") == "loom-fun" else "loomport")
 
 
 def cmd_build(a):
@@ -471,7 +471,7 @@ def cmd_build(a):
     entries = json.load(open(MANIFEST))
     sel = [e for e in entries if (not a.only or e["name"] in a.only.split(",")) and not (a.missing and e["exists"])
            and not e.get("hold")]
-    fn = {"target": do_target, "loomfun": do_loomfun, "loomnext": do_loomnext}
+    fn = {"target": do_target, "loomfun": do_loomfun, "loomport": do_loomport}
 
     def one(e):
         try:
@@ -501,7 +501,7 @@ def upload(out, repo, message):
     return api.create_commit(repo, ops, commit_message=message).oid
 
 
-MESSAGES = {"target": "Fresh loom-next port", "loomnext": "Reference set: the package validated on hardware (loom-next record)",
+MESSAGES = {"target": "Fresh loom-port port", "loomport": "Reference set: the package validated on hardware (loom-port record)",
             "loomfun": "Reference set: the loom-fun package validated on hardware"}
 
 
@@ -537,7 +537,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     pl = sub.add_parser("plan")
-    pl.add_argument("--coverage", required=True, help="report_coverage.py's output for loom_next/targets.json")
+    pl.add_argument("--coverage", required=True, help="report_coverage.py's output for loom_port/targets.json")
     pl.add_argument("--max-delete", type=int, help="exit 2 (after writing manifest.json) when more repos would be deleted")
     b = sub.add_parser("build"); b.add_argument("--only"); b.add_argument("--jobs", type=int, default=10)
     b.add_argument("--missing", action="store_true", help="only the repos loom-draft doesn't have yet")

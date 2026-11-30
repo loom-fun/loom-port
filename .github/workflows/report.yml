@@ -1,7 +1,7 @@
 name: report
 # Every 6 hours: re-check the claims of the report page (docs/index.html) and commit its data, docs/assets/report-data.js.
 #   reference  evaluate on the reference set: identical to the validated packages, with every input and as port builds
-#   coverage   port on every model of loom_next/targets.json on a DevLab Strix Halo runner, 10 at a time, timed
+#   coverage   port on every model of loom_port/targets.json on a DevLab Strix Halo runner, 10 at a time, timed
 #   hub        the loom-draft cards on Hugging Face, and their Strix Halo speed against the loom-fun cards
 #   publish    docs/build_data.py: a job that failed keeps its section of the previous data, marked with its last run
 on:
@@ -47,12 +47,12 @@ jobs:
       - run: pip install gguf numpy tokenizers requests jinja2 huggingface_hub
       - name: evaluate ${{ matrix.use && format('--use {0}', matrix.use) || '' }}
         run: >-
-          mkdir -p reference && python -m loom_next evaluate --jobs "$(nproc)" ${{ matrix.use && format('--use {0}', matrix.use) || '' }}
+          mkdir -p reference && python -m loom_port evaluate --jobs "$(nproc)" ${{ matrix.use && format('--use {0}', matrix.use) || '' }}
           --out "$RUNNER_TEMP/out" | tee reference/evaluate_${{ matrix.name }}.txt
       - name: collect
         run: |
           cp "$RUNNER_TEMP/out/evaluate.json" reference/evaluate_${{ matrix.name }}.json
-          cp loom_next/support.json reference/
+          cp loom_port/support.json reference/
           { echo '```'; tail -n 7 reference/evaluate_${{ matrix.name }}.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
@@ -76,7 +76,7 @@ jobs:
         run: |
           work=$(mktemp -d "$RUNNER_TEMP/report-coverage.XXXXXX")
           echo "WORK=$work" >> "$GITHUB_ENV"
-          echo "LOOM_NEXT_CACHE=$work/cache" >> "$GITHUB_ENV"
+          echo "LOOM_PORT_CACHE=$work/cache" >> "$GITHUB_ENV"
       - name: python
         run: |
           python3 -m venv "$WORK/venv"

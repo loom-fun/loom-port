@@ -1,0 +1,41 @@
+{
+ "schema": "loom-port/device-results/1",
+ "device": "gfx1152",
+ "measured": "XSJ leased Windows hosts, existing Loom benchmark workloads and correctness gates",
+ "hrx_loom": "0.2.0",
+ "preset_always": true,
+ "models": {
+  "unsloth-Qwen3.5-2B-loom": {
+   "fits": true,
+   "max_context": 262144,
+   "native_context": 262144,
+   "date": "2026-11-21",
+   "execution": {
+    "rows": 4,
+    "prefill_capacity": 1024
+   },
+   "serve_args": [
+    "--pool_backing=fixed",
+    "--parameter_mode=preload"
+   ],
+   "note": "Completed a 262066-token request on the measured preset. Full-suite context admission: ADMITTED 262066 tokens of a 262144-token context, but the server did not cancel the request within 60s (WARN: later steps may stall)"
+  },
+  "unsloth-Qwen3.5-9B-loom": {
+   "fits": true,
+   "max_context": 40960,
+   "native_context": 262144,
+   "date": "2026-11-20",
+   "execution": {
+    "rows": 4,
+    "prefill_capacity": 1024,
+    "draft_depth": 3
+   },
+   "serve_args": [
+    "--pool_backing=elastic",
+    "--memory_bytes=14000000000",
+    "--parameter_mode=preload"
+   ],
+   "note": "Completed a 40882-token request on the measured preset. Full-suite context admission: ADMITTED 40882 tokens of a 40960-token context, but the server did not cancel the request within 60s (WARN: later steps may stall)"
+  }
+ }
+}

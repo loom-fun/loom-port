@@ -1,10 +1,10 @@
-# Testing loom-next on 10 unseen models (Strix Halo)
+# Testing loom-port on 10 unseen models (Strix Halo)
 
-**Every model loom-next built ran correctly on the GPU (5/5). It stopped before building the other 5 and said why.
+**Every model loom-port built ran correctly on the GPU (5/5). It stopped before building the other 5 and said why.
 None was silently wrong.**
 
 None of these 10 models is published on [loom-fun](https://huggingface.co/loom-fun). Each package came straight from
-`python -m loom_next port <repo> --quant Q4_K_M`, with no changes to loom-next and no LLM.
+`python -m loom_port port <repo> --quant Q4_K_M`, with no changes to loom-port and no LLM.
 
 ## Setup
 
@@ -52,7 +52,7 @@ reasoning into the reply and never called a tool in the agent loop. Qwen3.5-27B 
 
 ## Stopped before building
 
-| model | type | why loom-next stopped |
+| model | type | why loom-port stopped |
 |---|---|---|
 | gemma-3-4b-it | new size | linear ×8 RoPE scaling, which the generator doesn't implement (the only published Gemma 3 is the 1B) |
 | gemma-3-12b-it | new size | the same RoPE scaling |
@@ -86,7 +86,7 @@ from a missing generator feature or from config and chat-template metadata, whic
    * gpt-oss-safeguard's template differs from the published gpt-oss-20b's only by Unsloth's known fixes (tool-call
      arguments, `developer_instructions`, thinking in history).
    * In both cases, reusing the base model's published chat block should work. The GPU agent gate has to confirm it.
-3. **Add linear RoPE scaling to the generator (`loom_next/generator/`).** This unlocks Gemma 3 4B, 12B and 27B.
+3. **Add linear RoPE scaling to the generator (`loom_port/generator/`).** This unlocks Gemma 3 4B, 12B and 27B.
    The 27B also needs its query scale.
 
 These steps should take this set from 5 working models to all 10. That's a projection until each model passes the

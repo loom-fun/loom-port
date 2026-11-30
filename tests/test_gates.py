@@ -1,10 +1,10 @@
 """The regression gates of the generator: every change keeps them where they are.
 
-  evaluate --use all   the 44 validated GGUF packages (25 published, 19 loom-next ports) rebuilt with every validated
+  evaluate --use all   the 44 validated GGUF packages (25 published, 19 loom-port ports) rebuilt with every validated
                        input: kernels and presets identical, 44/44
   evaluate             the same models built exactly as `port` builds them: 32/44 identical, 30 stops, nothing unexplained
 
-The 300 loom-draft models (tests/models300.json) are a longer gate: `python -m loom_next regress run` before and after a
+The 300 loom-draft models (tests/models300.json) are a longer gate: `python -m loom_port regress run` before and after a
 change, then `regress compare`.
 """
 import json
@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def evaluate(tmp_path, use):
     out = tmp_path / ("eval_" + (use or "port"))
-    subprocess.run([sys.executable, "-m", "loom_next", "evaluate", "--use", use, "--out", str(out)], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, "-m", "loom_port", "evaluate", "--use", use, "--out", str(out)], cwd=ROOT, check=True)
     return json.load(open(out / "evaluate.json"))
 
 

@@ -61,7 +61,7 @@ def test_gguf_reasons():
 
 
 def test_targets_json_has_one_entry_per_model():
-    models = json.load(open(os.path.join(ROOT, "loom_next", "targets.json"), encoding="utf-8"))["models"]
+    models = json.load(open(os.path.join(ROOT, "loom_port", "targets.json"), encoding="utf-8"))["models"]
     assert [m["rank"] for m in models] == list(range(1, len(models) + 1))
     assert len({m["q4_repo"].lower() for m in models}) == len(models)
     assert len({tr.name_key(m["model"]) for m in models}) == len(models)

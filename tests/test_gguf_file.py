@@ -12,7 +12,7 @@ gguf = pytest.importorskip("gguf")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from loom_next import gguf_header  # noqa: E402
+from loom_port import gguf_header  # noqa: E402
 
 gguf_file = gguf_header.gguf_file
 HEADERS = os.path.join(ROOT, "corpus", "headers")
@@ -157,7 +157,7 @@ def test_vocabulary(stub):
     ref = ref.fields
     if "tokenizer.ggml.tokens" not in ref:
         pytest.skip("no vocabulary")
-    from loom_next import port
+    from loom_port import port
     toks, types = ref["tokenizer.ggml.tokens"], ref["tokenizer.ggml.token_type"]
     want = [{"content": bytes(toks.parts[ti]).decode("utf-8", "replace"), "id": i}
             for i, (ti, yi) in enumerate(zip(toks.data, types.data)) if int(types.parts[yi][0]) in (3, 4)]

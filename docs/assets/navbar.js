@@ -5,7 +5,7 @@ function createNavbar() {
   return `
     <header class="nav" id="nav">
       <div class="nav-inner">
-        <a class="wordmark" href="index.html" aria-label="loom-next report"><img src="assets/logo.svg" alt="">loom-next</a>
+        <a class="wordmark" href="index.html" aria-label="loom-port report"><img src="assets/logo.svg" alt="">loom-port</a>
         <nav class="nav-links">
           ${link('#how', 'How it works')}
           ${link('#models', 'Models')}
@@ -15,7 +15,7 @@ function createNavbar() {
           ${link('#limitations', 'Limitations')}
         </nav>
         <div class="nav-ext">
-          <a href="https://github.com/loom-fun/loom-next" target="_blank" rel="noopener">loom-next ↗</a>
+          <a href="https://github.com/loom-fun/loom-port" target="_blank" rel="noopener">loom-port ↗</a>
           <span class="sep">/</span>
           <a href="https://loom-fun.dev" target="_blank" rel="noopener">loom-fun.dev ↗</a>
           <span class="sep">/</span>
