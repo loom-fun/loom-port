@@ -69,7 +69,7 @@ def generator_hash():
     h = hashlib.sha256()
     for d, dirs, files in os.walk(HERE):
         dirs[:] = sorted(x for x in dirs if x not in ("__pycache__", "out"))
-        for f in sorted(x for x in files if x.endswith(SOURCE)):
+        for f in sorted(x for x in files if x.endswith(SOURCE) and os.path.join(d, x) != os.path.abspath(__file__)):
             p = os.path.join(d, f)
             h.update(os.path.relpath(p, HERE).replace(os.sep, "/").encode())
             with open(p, "rb") as fh:
@@ -115,9 +115,21 @@ def cached_port(base, quant, gen):
     return max(done, key=os.path.getmtime) if done else None
 
 
+def reason(stop):
+    """port's stop line (cut at 150 characters) as one short sentence."""
+    m = re.match(r"port op arch:(\S+)$", stop)
+    if m:
+        return f"the {m.group(1)} architecture: no model of it was validated on hardware"
+    m = re.match(r"port op (\S+)$", stop)
+    if m:
+        return f"{m.group(1)}: no validated model has it"
+    stop = re.sub(r"^generator warning: ", "", stop)
+    return stop.split(" (", 1)[0].rstrip(":;, ") if " (" in stop or len(stop) >= 150 else stop
+
+
 def stop_message(repo, quant, lines, why):
     """The friendly message for a port that stopped or failed, from port()'s output LINES and exit message WHY."""
-    stops = [ln.split("stop:", 1)[1].strip() for ln in lines if ln.strip().startswith("stop:")]
+    stops = list(dict.fromkeys(reason(ln.split("stop:", 1)[1].strip()) for ln in lines if ln.strip().startswith("stop:")))
     if stops:
         return "\n".join(
             [f"loom-next can't port {repo} yet: it needs things no model validated on hardware has, and loom-next "
@@ -250,7 +262,7 @@ def gpu_description():
 
 
 def pick_device(info, gpu):
-    """(device key, quick_start) of the package for this machine's GPU, or for GPU (a device key or alias)."""
+    """(the GPU as the user reads it, quick_start) of the package for this machine's GPU, or for GPU (a device key or alias)."""
     sys.path.insert(0, os.path.join(HERE, "choices"))
     import registry
     devs = registry.devices()
@@ -258,7 +270,7 @@ def pick_device(info, gpu):
         key = next((k for k, d in devs.items() if gpu.lower() in [k] + [x.lower() for x in d.get("aliases", [])]), None)
         if not key:
             raise Stop(f"--gpu {gpu}: unknown GPU; known: {', '.join(devs)}")
-        note(f"GPU: {devs[key]['short'] if devs[key].get('short') else key} (--gpu)")
+        seen = "--gpu"
     else:
         desc = gpu_description()
         key = next((k for k, d in devs.items() if (d.get("card") or {}).get("detect")
@@ -267,14 +279,14 @@ def pick_device(info, gpu):
             raise Stop("No supported AMD GPU found on this machine" + (f" ({desc})" if desc else "")
                        + f". Supported: {', '.join(d.get('short') or k for k, d in devs.items())}. "
                        "Pass --gpu to choose one, or serve the package on another machine.")
-        note(f"GPU: {devs[key].get('short') or key} ({desc.split(' | ')[0]})")
+        seen = desc.split(" | ")[0]
+    name = devs[key].get("short") or key
     d = info["devices"].get(key)
     if not d:
-        raise Stop(f"This package has no launch settings for {devs[key].get('short') or key}: the model was never sized or "
-                   "measured for it.")
+        raise Stop(f"This package has no launch settings for {name}: the model was never sized or measured for it.")
     if d.get("state") == "unsupported" or not d.get("quick_start"):
-        raise Stop(f"This model does not fit {devs[key].get('short') or key}.")
-    return key, d["quick_start"]
+        raise Stop(f"This model does not fit {name}.")
+    return f"{name} ({seen})", d["quick_start"]
 
 
 def find_loom_serve(explicit):
@@ -309,14 +321,19 @@ def wait_ready(proc, url, log, timeout):
     raise Stop(f"loom-serve did not report the model ready within {timeout} s (log: {log})")
 
 
-def launch(work, a, extra):
+def preflight(work, a):
+    """What step 3 needs, checked before the weights download: (the GPU, the package's quick_start for it, loom-serve)."""
+    info = json.load(open(os.path.join(work, "pkg", "info.json"), encoding="utf-8"))
+    gpu, qs = pick_device(info, a.gpu)
+    return gpu, qs, find_loom_serve(a.loom_serve)
+
+
+def launch(work, a, extra, gpu, qs, exe):
     """Step 3 and 4: loom-serve with the package's flags for this GPU; returns its exit code."""
     pkg = os.path.join(work, "pkg")
-    info = json.load(open(os.path.join(pkg, "info.json"), encoding="utf-8"))
-    _, qs = pick_device(info, a.gpu)
-    exe = find_loom_serve(a.loom_serve)
     cmd = [exe, f"--model={pkg}", f"--preset={qs['preset']}", f"--device={qs['device']}", *qs["args"],
            f"--listen={a.host}:{a.port}", *extra]
+    note(f"GPU: {gpu}")
     note("$ " + " ".join(f"'{c}'" if "?" in c else c for c in cmd))
     log = os.path.join(work, "loom-serve.log")
     url = f"http://{'127.0.0.1' if a.host in ('0.0.0.0', '') else a.host}:{a.port}"
@@ -331,7 +348,10 @@ def launch(work, a, extra):
             return proc.wait()
         except (KeyboardInterrupt, Stop):
             if proc.poll() is None:
-                proc.send_signal(signal.SIGINT if os.name != "nt" else signal.CTRL_BREAK_EVENT)
+                if os.name == "nt":
+                    proc.terminate()
+                else:
+                    proc.send_signal(signal.SIGINT)
                 try:
                     proc.wait(15)
                 except subprocess.TimeoutExpired:
@@ -373,8 +393,13 @@ def parse(argv):
     return known, spec, ignored, extra
 
 
+def _interrupt(*_):
+    raise KeyboardInterrupt
+
+
 def serve(argv):
     a, spec, ignored, extra = parse(argv)
+    signal.signal(signal.SIGTERM, _interrupt)   # loom-serve runs in its own session: stop it with us
     if a.hf_token:
         os.environ["HF_TOKEN"] = a.hf_token
     if a.offline:
@@ -386,13 +411,14 @@ def serve(argv):
             print(f"(ignored, no Loom meaning: {', '.join(ignored)})")
         step(1, f"Porting {repo} ({quant})")
         work = port_package(repo, quant, a.revision, a.offline, a.rebuild)
+        gpu, qs, exe = preflight(work, a)
         step(2, "Weights")
         fetch_weights(work, a.offline)
         step(3, "Starting loom-serve")
-        sys.exit(launch(work, a, extra))
+        sys.exit(launch(work, a, extra, gpu, qs, exe))
     except Stop as ex:
-        print(f"\n{ex}", file=sys.stderr)
+        print(f"\n{ex}", flush=True)
         sys.exit(1)
     except KeyboardInterrupt:
-        print("\nstopped", file=sys.stderr)
+        print("\nstopped", flush=True)
         sys.exit(130)
