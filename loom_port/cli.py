@@ -1,7 +1,7 @@
 """loom-port: port GGUF models to Loom with the package generator alone, and stop where it can't be trusted.
 
   loom-port ORG/REPO [options]       build the package (no LLM); stops when the generator can't be trusted
-                                     (the same as `loom-port port ORG/REPO`)
+                                     (the same as `loom-port port ORG/REPO`); ends with the command that serves it
   loom-port triage SPEC...           what is already done, and whether an LLM is needed (header only, seconds)
   loom-port evaluate [--slugs A,B] [--use INPUTS]
                                      rebuild the validated models as port would, and compare
@@ -35,6 +35,7 @@ def main(argv=None):
     p.add_argument("--out", default=None, help="output directory (default out/<repo>-loom)")
     p.add_argument("--tokenizer", default=None, help="full HF tokenizer.json (default: generated from the GGUF, checked against the base model's)")
     p.add_argument("--weights", default=None, help="the real GGUF: placed in pkg/parameter/ instead of the header stub")
+    p.add_argument("--gpu", default=None, help="the GPU the printed serve command is for (default strix-halo), e.g. radeon-r9700")
     p.add_argument("--unvalidated", action="store_true",
                    help="build despite the stops, to validate the package on hardware (then `record` it); not trusted")
     r = sub.add_parser("record")

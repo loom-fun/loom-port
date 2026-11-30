@@ -197,15 +197,8 @@ def save(name, r):
         json.dump(d, open(RESULTS, "w"), indent=1, sort_keys=True)
 
 
-def lfs_meta(repo, rev, path):
-    info = api.get_paths_info(repo, [path], revision=rev)[0]
-    return info.size, info.lfs.sha256 if info.lfs else None
-
-
 def prepare(work, out):
-    """The package without weights: parameter origins at the revision port read (a repo it read at main: its current
-    revision), model.json.lock from LFS metadata."""
-    port = json.load(open(os.path.join(work, "port.json"), encoding="utf-8"))
+    """The package without weights; port wrote its parameter origins (at the commits it read) and model.json.lock."""
     pkg = os.path.join(work, "pkg")
     shutil.rmtree(out, ignore_errors=True)
     for root, dirs, files in os.walk(pkg):
@@ -217,39 +210,6 @@ def prepare(work, out):
             dst = os.path.join(out, rel, f)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(os.path.join(root, f), dst)
-    where = {name: (port["repo"], path) for name, path in port["files"].items()}
-    revs = {port["repo"]: port["revision"]} if port.get("revision", "main") != "main" else {}
-    for d in port.get("drafter_files", []):
-        where[d["file"]] = (d["repo"], d["file"])
-        if d.get("revision"):
-            revs[d["repo"]] = d["revision"]
-    origins, files = {}, []
-    card = json.load(open(os.path.join(out, "model.json"), encoding="utf-8"))
-    for variant in card.get("variants", {}).values():
-        for service in variant.get("services", {}).values():
-            for pname, param in service.get("parameters", {}).items():
-                for entry in param.get("files", []):
-                    fname = os.path.basename(entry["path"])
-                    repo, path = where[fname]
-                    rev = revs.setdefault(repo, api.model_info(repo).sha)
-                    name = "checkpoint" if repo == port["repo"] else ("drafter" if pname in ("draft", "drafter") else pname)
-                    origins[name] = {"kind": "hf", "repository": repo, "revision": rev}
-                    entry["origin"] = f"@{name}/{path}"
-                    size, sha = lfs_meta(repo, rev, path)
-                    files.append({"origin": entry["origin"], "size": size, "sha256": sha})
-    card["origins"] = origins
-    with open(os.path.join(out, "model.json"), "w", encoding="utf-8") as f:
-        json.dump(card, f, indent=1)
-        f.write("\n")
-    tok = os.path.join(out, "tokenizer.json")
-    if os.path.exists(tok):
-        data = open(tok, "rb").read()
-        files.append({"origin": "tokenizer.json", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
-    lk = {"schema_version": 2, "scope": "assets",
-          "origins": {n: {"requested": o, "resolved": {"revision": o["revision"]}} for n, o in origins.items()}, "files": files}
-    with open(os.path.join(out, "model.json.lock"), "w", encoding="utf-8") as f:
-        json.dump(lk, f, indent=2)
-        f.write("\n")
 
 
 def card_tool(script, *args):

@@ -75,14 +75,15 @@ jobs:
         if: success()
         run: |
           w="$RUNNER_TEMP/work"
-          # pkg/parameter/ holds header-only stubs of the GGUF and its drafter (full size, sparse): the real files go there instead
-          rm -f "$w"/pkg/parameter/*.gguf
-          printf 'Put the real GGUF (%s, %s) in this directory before serving.\n' "${{ inputs.checkpoint }}" "${{ inputs.quant }}" \
-            > "$w/pkg/parameter/README.txt"
+          # pkg/parameter/ holds header-only stubs of the GGUF and its drafter (full size, sparse); model.json names their origins
+          rm -rf "$w/pkg/parameter"
           python -c 'import json, sys
-          for d in json.load(open(sys.argv[1]))["drafter_files"]:
-              print("And its drafter: https://huggingface.co/{repo}/resolve/main/{file}".format(**d))' \
-            "$w/port.json" >> "$w/pkg/parameter/README.txt"
+          from loom_port import serving
+          qs = json.load(open(sys.argv[1]))["devices"].get("strix-halo", {}).get("quick_start")
+          if qs:
+              print("Run in this directory to install the package with its weights (loom-fetch) and serve it (loom-serve),")
+              print("with Loom 0.2.0 on a Strix Halo:\n")
+              print(serving.command(".", "../serve", qs, windows=False))' "$w/pkg/info.json" > "$w/pkg/SERVE.txt"
           cp "$w/cfg.json" "$w/fresh.json" "$w/port.json" "$RUNNER_TEMP/report/"
           mv "$w/pkg" "$RUNNER_TEMP/package"
 

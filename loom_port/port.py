@@ -10,7 +10,7 @@ import re
 import shutil
 import sys
 
-from . import coverage, drafters, gguf_header, gguf_tokenizer, hf, loom_ir, support, workspace
+from . import coverage, drafters, gguf_header, gguf_tokenizer, hf, loom_ir, serving, support, workspace
 from .triage import inspect_dumps, stops
 
 
@@ -98,7 +98,9 @@ def tokenizer(repo, d, header, accepted, tokens, merges, work):
 
 
 def port(a):
-    rev = a.revision
+    serving.device(getattr(a, "gpu", None))
+    rev = serving.commit(a.repo, a.revision)   # the headers read and the origins the card records are of one commit
+    revs = {a.repo: rev}
     drafter = drafters.lookup(a.repo)
     main_f, mmproj_f = hf.pick_gguf(a.repo, a.quant or (drafter or {}).get("quant") or "Q4_K_M", rev)
     slug = a.repo.replace("/", "-") + "-loom"
@@ -161,7 +163,9 @@ def port(a):
         print(f"[4] vision: {'yes, ' if 'vision' in cfg else 'no, '}{note}")
     cfg["model_id"] = model_id = a.repo.split("/")[-1].lower().removesuffix("-gguf")
     drafter_files = drafters.files(drafter) if drafter else []
-    drev = lambda repo: rev if repo == a.repo else "main"   # a drafter shipped in the GGUF repo: at its pinned revision
+    for repo, _ in drafter_files:
+        revs.setdefault(repo, serving.commit(repo, "main"))
+    drev = revs.get   # a drafter shipped in the GGUF repo: at its pinned revision
     if drafter:
         for repo, f in drafter_files:
             gguf_header.write_stub(gguf_header.dump(hf.url(repo, f, drev(repo)), gguf_header.CACHE), os.path.join(work, f), gguf_header.CACHE)
@@ -182,12 +186,12 @@ def port(a):
                                  for repo, f in drafter_files],
                "build": dict(b, memory_gib=workspace.build_memory_gib()), "stops": todo},
               open(os.path.join(work, "port.json"), "w", encoding="utf-8"), indent=1)
-    got = loom_ir.l0set(os.path.join(work, "pkg", "program"))
+    pkg = os.path.join(work, "pkg")
+    got = loom_ir.l0set(os.path.join(pkg, "program"))
     print(f"[5] built {len(got)} kernels/programs, context {b.get('context')}, KV pool {b.get('pool')}{compare_validated(got)}")
-    with open(os.path.join(work, "pkg", "info.json"), encoding="utf-8") as f:
-        for dev, d in json.load(f)["devices"].items():
-            qs = d.get("quick_start")
-            print(f"    {dev}: " + (" ".join([f"--preset={qs['preset']}", f"'--device={qs['device']}'"] + qs["args"]) if qs else "not served"))
+    where = {os.path.basename(p): (a.repo, p) for p in split + ([mmproj_f] if mmproj_f else [])}
+    where.update({os.path.basename(f): (repo, f) for repo, f in drafter_files})
+    params = serving.pin(pkg, where, revs, a.repo)
     if a.weights:
         dst = os.path.join(work, "pkg", "parameter", main_name)
         if os.path.getsize(a.weights) != dumps[main_name]["size"]:
@@ -199,6 +203,25 @@ def port(a):
         except OSError:
             shutil.copy(a.weights, dst)
         print(f"    weights: {dst}")
-    for repo, f in drafter_files:
-        print(f"    drafter: pkg/parameter/{f} is a header stub; the real file is {hf.url(repo, f, drev(repo))}")
-    print(f"    package: {os.path.join(work, 'pkg')}")
+    print(f"    package: {pkg}")
+    serve_hint(a, work, params, main_name)
+
+
+def serve_hint(a, work, params, main_name):
+    """[6]: the one command line that serves the package on the --gpu (default Strix Halo), or why there is none."""
+    key, name = serving.device(getattr(a, "gpu", None))
+    with open(os.path.join(work, "pkg", "info.json"), encoding="utf-8") as f:
+        qs = (json.load(f)["devices"].get(key) or {}).get("quick_start")
+    if not qs:
+        print(f"[6] not served on {name}: the model was not sized for it, or does not fit")
+        return
+    if not os.path.exists(os.path.join(work, "pkg", "tokenizer.json")):
+        print("[6] not served: the package has no tokenizer.json (pass --tokenizer)")
+        return
+    ready = bool(a.weights) and set(params) == {main_name}
+    size = sum(params.values()) / 1e9
+    print(f"[6] serve it on {name}" + ("" if getattr(a, "gpu", None) else " (--gpu picks another GPU)")
+          + ' with Loom 0.2.0 (pip install "hrx-loom[hf]==0.2.0")'
+          + ("" if ready else f"; the first run fetches the weights ({size:.1f} GB, or reuses the Hugging Face cache's)")
+          + ":\n")
+    print(serving.command(os.path.join(work, "pkg"), os.path.join(work, serving.INSTALL), qs, ready))

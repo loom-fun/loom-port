@@ -40,21 +40,24 @@ missing, instead of guessing.
 ## Quick start
 
 ```bash
-pip install git+https://github.com/loom-fun/loom-port
+pip install git+https://github.com/loom-fun/loom-port "hrx-loom[hf]==0.2.0"
 loom-port <org>/<repo>-GGUF    # Q4_K_M by default; writes out/<org>-<repo>-GGUF-loom/
 ```
 
 If the model needs something no validated model has, loom-port stops before building and lists what is missing.
 
-Pass `--weights model.gguf` to include the real weights, then serve the package with Loom 0.2.0 (Linux):
+Otherwise it ends with the one command that serves the package with Loom 0.2.0 (Linux or Windows). `loom-fetch`
+installs it next to the package with the real weights, which it reuses from the Hugging Face cache or downloads, and
+`loom-serve` serves an OpenAI-compatible API on `127.0.0.1:8080`:
 
 ```bash
-pip install "hrx-loom[hf]==0.2.0"
-loom-serve --model=out/<org>-<repo>-GGUF-loom/pkg '--device=amdgpu://?completion_spin_ns=4294967295' \
+loom-fetch out/<org>-<repo>-GGUF-loom/pkg/model.json --preset=chat --output=out/<org>-<repo>-GGUF-loom/serve && \
+  loom-serve --model=out/<org>-<repo>-GGUF-loom/serve '--device=amdgpu://?completion_spin_ns=4294967295' \
   --pool_backing=fixed --parameter_mode=preload
 ```
 
-loom-port prints the serve flags for each supported GPU. All options are in the [guide](docs/guide.md#how-to-run).
+The command is for the Strix Halo; `--gpu radeon-r9700` prints another GPU's. All options are in the
+[guide](docs/guide.md#port-a-model).
 
 ## How it works
 
