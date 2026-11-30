@@ -17,11 +17,10 @@ def test_command_fetches_then_serves_posix():
     assert serve == "loom-serve --model=out/m/serve '--device=amdgpu://?completion_spin_ns=4294967295' --pool_backing=fixed"
 
 
-def test_command_powershell():
-    line = serving.command(r"C:\Users\me\out\m\pkg", r"C:\Users\me\out\m\serve", QS, windows=True)
-    assert line.startswith(r"loom-fetch C:\Users\me\out\m\pkg")
-    assert r"; if ($?) { loom-serve --model=C:\Users\me\out\m\serve " in line and line.endswith(" }")
-    assert "'--device=amdgpu://?completion_spin_ns=4294967295'" in line
+def test_command_windows_runs_in_cmd():
+    line = serving.command(r"out\m\pkg", r"out\m\serve", QS, windows=True)
+    assert line == (r'cmd /c "loom-fetch out\m\pkg\model.json --preset=chat --output=out\m\serve && '
+                    r'loom-serve --model=out\m\serve --device=amdgpu://?completion_spin_ns=4294967295 --pool_backing=fixed"')
 
 
 def test_command_ready_serves_pkg():
@@ -29,10 +28,11 @@ def test_command_ready_serves_pkg():
     assert line.startswith("loom-serve --model=w/pkg --preset=chat ") and "loom-fetch" not in line
 
 
-@pytest.mark.parametrize("arg,posix,ps", [("a b", "'a b'", "'a b'"), ("it's", "'it'\"'\"'s'", "'it''s'"),
-                                          (r"C:\x\y.json", r"'C:\x\y.json'", r"C:\x\y.json")])
-def test_quote(arg, posix, ps):
-    assert serving.quote(arg, windows=False) == posix and serving.quote(arg, windows=True) == ps
+@pytest.mark.parametrize("arg,posix,win", [("a b", "'a b'", '"a b"'), ("it's", "'it'\"'\"'s'", "\"it's\""),
+                                           (r"C:\x\y.json", r"'C:\x\y.json'", r"C:\x\y.json"),
+                                           ("--d=amdgpu://?x=1", "'--d=amdgpu://?x=1'", "--d=amdgpu://?x=1")])
+def test_quote(arg, posix, win):
+    assert serving.quote(arg, windows=False) == posix and serving.quote(arg, windows=True) == win
 
 
 def test_device_default_and_alias():
