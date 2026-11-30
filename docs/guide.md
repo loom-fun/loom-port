@@ -7,10 +7,10 @@ How loom-next works, how to run every command, and how the repo is maintained. F
 and the generator's (`loom_next/generator/`, `catalogs/`, `choices/`, `support.json`, `drafters.json`). It runs with
 `corpus/` deleted.
 
-**Built exactly as `port` builds them, 20 of the 26 reference models published on
+**Built exactly as `port` builds them, 19 of the 25 reference models published on
 [huggingface.co/loom-fun](https://huggingface.co/loom-fun) come out with the published kernels**, drafter for
 speculative decoding included. Every other one differs only by an input the published package had and `port` doesn't:
-its tuning measured on hardware (3 models) or its build settings (3). Given those back, all 26 come out with exactly
+its tuning measured on hardware (3 models) or its build settings (3). Given those back, all 25 come out with exactly
 the published kernels and per-GPU presets (R9700, 16 GB gfx1201, Radeon 890M).
 
 **Targets Loom 0.2.0** (`hrx-loom` 0.2.0), the version every loom-fun package is published for.
@@ -25,10 +25,10 @@ Normally, an AI agent ports each model to Loom from scratch. loom-next generates
 header. If a new model only uses what models already validated on hardware use, it builds the package in under a
 minute. If not, it stops and lists exactly what an LLM or a human needs to do.
 
-> **Tested on the 43 reference models (26 published on loom-fun, 17 validated by loom-next):** rebuilt as `port`
-> would, 31/43 have the validated kernels, and each of the other 12 differs only by an input `port` doesn't have
-> (measured tuning, build settings, a vision block). With those inputs, 43/43 are identical, kernels and `model.json`
-> presets. Judged as if each were new, `port` would stop for a review on 31 of them, mostly the only reference model of
+> **Tested on the 44 reference models (25 published on loom-fun, 19 validated by loom-next):** rebuilt as `port`
+> would, 32/44 have the validated kernels, and each of the other 12 differs only by an input `port` doesn't have
+> (measured tuning, build settings, a vision block). With those inputs, 44/44 are identical, kernels and `model.json`
+> presets. Judged as if each were new, `port` would stop for a review on 30 of them, mostly the only reference model of
 > their architecture.
 > [Details and limits →](evaluation.md)
 
@@ -36,8 +36,8 @@ minute. If not, it stops and lists exactly what an LLM or a human needs to do.
 
 loom-next talks about two groups of models. They do different jobs, so it helps to keep the names apart.
 
-* **The reference set: the 43 models in `corpus/`.** Every one of them was run on a GPU and passed the kernel tests
-  and the gates against llama.cpp: 26 published on loom-fun and 17 that loom-next validated itself. It is kept small on
+* **The reference set: the 44 models in `corpus/`.** Every one of them was run on a GPU and passed the kernel tests
+  and the gates against llama.cpp: 25 published on loom-fun and 19 that loom-next validated itself. It is kept small on
   purpose: one model per architecture, plus another wherever it reaches generator code or kernels the first doesn't. The one
   exception is Inkling-2-Mini. Its compare gate ran 22 of 24 prompts, because the server refused the two longest
   documents for lack of memory on the shared test machine; its evidence in `loom_next/support.json` says so. They are
@@ -268,10 +268,10 @@ folder `/docs`, which has to be enabled once in the repo settings.
 
 ```bash
 loom-next evaluate              # each model built exactly as port would build it
-loom-next evaluate --use all    # with every validated input: the regression check, 43/43
+loom-next evaluate --use all    # with every validated input: the regression check, 44/44
 ```
 
-Both rebuild the reference set, every model of `loom_next/support.json`: the 26 published ones and the 17 ports
+Both rebuild the reference set, every model of `loom_next/support.json`: the 25 published ones and the 19 ports
 loom-next validated on hardware. They read only `corpus/` and download nothing.
 
 Each takes about 30 s on a 32-thread CPU. `--use tuning,build,...` gives back only some of the published

@@ -1,23 +1,24 @@
 # The reference-set evaluation
 
-The reference set is the 43 models of `loom_next/support.json` (their test data is in `corpus/`): every one was run on
+The reference set is the 44 models of `loom_next/support.json` (their test data is in `corpus/`): every one was run on
 a GPU and passed the kernel tests and gates. It is different from the target set, the popular Hugging Face models
 loom-next aims to cover (see [Two sets of models](guide.md#two-sets-of-models)). This page is about the reference
 set: it checks that the generator still builds each reference model exactly as validated. It doesn't measure coverage
 of new models.
 
 `evaluate` rebuilds every model of the reference set, `loom_next/support.json`, the one list that `port` also reads:
-26 packages published on [huggingface.co/loom-fun](https://huggingface.co/loom-fun), and 17 ports loom-next validated
+25 packages published on [huggingface.co/loom-fun](https://huggingface.co/loom-fun), and 19 ports loom-next validated
 on hardware itself (`record`). Each is rebuilt from its GGUF header with no LLM, and its kernels are compared with the
-validated package. The results below are for the 26 published models; the 17 others are
+validated package. The results below are for the 25 published models; the 19 others are
 [further down](#the-ports-loom-next-validated).
 
-### Why 43
+### Why 44
 
 The set is kept small: one model per architecture, plus another only where it reaches generator code or kernels the
-others don't. It was cut from 70 by measuring, for every model's build (with every validated input and as `port`
+others don't. It was cut from 70 to 43 by measuring, for every model's build (with every validated input and as `port`
 builds), the branches of `loom_next/generator/` it runs and the kernel families of its package (block names with the
-numbers left out). The 43 reach all 22,374 branches and 1,105 kernel families the 70 did. The 27 dropped were mostly
+numbers left out). The 43 reached all 22,374 branches and 1,105 kernel families the 70 did, and `gemma-3-4b-it` was
+added for linear RoPE scaling. The 27 dropped were mostly
 other sizes of qwen3, qwen35, qwen2 and gemma4 models. Judged against the 300 loom-draft models
 (`tests/models300.json`), `port` stops on none of them either way. What the smaller set gives up: kernels specialized to
 a dropped model's dimensions are no longer compared exactly, and a target model has fewer of its requirements matched
@@ -26,9 +27,10 @@ by a validated model exactly (87 % on average, against 93 %) and more re-special
 The drafters loom-fun measured for the dropped models stay in `loom_next/drafters.json`, which `port` reads by GGUF
 repo.
 
-loom-fun publishes more packages than these 26. amd-Qwen3.8-27B-Quark-AWQ-MXFP4 is built from a safetensors checkpoint
+loom-fun publishes more packages than these 25. amd-Qwen3.8-27B-Quark-AWQ-MXFP4 is built from a safetensors checkpoint
 rather than a GGUF, so it isn't part of the corpus. gemma-4-E2B-it's reference is no longer its loom-fun package but
-the port loom-next validated with the shared-KV layers pruned on prefill ([below](#the-ports-loom-next-validated)).
+the port loom-next validated with the shared-KV layers pruned on prefill, and gemma-3-1b-it's is the port validated
+with sandwich post-norms at `rms_eps` ([below](#the-ports-loom-next-validated)).
 
 ## Results
 
@@ -39,10 +41,10 @@ package's own inputs. Adding them one at a time shows what each one accounts for
 
 | published inputs given back (`--use`) | kernels identical | `model.json` presets identical |
 |---|---|---|
-| none: exactly what `port` builds | 20/26 | 1/26 |
-| `tuning` | 23/26 | 23/26 |
-| `tuning,build` | **26/26** | **26/26** |
-| `all` (also the published drafter block, vision block, model id and tokenizer) | 26/26 | 26/26 |
+| none: exactly what `port` builds | 19/25 | 1/25 |
+| `tuning` | 22/25 | 22/25 |
+| `tuning,build` | **25/25** | **25/25** |
+| `all` (also the published drafter block, vision block, model id and tokenizer) | 25/25 | 25/25 |
 
 Every difference at every step is explained by an input the build didn't get: none is unexplained. The vision block
 `add_vision.py` derives from the mmproj header, the model id derived from the repo name and the added tokens read
@@ -50,7 +52,7 @@ from the GGUF never cost a match.
 
 | | models |
 |---|---|
-| `port` would stop for a review, judged as if the model were new | 18 |
+| `port` would stop for a review, judged as if the model were new | 17 |
 | Not identical and not stopped, with an input `port` doesn't have as the reason | 2 (none without one) |
 
 ### What the published inputs are
@@ -60,26 +62,26 @@ from the GGUF never cost a match.
   optimizer measured on hardware (`llm_config.json` `drafter.tuned`). Some were measured faster with none, which turns
   off the GGUF's MTP block. `drafters --import-corpus` copies each published choice into `loom_next/drafters.json`,
   keyed by the GGUF repo, and `port` builds with it. It accounts for 6 models' kernels: without it `port` matched
-  14/26. `--use drafter` gives the published block back instead, with the same result.
-* **Measured tuning (3 models' kernels, 22 models' presets).** `loom_next/choices/model/<slug>/` and the devices'
+  13/25. `--use drafter` gives the published block back instead, with the same result.
+* **Measured tuning (3 models' kernels, 21 models' presets).** `loom_next/choices/model/<slug>/` and the devices'
   `results.json` hold values measured on hardware for one model, matched by its slug. They change the kernels of
   Qwen2.5-0.5B, Qwen3.8-27B and Muse-Glimmer (GEMM tiles, split attention, the gated delta-net chunking). They also produce the per-GPU presets: an R9700 preset whose prefill chunk was
   measured, and the 16 GB and 890M presets, whose contexts were measured on those GPUs. A model ported by `port` has
   none of this data, so it gets the generic kernels and only the R9700 presets the fit computes.
 * **Build settings (3 models).** With build.py's defaults at 75 GiB (60 % of a 128 GB Strix Halo's RAM,
-  `build_memory_gib` in its `device.json`), 23 of the 26 published context, pool and prefill settings come out as
+  `build_memory_gib` in its `device.json`), 22 of the 25 published context, pool and prefill settings come out as
   published. The other three were set by hand: Nemotron-3.5-Bolt serves 131072 tokens where its header says 65536,
   Ornith-1.5-122B was sized for a larger budget (75 GiB fits only a 4096-token context), and gemma-4-26B-A4B-it-qat is
   a few percent off the 75 GiB fit.
 
-### Why `port` would stop on 18 of them
+### Why `port` would stop on 17 of them
 
 `port` stops when a model needs something no other validated model has (`loom_next/support.json`), or when the
-generator warns that it is guessing. To judge this fairly, each model is checked against the other 42 reference
-models, as if it were new. All 18 stops are units the others lack:
+generator warns that it is guessing. To judge this fairly, each model is checked against the other 43 reference
+models, as if it were new. All 17 stops are units the others lack:
 
-* **The only reference model of their architecture (15):** Flint, Muse-Glimmer, gpt-oss-20b, LFM2.5-24B, LFM3-Omni,
-  Laguna, Mellum, gemma-3-1b, Qwen2.5-VL-7B, Qwen2.5-0.5B, Qwen3-4B-Instruct-2507, Qwen3-Coder-30B-A3B, Qwen3-VL-4B,
+* **The only reference model of their architecture (14):** Flint, Muse-Glimmer, gpt-oss-20b, LFM2.5-24B, LFM3-Omni,
+  Laguna, Mellum, Qwen2.5-VL-7B, Qwen2.5-0.5B, Qwen3-4B-Instruct-2507, Qwen3-Coder-30B-A3B, Qwen3-VL-4B,
   Llama-3.2-3B and Spark-X2.6. With one model per architecture, this is the reference set working as intended.
 * **Qwen3.8-27B:** the only one whose GGUF keeps its MTP block as `nextn` tensors.
 * **gemma-4-26B-A4B-it-qat:** the only one with Q4_0 experts of its shapes.
@@ -87,7 +89,7 @@ models, as if it were new. All 18 stops are units the others lack:
   doesn't implement that order, so it uses plain RoPE, which is exact for text. The published package also ships
   without vision.
 
-None of the 26 trips a generator warning.
+None of the 25 trips a generator warning.
 
 ### What a package's config still differs in
 
@@ -95,8 +97,7 @@ With every published input given back, four packages are identical in every kern
 `llm_config.json` has keys the generator doesn't write. None of these keys changes a kernel:
 
 * **Muse-Glimmer (`gemm_n_fastest`):** a speed setting measured on that model. It is now a tuning choice in
-  `loom_next/choices/model/<slug>/scope.json`, so a build with the model's slug still applies it. Glimmer's
-  `post_norm_eps` is the generator's default value written out.
+  `loom_next/choices/model/<slug>/scope.json`, so a build with the model's slug still applies it.
 * **Nemotron-3.5-Bolt (`context_length`):** the header says 65536 and the package serves 131072. The served context is
   a build setting (`loom_next/support.json`), not a header fact.
 * **Ornith-1.5-122B (`mtp`):** its GGUF does have MTP layers, which the generator records. The published package drafts
@@ -107,7 +108,7 @@ With every published input given back, four packages are identical in every kern
 ### The per-GPU presets
 
 A published `model.json` has its default preset (`chat`, sized for Strix Halo) and, where a GPU needs other settings,
-a preset for that GPU: `chat-r9700` on 16 published models, `chat-16gb` on 14, `chat-gfx1152` on 2 and `chat-gfx1150`
+a preset for that GPU: `chat-r9700` on 15 published models, `chat-16gb` on 13, `chat-gfx1152` on 2 and `chat-gfx1150`
 on 1. The generator's `presets.py` writes them, from where each device node says (`preset_from` in its `device.json`):
 
 * **R9700 (`fit`): computed.** The KV positions left in the R9700's 34 GB after the weights, the largest program's
@@ -130,8 +131,8 @@ Two kinds of values were not derivable and are recorded as data:
 
 ## The ports loom-next validated
 
-Seventeen models were ported with `port` (all but gemma-4-E2B-it with `--unvalidated`), run on a Strix Halo (gfx1151)
-and recorded once their kernel tests and gates passed:
+Nineteen models were ported with `port` (all but gemma-4-E2B-it, gemma-3-1b-it and gemma-3-4b-it with `--unvalidated`),
+run on a Strix Halo (gfx1151) and recorded once their kernel tests and gates passed:
 
 * LFM2-1.2B, granite-4.1-3b, Ministral-3-3B-Instruct-2512 and Qwen3-VL-30B-A3B-Instruct.
 * GLM-4-9B-0414, SmolLM3-3B, granite-3.1-1b-a400m-instruct, gemma-2-9b-it, gemma-2-27b-it, Phi-4-mini-instruct and
@@ -147,15 +148,18 @@ and recorded once their kernel tests and gates passed:
 * gemma-4-E2B-it, which replaced its loom-fun package as the reference when the gemma4 scope turned on
   `prefill.prune_shared` for every shared-KV model: its prefill is 2.0-2.4x the published package's on Strix Halo,
   with the same greedy text. It is recorded as `port` builds it, without the published package's R9700 and 16 GB tuning.
+* gemma-3-1b-it and gemma-3-4b-it: gemma-3-1b-it replaced its loom-fun package once `inspect_gguf.py` set
+  `post_norm_eps = rms_eps` for `gemma3` (matching llama.cpp's `build_norm`), and gemma-3-4b-it validated linear RoPE
+  scaling x8 on global layers alongside unscaled sliding-window layers out to 35k tokens.
 
 `evaluate` compares each with the package that passed, rebuilt with `port` at the commit that recorded it: its
 `llm_config.json` is the one recorded then, key for key.
 
 | validated inputs given back (`--use`) | kernels identical | `model.json` presets identical |
 |---|---|---|
-| none: exactly what `port` builds today | 11/17 | 12/17 |
-| `tuning,build` | 15/17 | 15/17 |
-| `all` | **17/17** | **17/17** |
+| none: exactly what `port` builds today | 13/19 | 14/19 |
+| `tuning,build` | 17/19 | 17/19 |
+| `all` | **19/19** | **19/19** |
 
 Each difference is an input `port` no longer has. Five were built with other build settings than build.py's defaults
 (LFM2-1.2B, granite-4.1-3b, Ministral-3-3B and both Inkling-2-Mini layouts). Inkling-2-Mini also drafts with a DFlash
@@ -170,8 +174,8 @@ Judged as if new, `port` would stop on 13 of them:
   f16).
 * Qwen3.5-2B-Wolof is the only one with the fused gated delta-net projections.
 
-The two phi3 models cover each other, gemma-2-9b covers gemma-2-27b, and the published Gemma 4 models cover
-gemma-4-E2B-it. With the 26 published models, that makes 31/43.
+The two phi3 models cover each other, the two gemma3 models cover each other, gemma-2-9b covers gemma-2-27b, and the
+published Gemma 4 models cover gemma-4-E2B-it. With the 25 published models, that makes 30/44.
 
 ## What `port` reads
 
@@ -230,7 +234,7 @@ The generator's `info.json` records only each GPU's `quick_start`; the gates and
 * **This is a regression check, not a test on unseen models.** The generator contains corrections taken from these
   packages, so reproducing them shows that it does what was published, not that it generalizes. For models nobody has
   published, see the [Strix Halo test](halo-test.md).
-* **Matching is not running.** None of the published 26 was run on a GPU here. They are trusted because their kernels are the same
+* **Matching is not running.** None of the published 25 was run on a GPU here. They are trusted because their kernels are the same
   as packages already validated on hardware.
 * **What `port` gives up.** Without measured tuning its packages use the generic kernels and presets, and get no
   16 GB or 890M preset. A model whose GGUF repo isn't in `drafters.json` (any model loom-fun didn't publish, or
@@ -247,7 +251,7 @@ Measured on one desktop (32-thread CPU, Windows), with no GPU involved.
 
 * **One `port`: about 45 s.** That covers reading the header over HTTP and building with the generator.
 * **`triage` alone: about 17 s** for a Hugging Face repo, or about 12 s for a published model.
-* **The full evaluation: about 25 s.** It runs 43 builds, 30 at a time. Sharing the CPU slows each build to a median
+* **The full evaluation: about 25 s.** It runs 44 builds, 30 at a time. Sharing the CPU slows each build to a median
   of about 10 s (6 s to 18 s).
 
 ## Reproduce it
@@ -255,18 +259,18 @@ Measured on one desktop (32-thread CPU, Windows), with no GPU involved.
 From the repo root (see the [setup](guide.md#setup)):
 
 ```bash
-python -m loom_next evaluate                          # as port builds: 31/43 (published 20/26, loom-next 11/17)
-python -m loom_next evaluate --use tuning,build       # 41/43 (published 26/26, loom-next 15/17: Inkling-2-Mini's drafter, Qwen3-VL-30B's vision)
-python -m loom_next evaluate --use all                # the regression check: 43/43
+python -m loom_next evaluate                          # as port builds: 32/44 (published 19/25, loom-next 13/19)
+python -m loom_next evaluate --use tuning,build       # 42/44 (published 25/25, loom-next 17/19: Inkling-2-Mini's drafter, Qwen3-VL-30B's vision)
+python -m loom_next evaluate --use all                # the regression check: 44/44
 ```
 
 Each run ends with a summary like:
 
 ```
 validated inputs given back: none (exactly what port builds)
-generator alone, identical to the validated package: 31/43 (loom-fun 20/26, loom-next 11/17)
-model.json presets (default + per device) identical to the validated ones: 13/43; of the 30 that differ, 30 were built from other inputs than the validated package; unexplained: []
-port would stop for a review, judged as if new: 31/43 (10 of them not identical)
+generator alone, identical to the validated package: 32/44 (loom-fun 19/25, loom-next 13/19)
+model.json presets (default + per device) identical to the validated ones: 15/44; of the 29 that differ, 29 were built from other inputs than the validated package; unexplained: []
+port would stop for a review, judged as if new: 30/44 (10 of them not identical)
 not identical and not stopped: 2, 2 of them built from other inputs than the validated package (drafter, build settings, tuning, vision); unexplained: []
 ```
 

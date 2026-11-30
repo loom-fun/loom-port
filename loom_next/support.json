@@ -1637,32 +1637,32 @@
     "role:token_embd.weight"
    ]
   },
-  "ggml-org-gemma-3-1b-it-loom": {
-   "source": "loom-fun",
+  "ggml-org-gemma-3-1b-it-GGUF-loom": {
+   "source": "loom-next",
    "arch": "gemma3",
-   "model_id": "google/gemma-3-1b-it",
+   "model_id": "gemma-3-1b-it",
    "overlay": null,
    "build": {
-    "preset": "chat",
     "context": 32768,
     "pool": 98304,
-    "prefill": 1024,
-    "rows": 4,
-    "max_tokens": 4096
+    "prefill": 1024
    },
    "files": {
     "gemma-3-1b-it-Q4_K_M.gguf": {
      "origin": "checkpoint",
      "repo": "ggml-org/gemma-3-1b-it-GGUF",
-     "revision": "f9c28bcd85737ffc5aef028638d3341d49869c27",
      "path": "gemma-3-1b-it-Q4_K_M.gguf",
      "size": 806058240,
-     "header": "ggml-org-gemma-3-1b-it-loom/gguf/gemma-3-1b-it-Q4_K_M.gguf.json.gz"
+     "header": "ggml-org-gemma-3-1b-it-GGUF-loom/gguf/gemma-3-1b-it-Q4_K_M.gguf.json.gz"
     }
    },
    "evidence": {
-    "package": "https://huggingface.co/loom-fun/ggml-org-gemma-3-1b-it-loom",
-    "revision": "ed544f633706e706da5098bd5f2fd3c1579921ac"
+    "kernel_tests": "68/68 passed",
+    "gates": "PASS level=fast {'golden': 'PASS', 'compare': 'PASS', 'consistency': 'PASS'}",
+    "loom_next": "1b9145e",
+    "device": "Strix Halo (gfx1151)",
+    "date": "2026-11-29",
+    "repo": "ggml-org/gemma-3-1b-it-GGUF"
    },
    "units": [
     "arch:gemma3",
@@ -1684,6 +1684,78 @@
     "mvK:q5_0:1152",
     "mvK:q6_k:6912",
     "mvK:q8_0:1152",
+    "role:blk.attn_k.weight",
+    "role:blk.attn_k_norm.weight",
+    "role:blk.attn_norm.weight",
+    "role:blk.attn_output.weight",
+    "role:blk.attn_q.weight",
+    "role:blk.attn_q_norm.weight",
+    "role:blk.attn_v.weight",
+    "role:blk.ffn_down.weight",
+    "role:blk.ffn_gate.weight",
+    "role:blk.ffn_norm.weight",
+    "role:blk.ffn_up.weight",
+    "role:blk.post_attention_norm.weight",
+    "role:blk.post_ffw_norm.weight",
+    "role:output_norm.weight",
+    "role:token_embd.weight"
+   ]
+  },
+  "ggml-org-gemma-3-4b-it-GGUF-loom": {
+   "source": "loom-next",
+   "arch": "gemma3",
+   "model_id": "gemma-3-4b-it",
+   "overlay": null,
+   "build": {
+    "context": 131072,
+    "pool": 196608,
+    "prefill": 1024
+   },
+   "files": {
+    "gemma-3-4b-it-Q4_K_M.gguf": {
+     "origin": "checkpoint",
+     "repo": "ggml-org/gemma-3-4b-it-GGUF",
+     "path": "gemma-3-4b-it-Q4_K_M.gguf",
+     "size": 2489757856,
+     "header": "ggml-org-gemma-3-4b-it-GGUF-loom/gguf/gemma-3-4b-it-Q4_K_M.gguf.json.gz"
+    },
+    "mmproj-model-f16.gguf": {
+     "origin": "checkpoint",
+     "repo": "ggml-org/gemma-3-4b-it-GGUF",
+     "path": "mmproj-model-f16.gguf",
+     "size": 851251104,
+     "header": "ggml-org-gemma-3-4b-it-GGUF-loom/gguf/mmproj-model-f16.gguf.json.gz"
+    }
+   },
+   "evidence": {
+    "kernel_tests": "66/66 passed",
+    "gates": "PASS level=fast {'golden': 'PASS', 'compare': 'PASS', 'consistency': 'PASS'}",
+    "loom_next": "1b9145e",
+    "device": "Strix Halo (gfx1151)",
+    "date": "2026-11-29",
+    "repo": "ggml-org/gemma-3-4b-it-GGUF"
+   },
+   "units": [
+    "arch:gemma3",
+    "fmt:q4_k",
+    "fmt:q6_k",
+    "meta:attention.sliding_window",
+    "meta:rope.scaling.factor",
+    "meta:rope.scaling.type=linear",
+    "metakey:rope.scaling.type",
+    "mv:q4_k:10240:2560",
+    "mv:q4_k:2048:2560",
+    "mv:q4_k:2560:1024",
+    "mv:q4_k:2560:10240",
+    "mv:q4_k:2560:2048",
+    "mv:q6_k:10240:2560",
+    "mv:q6_k:2560:1024",
+    "mv:q6_k:2560:262144",
+    "mvK:q4_k:10240",
+    "mvK:q4_k:2048",
+    "mvK:q4_k:2560",
+    "mvK:q6_k:10240",
+    "mvK:q6_k:2560",
     "role:blk.attn_k.weight",
     "role:blk.attn_k_norm.weight",
     "role:blk.attn_norm.weight",

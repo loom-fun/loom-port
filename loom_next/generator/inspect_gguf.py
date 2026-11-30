@@ -168,6 +168,8 @@ elif cfg["sliding_window"]:
 # SmolLM3 (src/models/smollm3.cpp): every 4th layer (il + 1) % 4 == 0 rotates nothing.
 if arch == "smollm3":
     cfg["nope_layers"] = [i for i in range(L) if (i + 1) % 4 == 0]
+if arch == "muse-glimmer":
+    cfg["post_norm_eps"] = 1e-8
 if arch == "muse-glimmer" and cfg["sliding_layers"]:
     cfg["embed_norm"] = True
     cfg["logit_scale"], cfg["logit_softcap"] = A("logit_scale"), A("final_logit_softcapping")
@@ -317,10 +319,11 @@ FFN_ACT = {"spark2_5": "gelu", "gemma3": "gelu", "gemma2": "gelu", "nemotron_h":
 if arch in FFN_ACT:
     cfg["ffn_act"] = FFN_ACT[arch]
 # Gemma 3 (llama.cpp src/models/gemma3.cpp; RMS norms, QK norm and the sandwich post-norms are the generator's): token
-# embeddings times sqrt(hidden); sliding layers rotate with rope_freq_base_train_swa (10000 unless the GGUF has
-# freq_base_swa), global ones with freq_base; an optional final logit softcap; generation also ends at <end_of_turn>.
-# Gemma 2 (src/models/gemma2.cpp) is the same block with the post norms at the RMS epsilon, attention scores soft-capped
-# (cap * tanh(s / cap), gen_llm ATTN_SOFTCAP), and the 27B's query scale 1/sqrt(hidden/heads).
+# embeddings times sqrt(hidden); post norms at the RMS epsilon; sliding layers rotate with rope_freq_base_train_swa
+# (10000 unless the GGUF has freq_base_swa), global ones with freq_base; an optional final logit softcap; generation
+# also ends at <end_of_turn>.
+# Gemma 2 (src/models/gemma2.cpp) is the same block with attention scores soft-capped (cap * tanh(s / cap), gen_llm
+# ATTN_SOFTCAP), and the 27B's query scale 1/sqrt(hidden/heads).
 if arch == "gemma2":
     import math
     cfg["embed_scale"] = math.sqrt(H)
@@ -336,6 +339,7 @@ if arch == "gemma2":
 if arch == "gemma3":
     import math
     cfg["embed_scale"] = math.sqrt(H)
+    cfg["post_norm_eps"] = cfg["rms_eps"]
     if cfg["sliding_layers"]:
         cfg["rope_theta_swa"] = A("rope.freq_base_swa") or 10000.0
     if A("final_logit_softcapping"):
@@ -348,12 +352,6 @@ if arch == "gemma3":
         cfg["q_scale"] = math.sqrt(head_dim / (H // heads))
     if (A("rope.scaling.type") or "none") not in ("none", "linear"):
         print(f"WARNING: unsupported gemma3 variant: RoPE scaling {A('rope.scaling.type')} (agent port)")
-    elif BLOCKS == 62 or (A("rope.scaling.type") or "none") != "none":
-        # Gemma 3 4B with both: kernel tests pass, but loom-benchmark's compare gate against llama.cpp still fails
-        # (4 of 14 prompts diverge, log-prob gaps up to 3.7; 8 without the RoPE scaling).
-        print(f"WARNING: unvalidated gemma3 variant: linear RoPE scaling x{A('rope.scaling.factor')}"
-              f"{' and the 27B query scale' if BLOCKS == 62 else ''} are modeled, but the 4B does not match llama.cpp on "
-              "hardware yet (agent port)")
 # Granite (llama.cpp src/models/granite.cpp): every input row times embedding_scale, attention scores times
 # attention.scale (gen_llm folds the ratio to 1/sqrt(head_dim) into the queries), each block's output times
 # residual_scale before the residual add, and the logits divided by logit_scale (sampling only: argmax unaffected).
@@ -704,6 +702,8 @@ if cfg["chat"] is None:
     print("WARNING: no chat block; fill it by hand from tokenizer.chat_template (fields: see chat_probe.py)")
 if CATALOG:
     print("NOTE: ported from a catalog package (catalog/): the generator's kernel coverage was not checked")
+if cfg["post_norms"] and "post_norm_eps" not in cfg:
+    cfg["post_norm_eps"] = cfg["rms_eps"]
 import model_config  # noqa: E402
 model_config.check(cfg, out)
 json.dump(cfg, open(out, "w"), indent=1)
