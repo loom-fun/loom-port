@@ -224,4 +224,6 @@ def serve_hint(a, work, params, main_name):
           + ' with Loom 0.2.0 (pip install "hrx-loom[hf]==0.2.0")'
           + ("" if ready else f"; the first run fetches the weights ({size:.1f} GB, or reuses the Hugging Face cache's)")
           + ":\n")
+    here = os.path.join(os.getcwd(), "")
+    work = os.path.relpath(work) if work.startswith(here) else work   # shorter, and no spaces from the user's folder
     print(serving.command(os.path.join(work, "pkg"), os.path.join(work, serving.INSTALL), qs, ready))
