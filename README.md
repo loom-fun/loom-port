@@ -19,7 +19,7 @@
 
 > [!IMPORTANT]
 > **This project is an experiment, not a product.** It roughly explores the feasibility of, and the different ways in
-> which, a lookup-and-specialize compiler can be built. It is not aimed at becoming the central Loom compiler, but at
+> which, a lookup-and-specialize converter can be built. It is not aimed at becoming the central Loom converter, but at
 > serving as a reference design others can use and iterate on. We encourage you to fork it and build your own
 > variations.
 

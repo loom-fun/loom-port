@@ -47,8 +47,8 @@
         <details class="disclaimer-box">
           <summary><span class="disclaimer-tag">disclaimer</span><span class="disclaimer-title">This project is an experiment - Not a product</span><span class="disclaimer-toggle" aria-hidden="true"></span></summary>
           <div class="disclaimer-body">
-            <p>This project is an experiment to roughly explore the feasibility of, and the different ways in which, a lookup-and-specialize compiler can be built.</p>
-            <p>It is not aimed at becoming the central Loom compiler, but at serving as a reference design others can use and iterate on. We encourage you to fork the project and build their own variations of it.</p>
+            <p>This project is an experiment to roughly explore the feasibility of, and the different ways in which, a lookup-and-specialize converter can be built.</p>
+            <p>It is not aimed at becoming the central Loom converter, but at serving as a reference design others can use and iterate on. We encourage you to fork the project and build their own variations of it.</p>
           </div>
         </details>
       </div>
@@ -98,19 +98,19 @@
           </div>
           <div>
             <h3>Feedback Loop</h3>
-            <svg class="dg" viewBox="0 0 460 190" role="img" aria-label="Top Hugging Face models are tracked, updated ones benchmarked, re-specialization gaps found and turned into PRs to the compiler">
+            <svg class="dg" viewBox="0 0 460 190" role="img" aria-label="Top Hugging Face models are tracked, updated ones benchmarked, re-specialization gaps found and turned into PRs to the converter">
               <defs><marker id="dgA3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="ah" d="M0,0 L8,4 L0,8 z"/></marker></defs>
               <rect x="8" y="20" width="180" height="46"/><text class="t" x="98" y="40" text-anchor="middle">top HF models</text><text class="s" x="98" y="56" text-anchor="middle">tracked</text>
               <rect x="272" y="20" width="180" height="46"/><text class="t" x="362" y="40" text-anchor="middle">updated models</text><text class="s" x="362" y="56" text-anchor="middle">auto-benchmarked</text>
               <rect x="272" y="124" width="180" height="46"/><text class="t" x="362" y="144" text-anchor="middle">gap check</text><text class="s" x="362" y="160" text-anchor="middle">re-specialization gaps</text>
-              <rect class="ok" x="8" y="124" width="180" height="46"/><text class="t" x="98" y="144" text-anchor="middle">PR → compiler</text><text class="s" x="98" y="160" text-anchor="middle">gaps fixed</text>
+              <rect class="ok" x="8" y="124" width="180" height="46"/><text class="t" x="98" y="144" text-anchor="middle">PR → converter</text><text class="s" x="98" y="160" text-anchor="middle">gaps fixed</text>
               <path d="M188,43 L270,43" marker-end="url(#dgA3)"/>
               <path d="M362,66 L362,122" marker-end="url(#dgA3)"/>
               <path d="M272,147 L190,147" marker-end="url(#dgA3)"/>
               <path d="M98,124 L98,68" marker-end="url(#dgA3)"/>
               <text class="s" x="230" y="99" text-anchor="middle">continuous</text>
             </svg>
-            <p>We keep track of the top hundreds of models on Hugging Face. Models that recently got updated are automatically benchmarked. Another automation constantly checks for gaps that may arrise from the respecialization of kernels/settings, and turns those back into PRs targeting the compiler.</p>
+            <p>We keep track of the top hundreds of models on Hugging Face. Models that recently got updated are automatically benchmarked. Another automation constantly checks for gaps that may arrise from the respecialization of kernels/settings, and turns those back into PRs targeting the converter.</p>
           </div>
         </div>
       </div>
@@ -122,7 +122,7 @@
           <div class="sec-idx"><b>02</b> / models</div>
           <div>
             <h2>Explore 300+ converted models.</h2>
-            <p>The whole point of such a compiler is to allow users to convert their own models. That said, we still decided to upload some of the ones we converted to <a href="https://huggingface.co/loom-draft" target="_blank" rel="noopener">Hugging Face</a> as a way to demonstrate the capabilities. Below are the ones with a Strix Halo measurement, sorted by speedup over llama.cpp ROCm. Click one to open it on Hugging Face.</p>
+            <p>The whole point of such a converter is to allow users to convert their own models. That said, we still decided to upload some of the ones we converted to <a href="https://huggingface.co/loom-draft" target="_blank" rel="noopener">Hugging Face</a> as a way to demonstrate the capabilities. Below are the ones with a Strix Halo measurement, sorted by speedup over llama.cpp ROCm. Click one to open it on Hugging Face.</p>
           </div>
         </div>
         <div id="modelsBody"></div>
