@@ -1,6 +1,5 @@
 """The serve command `port` ends with, and the origins and lock that let loom-fetch install the package."""
 import json
-import os
 import types
 
 import pytest
@@ -11,9 +10,8 @@ QS = {"preset": "chat", "device": "amdgpu://?completion_spin_ns=4294967295", "ar
 
 
 def test_command_fetches_then_serves_posix():
-    model_json = serving.quote(os.path.join("out/m/pkg", "model.json"), windows=False)
     fetch, serve = serving.command("out/m/pkg", "out/m/serve", QS, windows=False).split(" && ")
-    assert fetch == f"loom-fetch {model_json} --preset=chat --output=out/m/serve"
+    assert fetch == "loom-fetch out/m/pkg/model.json --preset=chat --output=out/m/serve"
     assert serve == "loom-serve --model=out/m/serve '--device=amdgpu://?completion_spin_ns=4294967295' --pool_backing=fixed"
 
 
