@@ -40,7 +40,7 @@ missing, instead of guessing.
 ## Quick start
 
 ```bash
-pip install git+https://github.com/loom-fun/loom-port "hrx-loom[hf]==0.2.0"
+pip install git+https://github.com/loom-fun/loom-port
 loom-port <org>/<repo>-GGUF    # Q4_K_M by default; writes out/<org>-<repo>-GGUF-loom/
 ```
 <img src="docs/assets/demo.gif" alt="loom-port converting Qwen/Qwen2.5-0.5B-Instruct-GGUF in the terminal">
