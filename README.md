@@ -41,8 +41,7 @@ missing, instead of guessing.
 pip install git+https://github.com/loom-fun/loom-port
 loom-port Qwen/Qwen2.5-0.5B-Instruct-GGUF
 ```
-<img src="docs/assets/demo.gif" alt="loom-port converting Qwen/Qwen2.5-0.5B-Instruct-GGUF in the terminal">
-
+<img src="docs/assets/loom-port-demo.svg" alt="loom-port converting Qwen/Qwen2.5-0.5B-Instruct-GGUF in the terminal">
 If the model needs something no validated model has, loom-port stops before building and lists what is missing.
 
 ## How it works
