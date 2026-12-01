@@ -1,0 +1,64 @@
+name: Private current SDK hardware qualification
+on:
+  push:
+    branches: [codex/private-current-sdk-qualification]
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 .github/current-sdk-test/plan.py "$RUNNER_TEMP/pinned"
+      - run: echo 'R9700 preflight cannot fit the published 49 GB serving contract on the 34 GB runner.'
+  strix:
+    needs: plan
+    runs-on: [strix-halo, devlab-dispatch, Linux, self-hosted]
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: loom-fun/loom-skills
+          ref: a6e5951c4a21d1a683707c658cc6a17ed1c91836
+          path: loom-skills
+          persist-credentials: false
+      - name: Verify the original private snapshot and run Strix qualification
+        env:
+          WORK: ${{ github.workspace }}/../private-current-${{ github.run_id }}
+        run: |
+          mkdir -p "$WORK/source"
+          python3 .github/current-sdk-test/plan.py "$WORK/source"
+          python3 - "$WORK/source" "$WORK/port" <<'PY' &
+          import http.server,os,sys,socketserver
+          from pathlib import Path
+          os.chdir(sys.argv[1])
+          with socketserver.ThreadingTCPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler) as server:
+              Path(sys.argv[2]).write_text(str(server.server_address[1]))
+              server.serve_forever()
+          PY
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..30}; do [ -s "$WORK/port" ] && break; sleep 1; done
+          export UPLIFT_SNAPSHOT_URL="http://127.0.0.1:$(cat "$WORK/port")"
+          python3 - <<'PY'
+          from pathlib import Path
+          f = Path("loom-skills/.github/scripts/devlab_perf.sh")
+          text = f.read_text()
+          for before, after in (('"https://huggingface.co/api/models/$r/revision/$want"', '"$UPLIFT_SNAPSHOT_URL/api/models/$r/revision/$want"'),
+                                ('bs=https://huggingface.co/$r/resolve/$rv;', 'bs=$UPLIFT_SNAPSHOT_URL/$r/resolve/$rv;')):
+              assert text.count(before) == 1
+              text = text.replace(before, after)
+          f.write_text(text)
+          PY
+          bash loom-skills/.github/scripts/devlab_perf.sh "$WORK/source/experiment.json" current-sdk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: private-current-strix-qualification
+          path: ${{ github.workspace }}/../private-current-${{ github.run_id }}/current-sdk/out
+          retention-days: 14
