@@ -44,6 +44,10 @@ pip install git+https://github.com/loom-fun/loom-port "hrx-loom[hf]==0.2.0"
 loom-port <org>/<repo>-GGUF    # Q4_K_M by default; writes out/<org>-<repo>-GGUF-loom/
 ```
 
+<p align="center">
+  <img src="docs/assets/demo.gif" width="720" alt="loom-port converting Qwen/Qwen2.5-0.5B-Instruct-GGUF in the terminal">
+</p>
+
 If the model needs something no validated model has, loom-port stops before building and lists what is missing.
 
 Otherwise it ends with the one command that serves the package with Loom 0.2.0 (Linux or Windows). `loom-fetch`
