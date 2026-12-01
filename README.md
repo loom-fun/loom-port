@@ -55,15 +55,6 @@ If the model needs something no validated model has, loom-port stops before buil
 - **Feedback loop.** The top Hugging Face models are tracked and benchmarked automatically, and gaps found along the way
   turn into fixes to the generator.
 
-```
-$ loom-port triage unsloth/Qwen3-32B-GGUF
-== unsloth/Qwen3-32B-GGUF  (arch qwen3)
-kernels : 79% already validated, 21% re-specialized by the generator, 0% new
-config  : inspect_gguf.py (kit none)
-chat    : derived from the template, every probe OK or unsupported by it
-verdict : NO LLM - build, then the golden/e2e check (every kernel has a validated twin)
-```
-
 ## Explore 300+ converted models
 
 The point of loom-port is to let you convert your own models. To show what it can do, we also published many of the
