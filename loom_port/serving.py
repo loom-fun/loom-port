@@ -3,7 +3,9 @@ and the model.json.lock loom-fetch requires. loom-fetch then installs the packag
 the Hugging Face cache, downloading the missing ones), and loom-serve serves that installation."""
 import hashlib
 import json
+import ntpath
 import os
+import posixpath
 import re
 import shlex
 import sys
@@ -96,9 +98,10 @@ def command(pkg, inst, qs, ready=False, windows=None):
 def commands(pkg, inst, qs, ready=False, windows=None):
     """command()'s lines one by one: [loom-fetch ..., loom-serve ...], or [loom-serve ...] when READY."""
     windows = os.name == "nt" if windows is None else windows
+    pathmod = ntpath if windows else posixpath
     line = lambda *args: " ".join(quote(a, windows) for a in args)
     flags = [f"--device={qs['device']}", *qs["args"]]
     if ready:
         return [line("loom-serve", f"--model={pkg}", f"--preset={qs['preset']}", *flags)]
-    return [line("loom-fetch", os.path.join(pkg, "model.json"), f"--preset={qs['preset']}", f"--output={inst}"),
+    return [line("loom-fetch", pathmod.join(pkg, "model.json"), f"--preset={qs['preset']}", f"--output={inst}"),
             line("loom-serve", f"--model={inst}", *flags)]
