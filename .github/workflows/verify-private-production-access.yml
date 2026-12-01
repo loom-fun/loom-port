@@ -1,0 +1,32 @@
+name: Verify private production read access
+on:
+  push:
+    branches: [codex/private-existing-sdk-verification]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read pinned private production configurations
+        env:
+          HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          ok = True
+          for repo, rev in json.load(open('.github/qualification-private-pins.json')):
+              url = f'https://huggingface.co/api/models/{repo}/revision/{rev}'
+              req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['HF_TOKEN']})
+              try:
+                  with urllib.request.urlopen(req) as res:
+                      assert json.load(res)['sha'] == rev
+                  print(repo, 'verified')
+              except urllib.error.HTTPError as e:
+                  ok = False
+                  print(repo, 'HTTP', e.code)
+          raise SystemExit(0 if ok else 1)
+          PY
