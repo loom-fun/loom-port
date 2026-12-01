@@ -37,8 +37,10 @@ missing, instead of guessing.
 
 ## Quick start
 
+<sub>Requires Python 3.12+.</sub>
+
 ```bash
-pip install git+https://github.com/loom-fun/loom-port
+pip install loom-port
 loom-port Qwen/Qwen2.5-0.5B-Instruct-GGUF
 ```
 <img src="docs/assets/loom-port-demo.svg" alt="loom-port converting Qwen/Qwen2.5-0.5B-Instruct-GGUF in the terminal">
