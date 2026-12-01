@@ -37,8 +37,6 @@ missing, instead of guessing.
 
 ## Quick start
 
-<sub>Requires Python 3.12+.</sub>
-
 ```bash
 pip install loom-port
 loom-port Qwen/Qwen2.5-0.5B-Instruct-GGUF
