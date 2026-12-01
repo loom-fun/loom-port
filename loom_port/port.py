@@ -292,7 +292,6 @@ def serve_hint(a, work, params, main_name):
     ready = bool(a.weights) and set(params) == {main_name}
     size = sum(params.values()) / 1e9
     UI.info(f"[6] serve it on {name}" + ("" if getattr(a, "gpu", None) else " (--gpu picks another GPU)")
-            + ' with Loom 0.2.0 (pip install "hrx-loom[hf]==0.2.0")'
             + ("" if ready else f"; the first run fetches the weights ({size:.1f} GB, or reuses the Hugging Face cache's)")
             + ":\n")
     here = os.path.join(os.getcwd(), "")

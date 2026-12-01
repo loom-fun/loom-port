@@ -283,11 +283,7 @@ class Fancy:
         self.emit(f"  {self.c('1', 'Serve it on ' + serve['gpu'])}"
                   + (self.c("2", "   (--gpu <name> targets another GPU)") if serve["other_gpu"] else ""))
         self.emit()
-        n = 1
-        pip = 'pip install "hrx-loom[hf]==0.2.0"'
-        self.emit(f"    {self.c('1;36', f'{n}.')} Install Loom 0.2.0 {self.c('2', '(once)')}")
-        self.emit(f"       {self.c('1', pip)}")
-        self.emit()
+        n = 0
         cmds = serve["cmds"]
         if len(cmds) == 2:
             n += 1
