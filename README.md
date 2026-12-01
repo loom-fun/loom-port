@@ -65,6 +65,28 @@ chat    : derived from the template, every probe OK or unsupported by it
 verdict : NO LLM - build, then the golden/e2e check (every kernel has a validated twin)
 ```
 
+## Explore 300+ converted models
+
+The point of loom-port is to let you convert your own models. To show what it can do, we also published many of the
+models we converted to [Hugging Face](https://huggingface.co/loom-draft). The fastest ones, by speedup over llama.cpp
+ROCm on a Strix Halo:
+
+| Model | Speedup |
+| --- | ---: |
+| [bartowski/Inkling-2-Mini](https://huggingface.co/loom-draft/bartowski-Inkling-2-Mini-loom) | 3.48× |
+| [bartowski/nokeepai_Inkling-2-Mini-Unbound](https://huggingface.co/loom-draft/bartowski-nokeepai_Inkling-2-Mini-Unbound-loom) | 3.48× |
+| [King3Djbl/nexus-medical](https://huggingface.co/loom-draft/King3Djbl-nexus-medical-loom) | 2.27× |
+| [bartowski/Ornith-1.5-122B](https://huggingface.co/loom-draft/bartowski-Ornith-1.5-122B-loom) | 2.06× |
+| [bartowski/Ornith-1.5-35B-A3B](https://huggingface.co/loom-draft/bartowski-Ornith-1.5-35B-A3B-loom) | 1.85× |
+| [nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB](https://huggingface.co/loom-draft/nvidia-NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-loom) | 1.71× |
+| [ggml-org/Qwen3-Coder-30B-A3B-Instruct](https://huggingface.co/loom-draft/ggml-org-Qwen3-Coder-30B-A3B-Instruct-loom) | 1.67× |
+| [lmstudio-community/gemma-4-26B-A4B-it](https://huggingface.co/loom-draft/lmstudio-community-gemma-4-26B-A4B-it-loom) | 1.65× |
+| [ggml-org/Qwen3.6-35B-A3B](https://huggingface.co/loom-draft/ggml-org-Qwen3.6-35B-A3B-loom) | 1.64× |
+| [unsloth/Qwen3.8-Flash-Next](https://huggingface.co/loom-draft/unsloth-Qwen3.8-Flash-Next-loom) | 1.64× |
+
+<sub>Snapshot from 2026-11-30. Search all ~400 measured models, kept up to date, on the
+<a href="https://loom-fun.github.io/loom-port/#models">project page</a>.</sub>
+
 ## Limitations
 
 - **One quantization: Q4_K_M.** Every experiment used Q4_K_M GGUFs. We still need to find out how well the approach
