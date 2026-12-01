@@ -42,31 +42,6 @@ pip install git+https://github.com/loom-fun/loom-port
 loom-port Qwen/Qwen2.5-0.5B-Instruct-GGUF
 ```
 <img src="docs/assets/loom-port-demo.svg" alt="loom-port converting Qwen/Qwen2.5-0.5B-Instruct-GGUF in the terminal">
-
-<details>
-<summary>Show as text</summary>
-
-```
-  loom-port  Qwen/Qwen2.5-0.5B-Instruct-GGUF
-
-  ✓ Finding the GGUF        qwen2.5-0.5b-instruct-q4_k_m.gguf
-  ✓ Reading the header      qwen2 architecture, 0.5 GB of weights  3s
-  ✓ Kernel coverage         ████████████████████  96% validated · 4% re-specialized · 0% new
-  ✓ Model config            nothing needs review
-  ✓ Tokenizer               generated from the GGUF  5s
-      agrees with Qwen/Qwen2.5-0.5B-Instruct on 32/32 probe texts
-  ✓ Build settings          no drafter, 75 GiB memory budget
-  ✓ Building the package    254 kernels/programs, 32,768 context, 98,304 KV pool  6s
-      236 identical to a validated package (98% of lines), 18 never validated (listed in the log)
-  ✓ Pinning the weights     0.5 GB in 1 file, at commit 9217f5d
-
-  ────────────────────────────────────────────────────────────────────────
-  ✓ Qwen2.5-0.5B-Instruct is ready for Loom  (17s)
-  ────────────────────────────────────────────────────────────────────────
-```
-
-</details>
-
 If the model needs something no validated model has, loom-port stops before building and lists what is missing.
 
 ## How it works
