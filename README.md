@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://improved-fortnight-5yrqgm6.pages.github.io/">Live report</a> ·
+  <a href="https://loom-fun.github.io/loom-port/">Live report</a> ·
   <a href="https://huggingface.co/loom-draft">Converted models</a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="docs/evaluation.md">Evaluation</a>
