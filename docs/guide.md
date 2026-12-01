@@ -103,7 +103,8 @@ verdict : NO LLM - build, then the golden/e2e check (every kernel has a validate
 pip install git+https://github.com/loom-fun/loom-port
 ```
 
-This installs the `loom-port` command, enough for `triage` and `port` from any folder. `evaluate`, `record` and
+This installs the `loom-port` command, enough for `triage` and `port` from any folder, and on Linux and Windows x86_64
+also Loom 0.2.0 to serve the packages (`hrx-loom` has no wheels for other platforms). `evaluate`, `record` and
 `support --refresh` read `corpus/`, so run those from a clone installed with `pip install -e .` (or as
 `python -m loom_port` from the repo root, without installing).
 
@@ -168,7 +169,8 @@ a newer revision).
 
 ### Serve a package
 
-Packages need Loom 0.2.0 (`pip install "hrx-loom[hf]==0.2.0"`, Linux or Windows). `port` records where every
+Packages need Loom 0.2.0 (installed with loom-port on Linux and Windows x86_64, or
+`pip install "hrx-loom[hf]==0.2.0"`). `port` records where every
 parameter file comes from in `pkg/model.json` (`origins`: the GGUF repo, and the drafter's repo if it has one, each at
 the commit `port` read) and writes the `pkg/model.json.lock` that `loom-fetch` checks the files against. It then prints
 one command:

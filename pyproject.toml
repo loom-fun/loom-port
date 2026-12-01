@@ -8,7 +8,11 @@ version = "0.1.0"
 description = "Port GGUF models to Loom with the package generator alone, and stop where it can't be trusted."
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["gguf", "numpy", "tokenizers", "jinja2", "huggingface_hub", "requests"]
+dependencies = [
+    "gguf", "numpy", "tokenizers", "jinja2", "huggingface_hub", "requests",
+    # Loom serves the packages; hrx-loom 0.2.0 ships wheels for Linux and Windows x86_64 only
+    "hrx-loom[hf]==0.2.0; (sys_platform == 'linux' or sys_platform == 'win32') and (platform_machine == 'x86_64' or platform_machine == 'AMD64')",
+]
 
 [project.scripts]
 loom-port = "loom_port.cli:main"
