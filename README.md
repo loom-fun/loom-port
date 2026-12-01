@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>Convert most GGUFs to Loom in seconds, with no LLM, and run them faster than llama.cpp.</b>
+  <b>Convert GGUFs to Loom in seconds, with no LLM, and run them faster than llama.cpp.</b>
 </p>
 
 <p align="center">
@@ -39,24 +39,11 @@ missing, instead of guessing.
 
 ```bash
 pip install git+https://github.com/loom-fun/loom-port
-loom-port <org>/<repo>-GGUF    # Q4_K_M by default; writes out/<org>-<repo>-GGUF-loom/
+loom-port Qwen/Qwen2.5-0.5B-Instruct-GGUF
 ```
 <img src="docs/assets/demo.gif" alt="loom-port converting Qwen/Qwen2.5-0.5B-Instruct-GGUF in the terminal">
 
 If the model needs something no validated model has, loom-port stops before building and lists what is missing.
-
-Otherwise it ends with the one command that serves the package with Loom 0.2.0 (Linux or Windows). `loom-fetch`
-installs it next to the package with the real weights, which it reuses from the Hugging Face cache or downloads, and
-`loom-serve` serves an OpenAI-compatible API on `127.0.0.1:8080`:
-
-```bash
-loom-fetch out/<org>-<repo>-GGUF-loom/pkg/model.json --preset=chat --output=out/<org>-<repo>-GGUF-loom/serve && \
-  loom-serve --model=out/<org>-<repo>-GGUF-loom/serve '--device=amdgpu://?completion_spin_ns=4294967295' \
-  --pool_backing=fixed --parameter_mode=preload
-```
-
-The command is for the Strix Halo; `--gpu radeon-r9700` prints another GPU's. All options are in the
-[guide](docs/guide.md#port-a-model).
 
 ## How it works
 
