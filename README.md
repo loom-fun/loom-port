@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" width="72" alt="loom-port logo">
+  <img src="docs/assets/loom-port.png" alt="Loom Port" width="1000">
 </p>
-
-<h1 align="center">loom-port</h1>
 
 <p align="center">
   <b>Convert most GGUFs to Loom in seconds, with no LLM, and run them faster than llama.cpp.</b>
