@@ -37,7 +37,7 @@ missing, instead of guessing.
 
 ## Quick start
 
-Requires Python 3.12+.
+<sub>Requires Python 3.12+.</sub>
 
 ```bash
 pip install loom-port
