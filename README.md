@@ -65,6 +65,14 @@ chat    : derived from the template, every probe OK or unsupported by it
 verdict : NO LLM - build, then the golden/e2e check (every kernel has a validated twin)
 ```
 
+## Explore 300+ converted models
+
+The point of loom-port is to let you convert your own models. To show what it can do, we also published many of the
+models we converted to [Hugging Face](https://huggingface.co/loom-draft). Here they are sorted by speedup over llama.cpp
+ROCm on a Strix Halo. Search all of them on the [project page](https://loom-fun.github.io/loom-port/#models).
+
+<a href="https://loom-fun.github.io/loom-port/#models"><img src="docs/assets/models.png" alt="Converted models on loom-draft, sorted by speedup over llama.cpp ROCm on a Strix Halo"></a>
+
 ## Limitations
 
 - **One quantization: Q4_K_M.** Every experiment used Q4_K_M GGUFs. We still need to find out how well the approach
