@@ -100,10 +100,10 @@ verdict : NO LLM - build, then the golden/e2e check (every kernel has a validate
 ### Setup
 
 ```bash
-pip install git+https://github.com/loom-fun/loom-port
+pip install loom-port
 ```
 
-This installs the `loom-port` command, enough for `triage` and `port` from any folder, and Loom 0.2.0 to serve the
+Requires Python 3.12+. This installs the `loom-port` command, enough for `triage` and `port` from any folder, and Loom 0.2.0 to serve the
 packages (Linux or Windows x86_64). `evaluate`, `record` and
 `support --refresh` read `corpus/`, so run those from a clone installed with `pip install -e .` (or as
 `python -m loom_port` from the repo root, without installing).
