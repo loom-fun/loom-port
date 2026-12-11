@@ -1,88 +1,49 @@
-<p align="center">
-  <img src="docs/assets/loom-port.png" alt="Loom Port" width="1000">
-</p>
+![Loom Port](docs/assets/loom-port.png)
 
-<p align="center">
-  <b>Convert GGUFs to Loom in seconds, with no LLM, and run them faster than llama.cpp.</b>
-</p>
+# Loom Port
 
-<p align="center">
-  <a href="https://loom-fun.github.io/loom-port/">Live report</a> ·
-  <a href="https://huggingface.co/loom-draft">Converted models</a> ·
-  <a href="docs/guide.md">Guide</a> ·
-  <a href="docs/evaluation.md">Evaluation</a>
-</p>
+> **`v0.2.0` Incoming**
+>
+> Loom Port is moving to a native C++ and Loom converter for local GGUF models.
+> The Python release remains available from the [v0.1.0 tag](https://github.com/loom-fun/loom-port/tree/v0.1.0)
+> or with `pip install loom-port==0.1.0`.
 
----
+The upcoming release builds `loom-port` and `loom-model-inspect` with Bazel.
+The Linux manylinux wheel will bundle the native tools and their runtime
+resources. Once v0.2.0 is published, install it with `pip install loom-port`.
 
-> [!IMPORTANT]
-> **This project is an experiment, not a product.** It roughly explores the feasibility of, and the different ways in
-> which, a lookup-and-specialize converter can be built. It is not aimed at becoming the central Loom converter, but at
-> serving as a reference design others can use and iterate on. We encourage you to fork it and build your own
-> variations.
+## Upcoming CLI
 
-[Loom](https://loom-fun.dev) is an MLIR-like intermediate representation that is very friendly to LLMs. Loom models
-are often significantly faster than llama.cpp, but each one usually takes an AI agent hours to port.
+Work from a local GGUF checkpoint. Use `--output` for a single Loom module and
+`--output-dir` with a tokenizer for a Loom Serve package. Use `--check-control`
+to check the model's chat-template control with its tokenizer.
 
-**loom-port builds the Loom package straight from the GGUF header.** If everything a model needs was already validated
-on hardware in another model, the package is generated on the spot. If not, loom-port stops and lists exactly what is
-missing, instead of guessing.
-
-- **~80%** of the top 500 chat models on Hugging Face convert with no LLM.
-- **~50% faster prompt processing** than llama.cpp ROCm on a Strix Halo on average, with faster decode too.
-- **Seconds per model**, with no GPU and no weight download.
-- **300+ converted models** published on [Hugging Face](https://huggingface.co/loom-draft).
-
-<sub>Up-to-date numbers are in the <a href="https://improved-fortnight-5yrqgm6.pages.github.io/">live report</a>, re-checked every 6 hours.</sub>
-
-## Quick start
-
-```bash
-pip install loom-port
-loom-port Qwen/Qwen2.5-0.5B-Instruct-GGUF
+```sh
+loom-port --gguf=model.gguf --output=model.loombc --format=bc --platform=amdgpu:gfx1151
+loom-port --gguf=model.gguf --tokenizer=tokenizer.json --output-dir=model-package
+loom-port --gguf=model.gguf --tokenizer=tokenizer.json --check-control
+loom-model-inspect --gguf=model.gguf
 ```
-<img src="docs/assets/loom-port-demo.svg" alt="loom-port converting Qwen/Qwen2.5-0.5B-Instruct-GGUF in the terminal">
-If the model needs something no validated model has, loom-port stops before building and lists what is missing.
 
-## How it works
+Single-module export supports bytecode (`--format=bc`) and Loom source
+(`--format=loom`). Use `--platform=auto` for device detection. The positional
+Hugging Face shorthand and the `evaluate`, `serve`, `triage`, and `regress`
+commands are removed, with no compatibility aliases. See the
+[migration guide](CHANGELOG.md).
 
-- **Reliable generation.** A small reference set of models is validated on real hardware: kernel tests, and end-to-end
-  checks against llama.cpp. A new model is broken into requirement units read from its GGUF header (architecture,
-  tensor roles, weight formats and shapes, metadata keys). If every unit appears in a reference model, the package is
-  built in seconds.
-- **Re-specialization.** A unit that differs only in sizes or settings (a new matrix shape, another sliding window)
-  reuses the validated kernel or setting, specialized to the new values. A unit that is genuinely new stops the port.
-- **Feedback loop.** The top Hugging Face models are tracked and benchmarked automatically, and gaps found along the way
-  turn into fixes to the generator.
+## Model coverage
 
-## Explore 300+ converted models
+The Python generator used a 44-model reference corpus and generated
+Q4_K_M ports only. The native converter supersedes the archived `loom-fun`
+packages for current HRX and Loom Serve. It covers 58+ architectures, including
+dense and vision-text backbones, MoE, MLA, and GDN, sliding-window attention,
+ShortConv, and Mamba hybrids. MTP and DFlash speculative decoding
+are opt-in. Supported formats include mixed Q4_K, Q5_K, Q6_K, Q8_0, Q5_0, IQ4_XS,
+MXFP4, Q1_0, BF16, and F16. Strix Halo evaluations measured 1.4×–2.16× prefill
+speedups versus llama.cpp Vulkan on representative dense, hybrid, and MoE
+workloads.
 
-The point of loom-port is to let you convert your own models. To show what it can do, we also published many of the
-models we converted to [Hugging Face](https://huggingface.co/loom-draft). Here they are sorted by speedup over llama.cpp
-ROCm on a Strix Halo. Search all of them on the [project page](https://loom-fun.github.io/loom-port/#models).
-
-<a href="https://loom-fun.github.io/loom-port/#models"><img src="docs/assets/models.png" alt="Converted models on loom-draft, sorted by speedup over llama.cpp ROCm on a Strix Halo"></a>
-
-## Limitations
-
-- **One quantization: Q4_K_M.** Every experiment used Q4_K_M GGUFs. We still need to find out how well the approach
-  generalizes to other quantizations.
-- **One platform: Ryzen AI Halo.** Every model was converted and measured on Ryzen AI Halo (Strix Halo). We still need
-  to see how the approach extends to other hardware architectures.
-- **Accuracy: beyond llama.cpp parity.** Today a generated model is checked end to end against llama.cpp on the same
-  weights. That shows the two agree, not that either is accurate. We still need deeper accuracy tests, such as
-  perplexity and task benchmarks, and checks at long context.
-
-## Learn more
-
-- [Guide](docs/guide.md): every command, the reference and target sets, adding an architecture, and the automation.
-- [Evaluation](docs/evaluation.md): how the generator is tested against the reference models, and its limits.
-- [Live report](https://improved-fortnight-5yrqgm6.pages.github.io/): coverage, speedup and conversion time, re-checked
-  every 6 hours.
-
-## Acknowledgements
-
-The generator started as a copy of [loom-skills](https://github.com/loom-fun/loom-skills) (MIT). See
-[`LICENSE-loom-skills`](LICENSE-loom-skills) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
-
-If loom-port is useful to you, consider giving it a star.
+The native release adds CPU-only Linux CI (`ci.yml`), a TinyStories
+(`karpathy/tinyllamas`) GPU smoke test (`hw-smoke.yml`), manylinux wheel builds
+(`build_python_wheel.yml`), and PyPI Trusted Publishing
+(`release_python_wheel.yml`).

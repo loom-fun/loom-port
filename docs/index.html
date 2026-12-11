@@ -1,200 +1,32 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>loom-port: programmatic Loom model generation</title>
-  <meta property="og:title" content="loom-port: programmatic Loom model generation">
-  <meta name="description" content="Can Loom packages for known architectures be generated programmatically, with no LLM? The claims of the loom-port report, re-checked every 6 hours.">
-  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/styles.css?v=15">
-  <script src="assets/report-data.js?v=6"></script>
-  <script src="assets/navbar.js?v=7"></script>
-  <script src="assets/footer.js?v=3"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>loom-port v0.2.0 incoming</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 46rem; margin: 0 auto; padding: clamp(1.5rem, 6vw, 4rem); }
+    .logo { display: block; width: 3rem; height: 3rem; }
+    h1 { margin: 1rem 0 0.5rem; line-height: 1.15; }
+    .banner { display: block; width: 100%; margin: 1.5rem 0; }
+    nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+  </style>
 </head>
-<body data-page="report">
-  <div class="navbar-placeholder"></div>
-
+<body>
   <main>
-    <section class="ix-head">
-      <div class="wrap ix-grid">
-        <div>
-          <div class="kicker"><span class="dot"></span><span>loom-port · proof of concept</span></div>
-          <h1>A Loom converter that ports<br><span class="nowrap"><span class="fx fx-gguf">most GGUFs</span> + is <span class="fx fx-fast">faster than llama.cpp</span></span><br><span class="thin">Proof of concept.</span></h1>
-          <p class="lede">Loom is an MLIR-like intermediate representation that happens to be very friendly to LLMs. Loom models are often significantly more performant than llama.cpp, but that performance comes at a cost: each model takes hours to be converted by an LLM. Uploading converted models to Hugging Face cuts costs but scales poorly across model variants and hardware.<br><br>
-            We explore the alternative: can we create an engine that converts most GGUFs to loom files end-to-end while still being faster than llama.cpp? Here we show you a proof of concept that does just that.</p>
-        </div>
-        <div>
-          <ol class="hero-steps hero-figs" id="heroFigs">
-            <li class="hero-cmd">
-              <div class="hs-n">convert<b>yours</b></div>
-              <div class="hs-body">
-                <p><a href="https://github.com/loom-fun/loom-port#quick-start" target="_blank" rel="noopener"><code>pip install loom-port</code></a>, then run</p>
-                <div class="code"><pre>loom-port &lt;your-checkpoint&gt;</pre></div>
-              </div>
-            </li>
-          </ol>
-          <div class="stamp" id="stamp"></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="disclaimer" aria-label="Disclaimer">
-      <div class="wrap">
-        <details class="disclaimer-box">
-          <summary><span class="disclaimer-tag">disclaimer</span><span class="disclaimer-title">This project is an experiment - Not a product</span><span class="disclaimer-toggle" aria-hidden="true"></span></summary>
-          <div class="disclaimer-body">
-            <p>This project is an experiment to roughly explore the feasibility of, and the different ways in which, a lookup-and-specialize converter can be built.</p>
-            <p>It is not aimed at becoming the central Loom converter, but at serving as a reference design others can use and iterate on. We encourage you to fork the project and build their own variations of it.</p>
-          </div>
-        </details>
-      </div>
-    </section>
-
-    <section class="sec" id="how">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-idx"><b>01</b> / how it works</div>
-          <div>
-            <h2>How it works.</h2>
-          </div>
-        </div>
-        <div class="how">
-          <div>
-            <h3>Reliable generation</h3>
-            <svg class="dg" viewBox="0 0 460 190" role="img" aria-label="The GGUF header is broken into requirement units, each checked against the reference set, then the package is generated">
-              <defs><marker id="dgA1" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="ah" d="M0,0 L8,4 L0,8 z"/></marker></defs>
-              <rect x="8" y="70" width="80" height="50"/><text class="t" x="48" y="92" text-anchor="middle">GGUF</text><text x="48" y="108" text-anchor="middle">header</text>
-              <path d="M88,95 L116,33" marker-end="url(#dgA1)"/><path d="M88,95 L116,73" marker-end="url(#dgA1)"/><path d="M88,95 L116,113" marker-end="url(#dgA1)"/><path d="M88,95 L116,153" marker-end="url(#dgA1)"/>
-              <rect x="118" y="20" width="124" height="26"/><text x="180" y="37" text-anchor="middle">arch</text>
-              <rect x="118" y="60" width="124" height="26"/><text x="180" y="77" text-anchor="middle">tensor roles</text>
-              <rect x="118" y="100" width="124" height="26"/><text x="180" y="117" text-anchor="middle">weight fmt·shape</text>
-              <rect x="118" y="140" width="124" height="26"/><text x="180" y="157" text-anchor="middle">metadata keys</text>
-              <text class="okc" x="256" y="37" text-anchor="middle">✓</text><text class="okc" x="256" y="77" text-anchor="middle">✓</text><text class="okc" x="256" y="117" text-anchor="middle">✓</text><text class="okc" x="256" y="157" text-anchor="middle">✓</text>
-              <rect class="ref" x="270" y="14" width="80" height="158"/><text class="t" x="310" y="84" text-anchor="middle">reference</text><text class="t" x="310" y="99" text-anchor="middle">set</text><text class="s" x="310" y="116" text-anchor="middle">validated</text><text class="s" x="310" y="129" text-anchor="middle">on hardware</text>
-              <path d="M350,95 L366,95" marker-end="url(#dgA1)"/>
-              <rect class="ok" x="368" y="70" width="84" height="50"/><text class="t" x="410" y="92" text-anchor="middle">Loom</text><text x="410" y="108" text-anchor="middle">package</text>
-              <text class="s" x="410" y="138" text-anchor="middle">seconds · no LLM</text>
-            </svg>
-            <p>We maintain a small reference set of reference models, each validated using real hardware (kernel tests, and end-to-end correctness checks against llama.cpp). When we want to convert a new model to loom, we breakup the target model into requirement units read from its GGUF header: the architecture, each tensor role, each weight, its format and shape, and the structural metadata keys (sliding window, softcap, ssm.*, ...). If every unit already appears in some reference model, the package is generated on the spot, in seconds and with no LLM.</p>
-          </div>
-          <div>
-            <h3>Re-Specialization</h3>
-            <svg class="dg" viewBox="0 0 460 190" role="img" aria-label="A unit that differs only in sizes or settings is re-specialized; a new unit stops the conversion">
-              <defs><marker id="dgA2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="ah" d="M0,0 L8,4 L0,8 z"/></marker></defs>
-              <rect x="8" y="70" width="120" height="50"/><text class="t" x="68" y="92" text-anchor="middle">Q4_K</text><text x="68" y="108" text-anchor="middle">2048 × 11008</text>
-              <text class="s" x="68" y="140" text-anchor="middle">validated:</text><text class="s" x="68" y="153" text-anchor="middle">3584 × 18944</text>
-              <path d="M128,95 L160,95 L160,45 L260,45" marker-end="url(#dgA2)"/>
-              <path d="M160,95 L160,145 L260,145" marker-end="url(#dgA2)"/>
-              <text class="s" x="211" y="38" text-anchor="middle">sizes / settings</text>
-              <text class="s" x="211" y="138" text-anchor="middle">unit is new</text>
-              <rect class="ok" x="262" y="20" width="190" height="50"/><text class="t okc" x="357" y="41" text-anchor="middle">re-specialize</text><text class="s" x="357" y="58" text-anchor="middle">validated kernel/settings</text>
-              <rect class="bad" x="262" y="120" width="190" height="50"/><text class="t badc" x="357" y="141" text-anchor="middle">stop</text><text class="s" x="357" y="158" text-anchor="middle">new arch, role, key, format</text>
-            </svg>
-            <p>When a unit differs only in its sizes or settings (for example, a Q4_K weight of 2048 × 11008 when the validated Q4_K weights are 3584 × 18944, or a 2048-token sliding window when the validated models use 1024 and 4096), we re-specialize the validated kernel/settings. We stop when a unit is new, meaning an architecture, tensor role, metadata key or weight format that no reference model has.</p>
-          </div>
-          <div>
-            <h3>Feedback Loop</h3>
-            <svg class="dg" viewBox="0 0 460 190" role="img" aria-label="Top Hugging Face models are tracked, updated ones benchmarked, re-specialization gaps found and turned into PRs to the converter">
-              <defs><marker id="dgA3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="ah" d="M0,0 L8,4 L0,8 z"/></marker></defs>
-              <rect x="8" y="20" width="180" height="46"/><text class="t" x="98" y="40" text-anchor="middle">top HF models</text><text class="s" x="98" y="56" text-anchor="middle">tracked</text>
-              <rect x="272" y="20" width="180" height="46"/><text class="t" x="362" y="40" text-anchor="middle">updated models</text><text class="s" x="362" y="56" text-anchor="middle">auto-benchmarked</text>
-              <rect x="272" y="124" width="180" height="46"/><text class="t" x="362" y="144" text-anchor="middle">gap check</text><text class="s" x="362" y="160" text-anchor="middle">re-specialization gaps</text>
-              <rect class="ok" x="8" y="124" width="180" height="46"/><text class="t" x="98" y="144" text-anchor="middle">PR → converter</text><text class="s" x="98" y="160" text-anchor="middle">gaps fixed</text>
-              <path d="M188,43 L270,43" marker-end="url(#dgA3)"/>
-              <path d="M362,66 L362,122" marker-end="url(#dgA3)"/>
-              <path d="M272,147 L190,147" marker-end="url(#dgA3)"/>
-              <path d="M98,124 L98,68" marker-end="url(#dgA3)"/>
-              <text class="s" x="230" y="99" text-anchor="middle">continuous</text>
-            </svg>
-            <p>We keep track of the top hundreds of models on Hugging Face. Models that recently got updated are automatically benchmarked. Another automation constantly checks for gaps that may arrise from the respecialization of kernels/settings, and turns those back into PRs targeting the converter.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="sec" id="models">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-idx"><b>02</b> / models</div>
-          <div>
-            <h2>Explore 300+ converted models.</h2>
-            <p>The whole point of such a converter is to allow users to convert their own models. That said, we still decided to upload some of the ones we converted to <a href="https://huggingface.co/loom-draft" target="_blank" rel="noopener">Hugging Face</a> as a way to demonstrate the capabilities. Below are the ones with a Strix Halo measurement, sorted by speedup over llama.cpp ROCm. Click one to open it on Hugging Face.</p>
-          </div>
-        </div>
-        <div id="modelsBody"></div>
-      </div>
-    </section>
-
-    <section class="sec" id="speedup">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-idx"><b>03</b> / speedup</div>
-          <div>
-            <h2 id="speedHead">Faster decode + 50% faster prefill than llama.cpp.</h2>
-            <p>Every converted model above that has a Strix Halo measurement, on prompt processing (pp) and decode separately. One dot per model for each workload, on a log scale centred on parity with llama.cpp ROCm on the same weights. The bold tick and the right-hand column are the average: the geometric mean over the models.</p>
-          </div>
-        </div>
-        <div id="speedBody"></div>
-      </div>
-    </section>
-
-    <section class="sec" id="coverage">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-idx"><b>04</b> / coverage</div>
-          <div>
-            <h2>How much of the target set builds with no LLM.</h2>
-            <p id="covLede">The target set is the 500 most-used chat LLMs on Hugging Face with a Q4_K_M GGUF that fits a 128 GB machine. Each model goes through <code>port</code>. A model is ported when <code>port</code> builds it with a full tokenizer, using only what the reference set covers. It isn't proven on a GPU until it runs there.</p>
-          </div>
-        </div>
-        <div id="covBody"></div>
-      </div>
-    </section>
-
-    <section class="sec" id="time">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-idx"><b>05</b> / conversion time</div>
-          <div>
-            <h2>Seconds per model, on a Strix Halo.</h2>
-            <p>The whole target set is ported on a DevLab Strix Halo runner, 10 models at a time, as in the original experiment. A port reads only the GGUF header and builds the package. No GPU is used and no weights are downloaded, so the time fits inside a model download.</p>
-          </div>
-        </div>
-        <div id="timeBody"></div>
-      </div>
-    </section>
-
-    <section class="sec" id="limitations">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-idx"><b>06</b> / limitations</div>
-          <div>
-            <h2>Limitations.</h2>
-          </div>
-        </div>
-        <div class="ix-facts">
-          <div>
-            <h3>one quantization: Q4_K_M</h3>
-            <p>Every experiment here used Q4_K_M GGUFs. We still need to find out how well the approach generalizes to other quantizations.</p>
-          </div>
-          <div>
-            <h3>one platform: Ryzen AI Halo</h3>
-            <p>Every model was converted and measured on Ryzen AI Halo (Strix Halo). We still need to see how the approach extends to other hardware architectures.</p>
-          </div>
-          <div>
-            <h3>accuracy: beyond llama.cpp parity</h3>
-            <p>Today a generated model is checked end to end against llama.cpp on the same weights. That shows the two agree, not that either is accurate. We still need deeper accuracy tests, such as perplexity and task benchmarks, and checks at long context.</p>
-          </div>
-        </div>
-      </div>
-    </section>
+    <img class="logo" src="assets/logo.svg" alt="Loom Port logo">
+    <h1>loom-port v0.2.0 incoming</h1>
+    <p>A native C++ and Loom converter for local GGUF models is coming in v0.2.0.
+      The existing Python release remains available with
+      <code>pip install loom-port==0.1.0</code>.</p>
+    <img class="banner" src="assets/loom-port.png" alt="Loom Port banner">
+    <nav aria-label="Project links">
+      <a href="https://github.com/loom-fun/loom-port">GitHub repository</a>
+      <a href="https://github.com/loom-fun/loom-port/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/loom-fun/loom-port/tree/v0.1.0">v0.1.0 tag</a>
+    </nav>
   </main>
-
-  <div class="footer-placeholder"></div>
-  <script src="assets/report.js?v=12"></script>
 </body>
 </html>

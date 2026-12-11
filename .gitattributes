@@ -1,3 +1,8 @@
-# The generator copies its templates and patches into generated packages: keep LF on every platform.
-loom_port/** text=auto eol=lf
-corpus/** text=auto eol=lf
+# Keep native sources and build inputs on LF across platforms.
+lib/** text=auto eol=lf
+tools/** text=auto eol=lf
+python/** text=auto eol=lf
+build_tools/** text=auto eol=lf
+*.loom text eol=lf
+*.bzl text eol=lf
+*.sh text eol=lf
