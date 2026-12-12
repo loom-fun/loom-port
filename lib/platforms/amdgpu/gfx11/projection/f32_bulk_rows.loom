@@ -1,0 +1,124 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+target.decl @llm.platform.target.tuned_wave32
+
+// A workgroup computes eight rows by 32 columns. Cooperatively staged F32
+// tiles retain checkpoint layout and each output's original ascending K order.
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.projection.f32_bulk_rows(%capacity: index, %columns: index) {
+  %c8 = index.constant 8 : index
+  %c32 = index.constant 32 : index
+  %threads = index.constant 256 : index
+  %one = index.constant 1 : index
+  %m = index.div %capacity, %c8 : index
+  %n = index.div %columns, %c32 : index
+  kernel.launch.config workgroups(%n, %m, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%capacity: index, %width: index, %columns: index, %count: buffer, %input: buffer, %weight: buffer, %output: buffer) {
+  %C = index.assume %capacity [range(%capacity, 8, 512), multiple_of(%capacity, 8)] : index
+  %D = index.assume %width [range(%width, 64, 8192), multiple_of(%width, 64)] : index
+  %N = index.assume %columns [range(%columns, 32, 512), multiple_of(%columns, 32)] : index
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  %eight = index.constant 8 : index
+  %lane_count = index.constant 32 : index
+  %tile_k = index.constant 64 : index
+  %threads = index.constant 256 : index
+  // Pad the weight pitch so adjacent output columns read distinct LDS banks.
+  %weight_elements = index.constant 2048 : index
+  %activation_elements = index.constant 512 : index
+  %x_bytes = index.constant 2048 : offset
+  %w_bytes = index.constant 8320 : offset
+  %origin = index.constant 0 : offset
+  %zero_i = scalar.constant 0 : i32
+  %zero_f = scalar.constant 0.0 : f32
+
+  %group_col = kernel.workgroup.id<x> : index
+  %group_row = kernel.workgroup.id<y> : index
+  %first_col = index.mul %group_col, %lane_count : index
+  %first_row = index.mul %group_row, %eight : index
+  %thread0 = kernel.workitem.id<x> : index
+  %thread = index.assume %thread0 [range(%thread0, 0, 255)] : index
+  %local_row = index.div %thread, %lane_count : index
+  %local_col = index.rem %thread, %lane_count : index
+  %row0 = index.add %first_row, %local_row : index
+  %col0 = index.add %first_col, %local_col : index
+  %row = index.assume %row0 [range(%row0, 0, 511), lt(%row0, %C)] : index
+  %col = index.assume %col0 [range(%col0, 0, 511), lt(%col0, %N)] : index
+
+  %cv = buffer.view %count[%origin] : buffer -> view<1xi32>
+  %active_i = view.load %cv[0] : view<1xi32> -> i32
+  %active = index.cast %active_i : i32 to index
+  %positive = scalar.cmpi sgt, %active_i, %zero_i : i32
+  %fits = index.cmp ule, %active, %C : index
+  %valid = scalar.andi %positive, %fits : i1
+  %starts_live = index.cmp ult, %first_row, %active : index
+  %tile_live = scalar.andi %valid, %starts_live : i1
+  %row_live = index.cmp ult, %row, %active : index
+
+  // The workgroup decision is uniform. Partial tiles predicate only the
+  // individual activation loads and accumulators, never the barriers.
+  %value = scf.if %tile_live -> (f32) {
+    %x = buffer.view %input[%origin] : buffer -> view<[%C]x[%D]xf32>
+    %w = buffer.view %weight[%origin] : buffer -> view<[%N]x[%D]xf32>
+    %x_local = buffer.alloca<workgroup> align(16) %x_bytes : buffer
+    %w_local = buffer.alloca<workgroup> align(16) %w_bytes : buffer
+    %xs = buffer.view %x_local[%origin] : buffer -> view<8x64xf32>
+    %ws = buffer.view %w_local[%origin] : buffer -> view<32x65xf32>
+    %result = scf.for %base = [%zero to %D step %tile_k](%sum = %zero_f : f32) -> (f32) {
+      scf.for %flat = [%thread to %activation_elements step %threads] {
+        %a = index.div %flat, %tile_k : index
+        %kk = index.rem %flat, %tile_k : index
+        %global_row0 = index.add %first_row, %a : index
+        %global_k0 = index.add %base, %kk : index
+        %global_row = index.assume %global_row0 [range(%global_row0, 0, 511), lt(%global_row0, %C)] : index
+        %global_k = index.assume %global_k0 [range(%global_k0, 0, 8191), lt(%global_k0, %D)] : index
+        %live = index.cmp ult, %global_row, %active : index
+        %vx = scf.if %live -> (f32) {
+          %raw = view.load %x[%global_row, %global_k] : view<[%C]x[%D]xf32> -> f32
+          scf.yield %raw : f32
+        } else {
+          scf.yield %zero_f : f32
+        }
+        view.store %vx, %xs[%a, %kk] : f32, view<8x64xf32>
+      }
+      scf.for %flat = [%thread to %weight_elements step %threads] {
+        %b = index.div %flat, %tile_k : index
+        %kk = index.rem %flat, %tile_k : index
+        %global_col0 = index.add %first_col, %b : index
+        %global_k0 = index.add %base, %kk : index
+        %global_col = index.assume %global_col0 [range(%global_col0, 0, 511), lt(%global_col0, %N)] : index
+        %global_k = index.assume %global_k0 [range(%global_k0, 0, 8191), lt(%global_k0, %D)] : index
+        %vw = view.load %w[%global_col, %global_k] : view<[%N]x[%D]xf32> -> f32
+        view.store %vw, %ws[%b, %kk] : f32, view<32x65xf32>
+      }
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+      %next = scf.if %row_live -> (f32) {
+        %dot = scf.for %k = [%zero to %tile_k step %one](%acc = %sum : f32) -> (f32) {
+          %va = view.load %xs[%local_row, %k] : view<8x64xf32> -> f32
+          %vb = view.load %ws[%local_col, %k] : view<32x65xf32> -> f32
+          %mul = scalar.mulf %va, %vb : f32
+          %add = scalar.addf %acc, %mul : f32
+          scf.yield %add : f32
+        }
+        scf.yield %dot : f32
+      } else {
+        scf.yield %zero_f : f32
+      }
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+      scf.yield %next : f32
+    }
+    scf.yield %result : f32
+  } else {
+    scf.yield %zero_f : f32
+  }
+  %y = buffer.view %output[%origin] : buffer -> view<[%C]x[%N]xf32>
+  view.store %value, %y[%row, %col] : f32, view<[%C]x[%N]xf32>
+  kernel.return
+}
+
+template.decl @llm.projection.f32_view_rows(%rows: index, %input_width: index, %output_width: index, %count: view<3xi32>, %input: view<[%rows]x[%input_width]xf32>, %weight: view<[%output_width]x[%input_width]xf32>, %output: buffer)
+
+// Specialize only the measured wide prefill shape.
+template.def<@llm.projection.f32_view_rows> priority(20) @llm_platform_f32_bulk_rows(%rows: index, %input_width: index, %output_width: index, %count: view<3xi32>, %input: view<[%rows]x[%input_width]xf32>, %weight: view<[%output_width]x[%input_width]xf32>, %output: buffer) where [eq(%rows, 512), eq(%input_width, 4096), eq(%output_width, 288)] {
+  kernel.launch @llm.projection.f32_bulk_rows[%rows, %output_width](%rows, %input_width, %output_width, %count, %input, %weight, %output) : [index, index](index, index, index, view<3xi32>, view<[%rows]x[%input_width]xf32>, view<[%output_width]x[%input_width]xf32>, buffer)
+  template.return
+}

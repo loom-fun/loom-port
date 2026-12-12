@@ -1,0 +1,27 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "inkling2.loom",
+    "project_f32.loom",
+    "sigmoid_topk.loom",
+    "softmax_top8.loom",
+    "softmax_top4.loom",
+    "weighted_top8.loom",
+    "selected_weights.loom",
+])
+
+filegroup(
+    name = "all_sources",
+    srcs = [
+        "project_f32.loom",
+        "selected_weights.loom",
+        "sigmoid_topk.loom",
+        "softmax_top4.loom",
+        "softmax_top8.loom",
+        "weighted_top8.loom",
+    ],
+)
+
+exports_files(["softmax_top10.loom"])

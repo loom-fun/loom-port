@@ -1,0 +1,600 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Source-needed ordered consumers. Key scratch and permutations stay private;
+// tuple provenance for immediate dictsort rows belongs to compiler lowering.
+func.decl import("json") @members(%json: buffer) -> (buffer, i32, i64)
+
+func.decl @jinja.check(%valid: i1)
+
+func.decl @jinja.index(%value: buffer, %kind: i64, %ordinal: i64) -> (buffer, i64)
+
+func.decl @jinja.member(%source: buffer, %members: buffer, %count: i64, %ordinal: i64) -> (buffer, i64)
+
+func.decl @jinja.list(%value: buffer, %kind: i64) -> (buffer, i64)
+
+func.decl @jinja.items(%value: buffer, %kind: i64, %allow_undefined: i1) -> (buffer, i64)
+
+func.decl @jinja.truth(%value: buffer, %kind: i64) -> (i1)
+
+func.decl @jinja.tojson(%value: buffer, %kind: i64, %indent: i64) -> (buffer)
+
+func.decl @jinja.lower(%value: buffer, %kind: i64) -> (buffer)
+
+func.decl @jinja.upper(%value: buffer, %kind: i64) -> (buffer)
+
+func.decl @jinja.item(%value: buffer, %kind: i64, %key: buffer, %key_kind: i64) -> (buffer, i64)
+
+func.decl @jinja.buf_append(%buffer: buffer, %used: offset, %value: buffer) -> (buffer, offset)
+
+func.decl @jinja.buf_finish(%buffer: buffer, %used: offset) -> (buffer)
+
+func.decl @jinja.equal_with_policy(%a: buffer, %ak: i64, %b: buffer, %bk: i64, %allow_containers: i1) -> (i1)
+
+func.decl @jinja.compare(%a: buffer, %ak: i64, %b: buffer, %bk: i64, %mode: i64) -> (i1)
+
+func.decl @jinja.floating_value(%value: buffer, %kind: i64) -> (buffer, i64)
+
+func.decl @jinja.trim(%value: buffer, %kind: i64) -> (buffer, i64)
+
+func.decl @jinja.string(%value: buffer, %kind: i64) -> (buffer)
+
+func.decl @text.equal(%a: buffer, %b: buffer) -> (i1)
+
+func.decl @text.range(%text: buffer, %begin: i64, %length: i64) -> (buffer)
+
+func.decl @jinja.list_members(%value: buffer, %packed: i1) -> (buffer, i64)
+
+func.decl @jinja.list_member(%value: buffer, %table: buffer, %count: i64, %packed: i1, %ordinal: i64) -> (buffer, i64)
+
+func.decl @jinja.packed_order(%value: buffer, %order: buffer, %count: i64) -> (buffer)
+
+func.def @jinja.collection_count(%count: i64) -> (index) {
+  %zero = scalar.constant 0 : i64
+  %maximum = scalar.constant 2147483647 : i64
+  %nonnegative = scalar.cmpi sge, %count, %zero : i64
+  %within = scalar.cmpi sle, %count, %maximum : i64
+  %valid = scalar.andi %nonnegative, %within : i1
+  func.call @jinja.check(%valid) : (i1)
+  %bounded = scalar.assume %count [range(%count, 0, 2147483647)] : i64
+  %extent = index.cast %bounded : i64 to index
+  func.return %extent : index
+}
+
+func.def @jinja.collection_append(%body: buffer, %used: offset, %item: buffer, %ordinal: i64) -> (buffer, offset) {
+  %zero = scalar.constant 0 : i64
+  %first = scalar.cmpi eq, %ordinal, %zero : i64
+  %comma = buffer.constant utf8(",") : buffer
+  %empty = buffer.constant utf8("") : buffer
+  %separator = scf.select %first, %empty, %comma : buffer
+  %prefix, %prefix_end = func.call @jinja.buf_append(%body, %used, %separator) : (buffer, offset, buffer) -> (buffer, offset)
+  %next, %end = func.call @jinja.buf_append(%prefix, %prefix_end, %item) : (buffer, offset, buffer) -> (buffer, offset)
+  func.return %next, %end : buffer, offset
+}
+
+// Store actual payload bytes and kinds once, before the first comparison.
+// Undefined needs no invented JSON representation, even for a singleton.
+func.def @jinja.store_sort_key(%keys: buffer, %used: offset, %records: buffer, %entries: index, %slot: index, %value: buffer, %kind: i64, %case_sensitive: i1) -> (buffer, offset) {
+  %zero = scalar.constant 0 : i64
+  %string = scalar.cmpi eq, %kind, %zero : i64
+  %true = scalar.constant true : i1
+  %insensitive = scalar.xori %case_sensitive, %true : i1
+  %fold = scalar.andi %string, %insensitive : i1
+  %payload = scf.if %fold -> (buffer) {
+    %lower = func.call @jinja.lower(%value, %kind) : (buffer, i64) -> (buffer)
+    scf.yield %lower : buffer
+  } else {
+    scf.yield %value : buffer
+  }
+  %origin = index.constant 0 : offset
+  %table = buffer.view %records[%origin] : buffer -> view<[%entries]x3xi64>
+  %bounded = index.assume %slot [range(%slot, 0, 2147483647), lt(%slot, %entries)] : index
+  %begin = index.cast %used : offset to i64
+  %size = buffer.length %payload
+  %length = index.cast %size : offset to i64
+  view.store %begin, %table[%bounded, 0] : i64, view<[%entries]x3xi64>
+  view.store %length, %table[%bounded, 1] : i64, view<[%entries]x3xi64>
+  view.store %kind, %table[%bounded, 2] : i64, view<[%entries]x3xi64>
+  %next, %end = func.call @jinja.buf_append(%keys, %used, %payload) : (buffer, offset, buffer) -> (buffer, offset)
+  func.return %next, %end : buffer, offset
+}
+
+// The compiler emits null only for a digit-only path that fails Jinja's
+// integer conversion. Sort validates eagerly and map validates on consumption.
+func.def @jinja.check_attribute_path(%path: buffer) {
+  %invalid_path = buffer.constant utf8("null") : buffer
+  %invalid = func.call @text.equal(%path, %invalid_path) : (buffer, buffer) -> (i1)
+  %false = scalar.constant false : i1
+  %valid = scalar.cmpi eq, %invalid, %false : i1
+  func.call @jinja.check(%valid) : (i1)
+  func.return
+}
+
+// Apply one parsed, compiler-owned attribute path. Default applies at each
+// missing hop, so a replacement object can provide subsequent components.
+func.def public @jinja.attribute_path(%value: buffer, %kind: i64, %path: buffer, %fallback: buffer, %fallback_kind: i64) -> (buffer, i64) {
+  %table, %type, %size = func.call @members(%path) : (buffer) -> (buffer, i32, i64)
+  %count = func.call @jinja.collection_count(%size) : (i64) -> (index)
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %none = scalar.constant 6 : i64
+  %undefined = scalar.constant 7 : i64
+  %use_default = scalar.cmpi ne, %fallback_kind, %none : i64
+  %result, %result_kind = scf.for %i = [%zero to %count step %one](%prior = %value : buffer, %prior_kind = %kind : i64) -> (buffer, i64) {
+    %ordinal = index.cast %i : index to i64
+    %part, %key_kind = func.call @jinja.member(%path, %table, %size, %ordinal) : (buffer, buffer, i64, i64) -> (buffer, i64)
+    %item, %item_kind = func.call @jinja.item(%prior, %prior_kind, %part, %key_kind) : (buffer, i64, buffer, i64) -> (buffer, i64)
+    %missing = scalar.cmpi eq, %item_kind, %undefined : i64
+    %replace = scalar.andi %missing, %use_default : i1
+    %next = scf.select %replace, %fallback, %item : buffer
+    %next_kind = scf.select %replace, %fallback_kind, %item_kind : i64
+    scf.yield %next, %next_kind : buffer, i64
+  }
+  func.return %result, %result_kind : buffer, i64
+}
+
+// Once an unequal list component is found, only that component can decide the
+// order. Descend iteratively, keeping nested sort keys off the VM call stack.
+func.def public @jinja.collection_value_less(%a: buffer, %ak: i64, %b: buffer, %bk: i64, %allow_containers: i1) -> (i1) {
+  %zero = scalar.constant 0 : i64
+  %one = scalar.constant 1 : i64
+  %list = scalar.constant 3 : i64
+  %packed_list = scalar.constant 9 : i64
+  %tuple = scalar.constant 11 : i64
+  %false = scalar.constant false : i1
+  %true = scalar.constant true : i1
+  %left, %left_kind, %right, %right_kind, %continuing, %before = scf.while(%left = %a : buffer, %lk = %ak : i64, %right = %b : buffer, %rk = %bk : i64, %active = %true : i1, %less = %false : i1) -> (buffer, i64, buffer, i64, i1, i1) {
+    scf.condition %active, %left, %lk, %right, %rk, %active, %less : i1, buffer, i64, buffer, i64, i1, i1
+  } do(%left: buffer, %lk: i64, %right: buffer, %rk: i64, %active: i1, %less: i1) {
+    %left_array = scalar.cmpi eq, %lk, %list : i64
+    %right_array = scalar.cmpi eq, %rk, %list : i64
+    %left_packed_list = scalar.cmpi eq, %lk, %packed_list : i64
+    %right_packed_list = scalar.cmpi eq, %rk, %packed_list : i64
+    %left_list = scalar.ori %left_array, %left_packed_list : i1
+    %right_list = scalar.ori %right_array, %right_packed_list : i1
+    %left_tuple = scalar.cmpi eq, %lk, %tuple : i64
+    %right_tuple = scalar.cmpi eq, %rk, %tuple : i64
+    %left_packed = scalar.ori %left_packed_list, %left_tuple : i1
+    %right_packed = scalar.ori %right_packed_list, %right_tuple : i1
+    %tuples = scalar.andi %left_tuple, %right_tuple : i1
+    %lists = scalar.andi %left_list, %right_list : i1
+    %sequences = scalar.ori %lists, %tuples : i1
+    %next_left, %next_lk, %next_right, %next_rk, %next_active, %result = scf.if %sequences -> (buffer, i64, buffer, i64, i1, i1) {
+      %both_packed = scalar.andi %left_packed, %right_packed : i1
+      %supported = scalar.ori %allow_containers, %both_packed : i1
+      func.call @jinja.check(%supported) : (i1)
+      %left_table, %left_count = func.call @jinja.list_members(%left, %left_packed) : (buffer, i1) -> (buffer, i64)
+      %right_table, %right_count = func.call @jinja.list_members(%right, %right_packed) : (buffer, i1) -> (buffer, i64)
+      %shorter = scalar.cmpi slt, %left_count, %right_count : i64
+      %shared = scf.select %shorter, %left_count, %right_count : i64
+      %empty = buffer.constant utf8("") : buffer
+      %ordinal, %tied, %av, %avk, %bv, %bvk = scf.while(%i = %zero : i64, %same = %true : i1, %av = %empty : buffer, %avk = %zero : i64, %bv = %empty : buffer, %bvk = %zero : i64) -> (i64, i1, buffer, i64, buffer, i64) {
+        %more = scalar.cmpi slt, %i, %shared : i64
+        %search = scalar.andi %same, %more : i1
+        scf.condition %search, %i, %same, %av, %avk, %bv, %bvk : i1, i64, i1, buffer, i64, buffer, i64
+      } do(%i: i64, %same: i1, %av: buffer, %avk: i64, %bv: buffer, %bvk: i64) {
+        %first, %fk = func.call @jinja.list_member(%left, %left_table, %left_count, %left_packed, %i) : (buffer, buffer, i64, i1, i64) -> (buffer, i64)
+        %second, %sk = func.call @jinja.list_member(%right, %right_table, %right_count, %right_packed, %i) : (buffer, buffer, i64, i1, i64) -> (buffer, i64)
+        %equal = func.call @jinja.equal_with_policy(%first, %fk, %second, %sk, %allow_containers) : (buffer, i64, buffer, i64, i1) -> (i1)
+        %next = scalar.addi %i, %one : i64
+        scf.yield %next, %equal, %first, %fk, %second, %sk : i64, i1, buffer, i64, buffer, i64
+      }
+      %descend = scalar.xori %tied, %true : i1
+      scf.yield %av, %avk, %bv, %bvk, %descend, %shorter : buffer, i64, buffer, i64, i1, i1
+    } else {
+      %less = func.call @jinja.compare(%left, %lk, %right, %rk, %zero) : (buffer, i64, buffer, i64, i64) -> (i1)
+      scf.yield %left, %lk, %right, %rk, %false, %less : buffer, i64, buffer, i64, i1, i1
+    }
+    scf.yield %next_left, %next_lk, %next_right, %next_rk, %next_active, %result : buffer, i64, buffer, i64, i1, i1
+  }
+  func.return %before : i1
+}
+
+// Compare equal-width rows of pre-extracted keys. The first unequal
+// component decides. Equal null and Undefined values still count as ties.
+func.def @jinja.key_list_less(%keys: buffer, %records: buffer, %entries: index, %width: index, %left: index, %right: index, %allow_containers: i1) -> (i1) {
+  %origin = index.constant 0 : offset
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %zero64 = scalar.constant 0 : i64
+  %zero32 = scalar.constant 0 : i32
+  %true = scalar.constant true : i1
+  %false = scalar.constant false : i1
+  %table = buffer.view %records[%origin] : buffer -> view<[%entries]x3xi64>
+  %ordinal, %continuing, %less = scf.while(%i = %zero : index, %tied = %true : i1, %earlier = %false : i1) -> (index, i1, i1) {
+    %more = index.cmp ult, %i, %width : index
+    %active = scalar.andi %more, %tied : i1
+    scf.condition %active, %i, %tied, %earlier : i1, index, i1, i1
+  } do(%i: index, %tied: i1, %earlier: i1) {
+    %left_slot = index.add %left, %i : index
+    %right_slot = index.add %right, %i : index
+    %a = index.assume %left_slot [range(%left_slot, 0, 2147483647), lt(%left_slot, %entries)] : index
+    %b = index.assume %right_slot [range(%right_slot, 0, 2147483647), lt(%right_slot, %entries)] : index
+    %ab = view.load %table[%a, 0] : view<[%entries]x3xi64> -> i64
+    %al = view.load %table[%a, 1] : view<[%entries]x3xi64> -> i64
+    %ak = view.load %table[%a, 2] : view<[%entries]x3xi64> -> i64
+    %bb = view.load %table[%b, 0] : view<[%entries]x3xi64> -> i64
+    %bl = view.load %table[%b, 1] : view<[%entries]x3xi64> -> i64
+    %bk = view.load %table[%b, 2] : view<[%entries]x3xi64> -> i64
+    %a_string = scalar.cmpi eq, %ak, %zero64 : i64
+    %b_string = scalar.cmpi eq, %bk, %zero64 : i64
+    %strings = scalar.andi %a_string, %b_string : i1
+    %equal, %before = scf.if %strings -> (i1, i1) {
+      %first = scalar.assume %ab [range(%ab, 0, 9223372036854775807)] : i64
+      %second = scalar.assume %bb [range(%bb, 0, 9223372036854775807)] : i64
+      %a_offset = index.cast %first : i64 to offset
+      %b_offset = index.cast %second : i64 to offset
+      %shorter = scalar.cmpi slt, %al, %bl : i64
+      %common64 = scf.select %shorter, %al, %bl : i64
+      %bounded = scalar.assume %common64 [range(%common64, 0, 9223372036854775807)] : i64
+      %common = index.cast %bounded : i64 to offset
+      %cmp = buffer.compare %keys[%a_offset], %keys[%b_offset], %common
+      %prefix_equal = scalar.cmpi eq, %cmp, %zero32 : i32
+      %same_length = scalar.cmpi eq, %al, %bl : i64
+      %same = scalar.andi %prefix_equal, %same_length : i1
+      %byte_less = scalar.cmpi slt, %cmp, %zero32 : i32
+      %prefix_less = scalar.andi %prefix_equal, %shorter : i1
+      %less = scalar.ori %byte_less, %prefix_less : i1
+      scf.yield %same, %less : i1, i1
+    } else {
+      %av = func.call @text.range(%keys, %ab, %al) : (buffer, i64, i64) -> (buffer)
+      %bv = func.call @text.range(%keys, %bb, %bl) : (buffer, i64, i64) -> (buffer)
+      %same = func.call @jinja.equal_with_policy(%av, %ak, %bv, %bk, %allow_containers) : (buffer, i64, buffer, i64, i1) -> (i1)
+      %less = scf.if %same -> (i1) {
+        scf.yield %false : i1
+      } else {
+        %less = func.call @jinja.collection_value_less(%av, %ak, %bv, %bk, %allow_containers) : (buffer, i64, buffer, i64, i1) -> (i1)
+        scf.yield %less : i1
+      }
+      scf.yield %same, %less : i1, i1
+    }
+    %next = index.add %i, %one : index
+    scf.yield %next, %equal, %before : index, i1, i1
+  }
+  func.return %less : i1
+}
+
+// Reverse swaps the comparison operands so equal keys stay in input order.
+func.def @jinja.collection_order(%keys: buffer, %records: buffer, %entries: index, %width: index, %count: index, %reverse: i1, %allow_containers: i1) -> (buffer) {
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %origin = index.constant 0 : offset
+  %stride = index.constant 8 : offset
+  %width64 = index.cast %width : index to i64
+  %bytes = index.scale %count, %stride : index, offset -> offset
+  %storage = buffer.alloca<private> align(8) %bytes : buffer
+  %order = buffer.view %storage[%origin] : buffer -> view<[%count]xi64>
+  %true = scalar.constant true : i1
+  scf.for %i = [%zero to %count step %one] {
+    %ordinal = index.cast %i : index to i64
+    %key = scalar.muli %ordinal, %width64 : i64
+    %position, %again = scf.while(%position = %i : index, %again = %true : i1) -> (index, i1) {
+      %nonzero = index.cmp ugt, %position, %zero : index
+      %active = scalar.andi %nonzero, %again : i1
+      scf.condition %active, %position, %again : i1, index, i1
+    } do(%position: index, %again: i1) {
+      %within = index.cmp ult, %position, %count : index
+      %positive = index.cmp ugt, %position, %zero : index
+      %valid = scalar.andi %within, %positive : i1
+      func.call @jinja.check(%valid) : (i1)
+      %bounded = index.assume %position [range(%position, 1, 2147483647), lt(%position, %count)] : index
+      %before = index.sub %bounded, %one : index
+      %previous = view.load %order[%before] : view<[%count]xi64> -> i64
+      %old_key = scalar.muli %previous, %width64 : i64
+      %left = scf.select %reverse, %old_key, %key : i64
+      %right = scf.select %reverse, %key, %old_key : i64
+      %left_index = index.cast %left : i64 to index
+      %right_index = index.cast %right : i64 to index
+      %less = func.call @jinja.key_list_less(%keys, %records, %entries, %width, %left_index, %right_index, %allow_containers) : (buffer, buffer, index, index, index, index, i1) -> (i1)
+      scf.if %less {
+        view.store %previous, %order[%bounded] : i64, view<[%count]xi64>
+      }
+      %next = scf.select %less, %before, %bounded : index
+      scf.yield %next, %less : index, i1
+    }
+    %within = index.cmp ult, %position, %count : index
+    func.call @jinja.check(%within) : (i1)
+    %bounded = index.assume %position [range(%position, 0, 2147483647), lt(%position, %count)] : index
+    view.store %ordinal, %order[%bounded] : i64, view<[%count]xi64>
+  }
+  func.return %storage : buffer
+}
+
+func.def @jinja.collection_sort(%sequence: buffer, %sequence_kind: i64, %selector: i64, %paths: buffer, %case_sensitive: i1, %reverse: i1, %allow_containers: i1) -> (buffer, i64) {
+  %three = scalar.constant 3 : i64
+  %indent = scalar.constant -1 : i64
+  %packed_kind = scalar.constant 9 : i64
+  %packed = scalar.cmpi eq, %sequence_kind, %packed_kind : i64
+  %table, %count_value = func.call @jinja.list_members(%sequence, %packed) : (buffer, i1) -> (buffer, i64)
+  %path_table, %path_type, %path_count = func.call @members(%paths) : (buffer) -> (buffer, i32, i64)
+  %count = func.call @jinja.collection_count(%count_value) : (i64) -> (index)
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %origin = index.constant 0 : offset
+  %empty = buffer.constant utf8("") : buffer
+  %open = buffer.constant utf8("[") : buffer
+  %close = buffer.constant utf8("]") : buffer
+  %zero64 = scalar.constant 0 : i64
+  %one64 = scalar.constant 1 : i64
+  %two64 = scalar.constant 2 : i64
+  %none = scalar.constant 6 : i64
+  %attribute = scalar.cmpi eq, %selector, %one64 : i64
+  %from_pairs = scalar.cmpi eq, %selector, %two64 : i64
+  %width64 = scf.select %attribute, %path_count, %one64 : i64
+  %width = func.call @jinja.collection_count(%width64) : (i64) -> (index)
+  // Count and width are each bounded by INT32_MAX before multiplying.
+  %entries64 = scalar.muli %count_value, %width64 : i64
+  %entries = func.call @jinja.collection_count(%entries64) : (i64) -> (index)
+  %stride = index.constant 24 : offset
+  %record_bytes = index.scale %entries, %stride : index, offset -> offset
+  %records = buffer.alloca<private> align(8) %record_bytes : buffer
+  %keys, %key_end = scf.for %i = [%zero to %count step %one](%prior = %empty : buffer, %used = %origin : offset) -> (buffer, offset) {
+    %ordinal = index.cast %i : index to i64
+    %item, %kind = func.call @jinja.list_member(%sequence, %table, %count_value, %packed, %ordinal) : (buffer, buffer, i64, i1, i64) -> (buffer, i64)
+    %row_start64 = scalar.muli %ordinal, %width64 : i64
+    %row_start = index.cast %row_start64 : i64 to index
+    %body, %end = scf.for %column = [%zero to %width step %one](%body = %prior : buffer, %end = %used : offset) -> (buffer, offset) {
+      %key, %key_kind = scf.if %attribute -> (buffer, i64) {
+        %path_ordinal = index.cast %column : index to i64
+        %path, %path_kind = func.call @jinja.member(%paths, %path_table, %path_count, %path_ordinal) : (buffer, buffer, i64, i64) -> (buffer, i64)
+        %key, %key_kind = func.call @jinja.attribute_path(%item, %kind, %path, %empty, %none) : (buffer, i64, buffer, buffer, i64) -> (buffer, i64)
+        scf.yield %key, %key_kind : buffer, i64
+      } else {
+        %key, %key_kind = scf.if %from_pairs -> (buffer, i64) {
+          %value, %value_kind = func.call @jinja.index(%item, %kind, %zero64) : (buffer, i64, i64) -> (buffer, i64)
+          scf.yield %value, %value_kind : buffer, i64
+        } else {
+          scf.yield %item, %kind : buffer, i64
+        }
+        scf.yield %key, %key_kind : buffer, i64
+      }
+      %slot = index.add %row_start, %column : index
+      %next, %next_end = func.call @jinja.store_sort_key(%body, %end, %records, %entries, %slot, %key, %key_kind, %case_sensitive) : (buffer, offset, buffer, index, index, buffer, i64, i1) -> (buffer, offset)
+      scf.yield %next, %next_end : buffer, offset
+    }
+    scf.yield %body, %end : buffer, offset
+  }
+  %storage = func.call @jinja.collection_order(%keys, %records, %entries, %width, %count, %reverse, %allow_containers) : (buffer, buffer, index, index, index, i1, i1) -> (buffer)
+  %output, %kind = scf.if %packed -> (buffer, i64) {
+    %result = func.call @jinja.packed_order(%sequence, %storage, %count_value) : (buffer, buffer, i64) -> (buffer)
+    scf.yield %result, %packed_kind : buffer, i64
+  } else {
+    %order = buffer.view %storage[%origin] : buffer -> view<[%count]xi64>
+    %output, %output_end = func.call @jinja.buf_append(%empty, %origin, %open) : (buffer, offset, buffer) -> (buffer, offset)
+    %body, %end = scf.for %i = [%zero to %count step %one](%prior = %output : buffer, %used = %output_end : offset) -> (buffer, offset) {
+      %ordinal = view.load %order[%i] : view<[%count]xi64> -> i64
+      %item, %kind = func.call @jinja.member(%sequence, %table, %count_value, %ordinal) : (buffer, buffer, i64, i64) -> (buffer, i64)
+      %encoded = func.call @jinja.tojson(%item, %kind, %indent) : (buffer, i64, i64) -> (buffer)
+      %position = index.cast %i : index to i64
+      %next, %next_end = func.call @jinja.collection_append(%prior, %used, %encoded, %position) : (buffer, offset, buffer, i64) -> (buffer, offset)
+      scf.yield %next, %next_end : buffer, offset
+    }
+    %result, %used = func.call @jinja.buf_append(%body, %end, %close) : (buffer, offset, buffer) -> (buffer, offset)
+    %text = func.call @jinja.buf_finish(%result, %used) : (buffer, offset) -> (buffer)
+    scf.yield %text, %three : buffer, i64
+  }
+  func.return %output, %kind : buffer, i64
+}
+
+// The selector chooses identity (0) or compiled attribute paths (1).
+func.def public @jinja.sort(%value: buffer, %kind: i64, %selector: i64, %paths: buffer, %case_sensitive: i1, %reverse: i1, %allow_containers: i1) -> (buffer, i64) {
+  func.call @jinja.check_attribute_path(%paths) : (buffer)
+  %sequence, %sequence_kind = func.call @jinja.list(%value, %kind) : (buffer, i64) -> (buffer, i64)
+  %result, %result_kind = func.call @jinja.collection_sort(%sequence, %sequence_kind, %selector, %paths, %case_sensitive, %reverse, %allow_containers) : (buffer, i64, i64, buffer, i1, i1, i1) -> (buffer, i64)
+  func.return %result, %result_kind : buffer, i64
+}
+
+func.def @jinja.dictsort_with_case(%value: buffer, %kind: i64, %sensitive: i1) -> (buffer, i64) {
+  %false = scalar.constant false : i1
+  %true = scalar.constant true : i1
+  %pairs, %pairs_kind = func.call @jinja.items(%value, %kind, %false) : (buffer, i64, i1) -> (buffer, i64)
+  %selector = scalar.constant 2 : i64
+  %paths = buffer.constant utf8("[]") : buffer
+  %result, %result_kind = func.call @jinja.collection_sort(%pairs, %pairs_kind, %selector, %paths, %sensitive, %false, %true) : (buffer, i64, i64, buffer, i1, i1, i1) -> (buffer, i64)
+  func.return %result, %result_kind : buffer, i64
+}
+
+func.def public @jinja.dictsort(%value: buffer, %kind: i64) -> (buffer, i64) {
+  %sensitive = scalar.constant false : i1
+  %result, %result_kind = func.call @jinja.dictsort_with_case(%value, %kind, %sensitive) : (buffer, i64, i1) -> (buffer, i64)
+  func.return %result, %result_kind : buffer, i64
+}
+
+func.def public @jinja.dictsort_sensitive(%value: buffer, %kind: i64) -> (buffer, i64) {
+  %sensitive = scalar.constant true : i1
+  %result, %result_kind = func.call @jinja.dictsort_with_case(%value, %kind, %sensitive) : (buffer, i64, i1) -> (buffer, i64)
+  func.return %result, %result_kind : buffer, i64
+}
+
+// Map's string modes are upper (1), lower (2), trim (3) and string (4).
+// Number conversion is (5). Mode zero resolves a compiled attribute path.
+func.def public @jinja.map_item(%item: buffer, %kind: i64, %mode: i64, %path: buffer, %fallback: buffer, %fallback_kind: i64) -> (buffer, i64) {
+  %zero = scalar.constant 0 : i64
+  %one = scalar.constant 1 : i64
+  %two = scalar.constant 2 : i64
+  %three = scalar.constant 3 : i64
+  %five = scalar.constant 5 : i64
+  %attribute = scalar.cmpi eq, %mode, %zero : i64
+  %result, %result_kind = scf.if %attribute -> (buffer, i64) {
+    %value, %tag = func.call @jinja.attribute_path(%item, %kind, %path, %fallback, %fallback_kind) : (buffer, i64, buffer, buffer, i64) -> (buffer, i64)
+    scf.yield %value, %tag : buffer, i64
+  } else {
+    %numeric = scalar.cmpi eq, %mode, %five : i64
+    %result, %tag = scf.if %numeric -> (buffer, i64) {
+      %value, %result_kind = func.call @jinja.floating_value(%item, %kind) : (buffer, i64) -> (buffer, i64)
+      scf.yield %value, %result_kind : buffer, i64
+    } else {
+      %upper = scalar.cmpi eq, %mode, %one : i64
+      %lower = scalar.cmpi eq, %mode, %two : i64
+      %trim = scalar.cmpi eq, %mode, %three : i64
+      %casing = scalar.ori %upper, %lower : i1
+      %value = scf.if %casing -> (buffer) {
+        %mapped = scf.if %upper -> (buffer) {
+          %text = func.call @jinja.upper(%item, %kind) : (buffer, i64) -> (buffer)
+          scf.yield %text : buffer
+        } else {
+          %text = func.call @jinja.lower(%item, %kind) : (buffer, i64) -> (buffer)
+          scf.yield %text : buffer
+        }
+        scf.yield %mapped : buffer
+      } else {
+        %mapped = scf.if %trim -> (buffer) {
+          %text, %tag = func.call @jinja.trim(%item, %kind) : (buffer, i64) -> (buffer, i64)
+          scf.yield %text : buffer
+        } else {
+          %text = func.call @jinja.string(%item, %kind) : (buffer, i64) -> (buffer)
+          scf.yield %text : buffer
+        }
+        scf.yield %mapped : buffer
+      }
+      scf.yield %value, %zero : buffer, i64
+    }
+    scf.yield %result, %tag : buffer, i64
+  }
+  func.return %result, %result_kind : buffer, i64
+}
+
+// Omitted predicate uses truthiness (0), then the modes are equalto, defined,
+// undefined, none, string, mapping and sequence.
+func.def @jinja.collection_predicate(%item: buffer, %kind: i64, %mode: i64, %arg: buffer, %arg_kind: i64, %allow_containers: i1) -> (i1) {
+  %zero = scalar.constant 0 : i64
+  %one = scalar.constant 1 : i64
+  %two = scalar.constant 2 : i64
+  %three = scalar.constant 3 : i64
+  %four = scalar.constant 4 : i64
+  %five = scalar.constant 5 : i64
+  %six = scalar.constant 6 : i64
+  %seven = scalar.constant 7 : i64
+  %truth = scalar.cmpi eq, %mode, %zero : i64
+  %equality = scalar.cmpi eq, %mode, %one : i64
+  %result = scf.if %truth -> (i1) {
+    %value = func.call @jinja.truth(%item, %kind) : (buffer, i64) -> (i1)
+    scf.yield %value : i1
+  } else {
+    %result = scf.if %equality -> (i1) {
+      %same = func.call @jinja.equal_with_policy(%item, %kind, %arg, %arg_kind, %allow_containers) : (buffer, i64, buffer, i64, i1) -> (i1)
+      scf.yield %same : i1
+    } else {
+      %string = scalar.cmpi eq, %kind, %zero : i64
+      %mapping = scalar.cmpi eq, %kind, %two : i64
+      %array = scalar.cmpi eq, %kind, %three : i64
+      %none = scalar.cmpi eq, %kind, %six : i64
+      %undefined = scalar.cmpi eq, %kind, %seven : i64
+      %defined = scalar.cmpi ne, %kind, %seven : i64
+      %indexed = scalar.ori %string, %mapping : i1
+      %sequences = scalar.ori %array, %undefined : i1
+      %sequence = scalar.ori %indexed, %sequences : i1
+      %is_defined = scalar.cmpi eq, %mode, %two : i64
+      %is_undefined = scalar.cmpi eq, %mode, %three : i64
+      %is_none = scalar.cmpi eq, %mode, %four : i64
+      %is_string = scalar.cmpi eq, %mode, %five : i64
+      %is_mapping = scalar.cmpi eq, %mode, %six : i64
+      %mapping_or_sequence = scf.select %is_mapping, %mapping, %sequence : i1
+      %string_or_more = scf.select %is_string, %string, %mapping_or_sequence : i1
+      %none_or_more = scf.select %is_none, %none, %string_or_more : i1
+      %undefined_or_more = scf.select %is_undefined, %undefined, %none_or_more : i1
+      %value = scf.select %is_defined, %defined, %undefined_or_more : i1
+      scf.yield %value : i1
+    }
+    scf.yield %result : i1
+  }
+  func.return %result : i1
+}
+
+// The caller evaluates the source arguments and join delimiter before this
+// helper starts consuming. Producer mode is map (0), select (1) or reject (2).
+func.def public noinline @jinja.consume_collection(%source: buffer, %kind: i64, %producer: i64, %mode: i64, %arg: buffer, %arg_kind: i64, %fallback: buffer, %fallback_kind: i64, %allow_containers: i1, %joined: i1, %delimiter: buffer) -> (buffer, i64) {
+  %zero64 = scalar.constant 0 : i64
+  %one64 = scalar.constant 1 : i64
+  %two64 = scalar.constant 2 : i64
+  %three64 = scalar.constant 3 : i64
+  %compact = scalar.constant -2 : i64
+  %indent = scalar.constant -1 : i64
+  %true = scalar.constant true : i1
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %origin = index.constant 0 : offset
+  %open = buffer.constant utf8("[") : buffer
+  %close = buffer.constant utf8("]") : buffer
+  %comma = buffer.constant utf8(",") : buffer
+  %empty = buffer.constant utf8("") : buffer
+  %initial_text = scf.select %joined, %empty, %open : buffer
+  %suffix = scf.select %joined, %empty, %close : buffer
+  %separator = scf.select %joined, %delimiter, %comma : buffer
+  %map = scalar.cmpi eq, %producer, %zero64 : i64
+  %reject = scalar.cmpi eq, %producer, %two64 : i64
+  %initial, %initial_end = func.call @jinja.buf_append(%empty, %origin, %initial_text) : (buffer, offset, buffer) -> (buffer, offset)
+  %truth = func.call @jinja.truth(%source, %kind) : (buffer, i64) -> (i1)
+  %body, %end = scf.if %truth -> (buffer, offset) {
+    %attribute_mode = scalar.cmpi eq, %mode, %zero64 : i64
+    %attribute = scalar.andi %map, %attribute_mode : i1
+    scf.if %attribute {
+      func.call @jinja.check_attribute_path(%arg) : (buffer)
+    }
+    %sequence, %sequence_kind = func.call @jinja.list(%source, %kind) : (buffer, i64) -> (buffer, i64)
+    %table, %type, %count_value = func.call @members(%sequence) : (buffer) -> (buffer, i32, i64)
+    %count = func.call @jinja.collection_count(%count_value) : (i64) -> (index)
+    %text, %used, %produced = scf.for %i = [%zero to %count step %one](%prior = %initial : buffer, %used = %initial_end : offset, %produced = %zero64 : i64) -> (buffer, offset, i64) {
+      %ordinal = index.cast %i : index to i64
+      %item, %item_kind = func.call @jinja.member(%sequence, %table, %count_value, %ordinal) : (buffer, buffer, i64, i64) -> (buffer, i64)
+      %value, %tag, %keep = scf.if %map -> (buffer, i64, i1) {
+        %mapped, %mapped_kind = func.call @jinja.map_item(%item, %item_kind, %mode, %arg, %fallback, %fallback_kind) : (buffer, i64, i64, buffer, buffer, i64) -> (buffer, i64)
+        scf.yield %mapped, %mapped_kind, %true : buffer, i64, i1
+      } else {
+        %match = func.call @jinja.collection_predicate(%item, %item_kind, %mode, %arg, %arg_kind, %allow_containers) : (buffer, i64, i64, buffer, i64, i1) -> (i1)
+        %keep = scalar.xori %match, %reject : i1
+        scf.yield %item, %item_kind, %keep : buffer, i64, i1
+      }
+      %next, %next_end, %next_count = scf.if %keep -> (buffer, offset, i64) {
+        %encoded = scf.if %joined -> (buffer) {
+          %text = func.call @jinja.string(%value, %tag) : (buffer, i64) -> (buffer)
+          scf.yield %text : buffer
+        } else {
+          %style = scf.select %map, %indent, %compact : i64
+          %text = func.call @jinja.tojson(%value, %tag, %style) : (buffer, i64, i64) -> (buffer)
+          scf.yield %text : buffer
+        }
+        %first = scalar.cmpi eq, %produced, %zero64 : i64
+        %prefix = scf.select %first, %empty, %separator : buffer
+        %with_separator, %after_separator = func.call @jinja.buf_append(%prior, %used, %prefix) : (buffer, offset, buffer) -> (buffer, offset)
+        %text, %end = func.call @jinja.buf_append(%with_separator, %after_separator, %encoded) : (buffer, offset, buffer) -> (buffer, offset)
+        %incremented = scalar.addi %produced, %one64 : i64
+        scf.yield %text, %end, %incremented : buffer, offset, i64
+      } else {
+        scf.yield %prior, %used, %produced : buffer, offset, i64
+      }
+      scf.yield %next, %next_end, %next_count : buffer, offset, i64
+    }
+    scf.yield %text, %used : buffer, offset
+  } else {
+    scf.yield %initial, %initial_end : buffer, offset
+  }
+  %output, %used = func.call @jinja.buf_append(%body, %end, %suffix) : (buffer, offset, buffer) -> (buffer, offset)
+  %result = func.call @jinja.buf_finish(%output, %used) : (buffer, offset) -> (buffer)
+  %result_kind = scf.select %joined, %zero64, %three64 : i64
+  func.return %result, %result_kind : buffer, i64
+}
+
+func.def public @jinja.collection_key(%item: buffer, %kind: i64, %path: buffer, %case_sensitive: i1) -> (buffer, i64) {
+  %string = scalar.constant 0 : i64
+  %none = scalar.constant 6 : i64
+  %identity = buffer.constant utf8("[]") : buffer
+  %no_path = func.call @text.equal(%path, %identity) : (buffer, buffer) -> (i1)
+  %value, %tag = scf.if %no_path -> (buffer, i64) {
+    scf.yield %item, %kind : buffer, i64
+  } else {
+    %empty = buffer.constant utf8("") : buffer
+    %selected, %selected_kind = func.call @jinja.attribute_path(%item, %kind, %path, %empty, %none) : (buffer, i64, buffer, buffer, i64) -> (buffer, i64)
+    scf.yield %selected, %selected_kind : buffer, i64
+  }
+  %is_string = scalar.cmpi eq, %tag, %string : i64
+  %true = scalar.constant true : i1
+  %insensitive = scalar.xori %case_sensitive, %true : i1
+  %case_insensitive_string = scalar.andi %is_string, %insensitive : i1
+  %key = scf.if %case_insensitive_string -> (buffer) {
+    %lower = func.call @jinja.lower(%value, %tag) : (buffer, i64) -> (buffer)
+    scf.yield %lower : buffer
+  } else {
+    scf.yield %value : buffer
+  }
+  func.return %key, %tag : buffer, i64
+}

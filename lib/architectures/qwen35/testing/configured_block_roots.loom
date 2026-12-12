@@ -1,0 +1,178 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Actual-weight validation roots; numerical code stays in maintained blocks.
+command.decl @qwen38_gdn_layer_prefill(%tokens: index, %schedule: index, %layer: index, %ordinal: index, %verification: index, %spans: index) launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer)
+
+command.def public @validated.qwen.gdn0() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  %layer = index.constant 0 : index
+  command.launch @qwen38_gdn_layer_prefill[%one, %one, %layer, %zero, %zero, %one](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.decl @qwen38_attention_layer_prefill(%tokens: index, %schedule: index, %layer: index, %ordinal: index, %verification: index, %spans: index) launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer)
+
+command.def public @validated.qwen.attention3() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  %layer = index.constant 3 : index
+  command.launch @qwen38_attention_layer_prefill[%one, %one, %layer, %zero, %zero, %one](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+// The normal default package's complete blocks, for an actual R128 versus R1
+// decode comparison after exported stage/root selection is independently proved.
+command.def public @validated.qwen.gdn0_t128() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %tokens = index.constant 128 : index
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  command.launch @qwen38_gdn_layer_prefill[%tokens, %tokens, %zero, %zero, %zero, %one](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def public @validated.qwen.attention3_t128() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %tokens = index.constant 128 : index
+  %layer = index.constant 3 : index
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  command.launch @qwen38_attention_layer_prefill[%tokens, %tokens, %layer, %zero, %zero, %one](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+// Legal static-T3 work with runtime N supplied by the epoch. Numerical bodies
+// remain in the same complete maintained GDN block, including its FFN.
+command.def public @validated.qwen.gdn0_t3() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %three = index.constant 3 : index
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  command.launch @qwen38_gdn_layer_prefill[%three, %three, %zero, %zero, %zero, %one](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+// Same full attention operation at static T3; actual N remains in the epoch.
+command.def public @validated.qwen.attention3_t3() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %three = index.constant 3 : index
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  command.launch @qwen38_attention_layer_prefill[%three, %three, %three, %zero, %zero, %one](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+// True ordinals select both projection metadata and persistent layer slots.
+// Raw-buffer callers allocate guarded state through each selected ordinal.
+command.def public @validated.qwen.gdn4() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %t = index.constant 1 : index
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  %layer = index.constant 4 : index
+  %ordinal = index.constant 3 : index
+  command.launch @qwen38_gdn_layer_prefill[%t, %t, %layer, %ordinal, %zero, %one](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def public @validated.qwen.gdn4_t3() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %t = index.constant 3 : index
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  %layer = index.constant 4 : index
+  %ordinal = index.constant 3 : index
+  command.launch @qwen38_gdn_layer_prefill[%t, %t, %layer, %ordinal, %zero, %one](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def public @validated.qwen.attention19() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %t = index.constant 1 : index
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  %layer = index.constant 19 : index
+  %ordinal = index.constant 4 : index
+  command.launch @qwen38_attention_layer_prefill[%t, %t, %layer, %ordinal, %zero, %one](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def public @validated.qwen.attention19_t3() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %t = index.constant 3 : index
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  %layer = index.constant 19 : index
+  %ordinal = index.constant 4 : index
+  command.launch @qwen38_attention_layer_prefill[%t, %t, %layer, %ordinal, %zero, %one](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+// Bounded actual-weight public FFN consumer. Numerical normalization, paired
+// gate/up, down and residual remain the maintained Qwen commands. Prefix copy
+// resets the mutable result for repeated complete-operation checks.
+config.decl @loom_port.model.hidden_size : index
+
+config.decl @loom_port.model.rms_epsilon : f32
+
+func.decl pure @loom_port.config.layer_ffn(%layer: index) -> (index, index, index, index, index, index, index)
+
+kernel.decl @qwen38_rmsnorm_f32_prefill(%rows$133: index) launch(%rows$134: index, %epsilon: f32, %input: buffer, %gamma: buffer, %normalized: buffer)
+
+kernel.decl @llm.projection.prepare_f32_prefix(%rows$139: index, %width$140: index) launch(%rows$141: index, %width$142: index, %count: buffer, %input: buffer, %output: buffer)
+
+command.decl @qwen38_ffn_gate_up_prefill(%rows: index, %schedule: index, %layer: index, %depth: index, %spans: index) launch(%parameters: buffer, %normalized: buffer, %count: buffer, %activated: buffer)
+
+command.decl @qwen38_ffn_down_prefill(%rows: index, %schedule: index, %layer: index, %depth: index, %spans: index) launch(%parameters: buffer, %count: buffer, %activated: buffer, %residual: buffer)
+
+command.def public @validated.qwen.ffn0_t128() launch(%parameters: buffer, %input: buffer, %count: buffer, %output: buffer) {
+  %C = index.constant 128 : index
+  %bank_rows = index.constant 512 : index
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %word = index.constant 4 : offset
+  %hidden = config.get @loom_port.model.hidden_size : index
+  %epsilon = config.get @loom_port.model.rms_epsilon : f32
+  %ffn, %gt, %ut, %dt, %gb, %ub, %db = func.call pure @loom_port.config.layer_ffn(%zero) : (index) -> (index, index, index, index, index, index, index)
+  %he = index.mul %bank_rows, %hidden : index
+  %fe = index.mul %bank_rows, %ffn : index
+  %hb = index.scale %he, %word : index, offset -> offset
+  %fb = index.scale %fe, %word : index, offset -> offset
+  %normalized = buffer.alloca<global> align(256) %hb : buffer
+  %activated = buffer.alloca<global> align(256) %fb : buffer
+  %gamma = command.parameter %parameters, "blk.0.post_attention_norm.weight" : view<[%hidden]xf32>
+  kernel.launch @llm.projection.prepare_f32_prefix[%C, %hidden](%C, %hidden, %count, %input, %output) : [index, index](index, index, buffer, buffer, buffer)
+  kernel.launch @qwen38_rmsnorm_f32_prefill[%C](%C, %epsilon, %input, %gamma, %normalized) : [index](index, f32, buffer, view<[%hidden]xf32>, buffer)
+  command.launch @qwen38_ffn_gate_up_prefill[%C, %C, %zero, %zero, %one](%parameters, %normalized, %count, %activated) : [index, index, index, index, index](buffer, buffer, buffer, buffer)
+  command.launch @qwen38_ffn_down_prefill[%C, %C, %zero, %zero, %one](%parameters, %count, %activated, %output) : [index, index, index, index, index](buffer, buffer, buffer, buffer)
+  command.return
+}
+
+// Complete actual-weight span witnesses. The served producer still admits one
+// ordinary request; these roots exercise the component's defined flat bank.
+command.def public @validated.qwen.gdn0_t17_s1() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %tokens = index.constant 17 : index
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  command.launch @qwen38_gdn_layer_prefill[%tokens, %tokens, %zero, %zero, %zero, %one](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def public @validated.qwen.gdn0_t17_s2() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %tokens = index.constant 17 : index
+  %two = index.constant 2 : index
+  %zero = index.constant 0 : index
+  command.launch @qwen38_gdn_layer_prefill[%tokens, %tokens, %zero, %zero, %zero, %two](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def public @validated.qwen.attention3_t17_s1() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %tokens = index.constant 17 : index
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  %layer = index.constant 3 : index
+  command.launch @qwen38_attention_layer_prefill[%tokens, %tokens, %layer, %zero, %zero, %one](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def public @validated.qwen.attention3_t17_s2() launch(%parameters: buffer, %residual: buffer, %state: buffer, %control: buffer, %capture: buffer, %rows: buffer) {
+  %tokens = index.constant 17 : index
+  %two = index.constant 2 : index
+  %zero = index.constant 0 : index
+  %layer = index.constant 3 : index
+  command.launch @qwen38_attention_layer_prefill[%tokens, %tokens, %layer, %zero, %zero, %two](%parameters, %residual, %state, %control, %capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}

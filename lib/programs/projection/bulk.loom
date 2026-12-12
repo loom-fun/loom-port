@@ -1,0 +1,123 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+func.decl pure @llm.projection.method(%matrix: index, %policy: index, %tag: index, %capacity: index) -> (index)
+
+template.decl @llm.projection.prepared_packed_contract(%policy: index, %tag: index, %rows: index, %capacity: index)
+
+// Bulk packed-Q8 selection preserves packet, scale and reduction policies.
+func.decl pure @llm.projection.bulk_shape(%rows: index, %width: index, %columns: index, %tag: index) -> (i1)
+
+func.decl pure @llm.projection.bulk_prefix(%policy: index, %rows: index, %capacity: index, %width: index, %columns: index, %tag: index, %begin: index, %fixed: i32, %origin: offset) -> (i1)
+
+kernel.decl @llm.projection.q8_bulk_p0_q12(%rows$57: index, %width$58: index, %columns$59: index) launch(%rows$60: index, %width$61: index, %columns$62: index, %count: buffer, %packed: buffer, %weight: buffer, %output: buffer)
+
+kernel.decl @llm.projection.q8_bulk_p0_q14(%rows$67: index, %width$68: index, %columns$69: index) launch(%rows$70: index, %width$71: index, %columns$72: index, %count: buffer, %packed: buffer, %weight: buffer, %output: buffer)
+
+kernel.decl @llm.projection.q8_bulk_p1_q12(%rows$77: index, %width$78: index, %columns$79: index) launch(%rows$80: index, %width$81: index, %columns$82: index, %count: buffer, %packed: buffer, %weight: buffer, %output: buffer)
+
+kernel.decl @llm.projection.q8_bulk_p1_q14(%rows$87: index, %width$88: index, %columns$89: index) launch(%rows$90: index, %width$91: index, %columns$92: index, %count: buffer, %packed: buffer, %weight: buffer, %output: buffer)
+
+kernel.decl @llm.projection.q8_bulk_p1_compact_q12(%rows$77: index, %width$78: index, %columns$79: index) launch(%rows$80: index, %width$81: index, %columns$82: index, %count: buffer, %packed: buffer, %weight: buffer, %output: buffer)
+
+kernel.decl @llm.projection.q8_bulk_p1_compact_q14(%rows$87: index, %width$88: index, %columns$89: index) launch(%rows$90: index, %width$91: index, %columns$92: index, %count: buffer, %packed: buffer, %weight: buffer, %output: buffer)
+
+template.decl @llm.platform.projection.packed_q4_prefill(%rows: index, %width: index, %columns: index, %bytes: index, %count: buffer, %packed: buffer, %weight: view<[%bytes]xi8>, %output: buffer)
+
+template.def<@llm.platform.projection.packed_q4_prefill> @llm_projection_packed_q4_prefill_fallback(%rows: index, %width: index, %columns: index, %bytes: index, %count: buffer, %packed: buffer, %weight: view<[%bytes]xi8>, %output: buffer) {
+  kernel.launch @llm.projection.q8_bulk_p1_q12[%rows, %width, %columns](%rows, %width, %columns, %count, %packed, %weight, %output) : [index, index, index](index, index, index, buffer, buffer, view<[%bytes]xi8>, buffer)
+  template.return
+}
+
+template.decl @llm.projection.project_packed(%policy: index, %weight_tag: index, %launch_rows: index, %row_capacity: index, %input_width: index, %output_width: index, %weight_bytes: index, %row_origin: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %packed: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer)
+
+template.decl @llm.projection.project_prepared(%policy: index, %rows: index, %capacity: index, %input_width: index, %output_width: index, %tag: index, %weight_bytes: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %input: buffer, %packed: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer)
+
+template.decl @llm.projection.bulk_packed(%policy: index, %weight_tag: index, %launch_rows: index, %row_capacity: index, %input_width: index, %output_width: index, %weight_bytes: index, %row_origin: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %packed: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer)
+
+template.decl @llm.projection.bulk_prepared(%policy: index, %rows: index, %capacity: index, %input_width: index, %output_width: index, %tag: index, %weight_bytes: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %input: buffer, %packed: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer)
+
+config.decl @ggml.linear_q4k_q8_1_x4.token_capacity : index
+
+config.decl @ggml.linear_q4k_q8_1_x4.output_capacity : index
+
+config.decl @ggml.linear_q6k_q8_1_x4.token_capacity : index
+
+config.decl @ggml.linear_q6k_q8_1_x4.output_capacity : index
+
+template.decl @llm.projection.contract(%bytes: index, %expected: index, %rows: index, %row_limit: index, %width: index, %width_limit: index)
+
+template.def<@llm.projection.bulk_packed> @llm_projection_bulk_packed(%policy: index, %weight_tag: index, %launch_rows: index, %row_capacity: index, %input_width: index, %output_width: index, %weight_bytes: index, %row_origin: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %packed: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer) {
+  %eligible = func.call pure @llm.projection.bulk_prefix(%policy, %launch_rows, %row_capacity, %input_width, %output_width, %weight_tag, %row_origin, %fixed_count, %count_origin) : (index, index, index, index, index, index, index, i32, offset) -> (i1)
+  scf.if %eligible {
+    %q4 = index.constant 12 : index
+    %zero = index.constant 0 : index
+    %block = index.constant 256 : index
+    %q4bytes = index.constant 144 : index
+    %q6bytes = index.constant 210 : index
+    %is_q4 = index.cmp eq, %weight_tag, %q4 : index
+    %block_bytes = scf.select %is_q4, %q4bytes, %q6bytes : index
+    %blocks = index.div %input_width, %block : index
+    %row_bytes = index.mul %blocks, %block_bytes : index
+    %expected = index.mul %output_width, %row_bytes : index
+    %q4rows = config.get @ggml.linear_q4k_q8_1_x4.token_capacity : index
+    %q6rows = config.get @ggml.linear_q6k_q8_1_x4.token_capacity : index
+    %q4cols = config.get @ggml.linear_q4k_q8_1_x4.output_capacity : index
+    %q6cols = config.get @ggml.linear_q6k_q8_1_x4.output_capacity : index
+    %row_limit = scf.select %is_q4, %q4rows, %q6rows : index
+    %column_limit = scf.select %is_q4, %q4cols, %q6cols : index
+    template.apply<@llm.projection.contract>(%weight_bytes, %expected, %row_capacity, %row_limit, %output_width, %column_limit) : (index, index, index, index, index, index)
+    %compatible = index.cmp eq, %policy, %zero : index
+    scf.if %compatible {
+      scf.if %is_q4 {
+        kernel.launch @llm.projection.q8_bulk_p0_q12[%launch_rows, %input_width, %output_width](%launch_rows, %input_width, %output_width, %count, %packed, %weight, %output) : [index, index, index](index, index, index, buffer, buffer, view<[%weight_bytes]xi8>, buffer)
+      } else {
+        kernel.launch @llm.projection.q8_bulk_p0_q14[%launch_rows, %input_width, %output_width](%launch_rows, %input_width, %output_width, %count, %packed, %weight, %output) : [index, index, index](index, index, index, buffer, buffer, view<[%weight_bytes]xi8>, buffer)
+      }
+    } else {
+      // Narrow output projections can use four independent waves per group.
+      %min_rows = index.constant 256 : index
+      %min_k = index.constant 2048 : index
+      %max_k = index.constant 4096 : index
+      %min_n = index.constant 256 : index
+      %max_n = index.constant 2048 : index
+      %bulk_rows = index.cmp uge, %launch_rows, %min_rows : index
+      %k_min = index.cmp uge, %input_width, %min_k : index
+      %k_max = index.cmp ule, %input_width, %max_k : index
+      %n_min = index.cmp uge, %output_width, %min_n : index
+      %n_max = index.cmp ule, %output_width, %max_n : index
+      %k_ok = scalar.andi %k_min, %k_max : i1
+      %n_ok = scalar.andi %n_min, %n_max : i1
+      %compact_shape = scalar.andi %k_ok, %n_ok : i1
+      %compact = scalar.andi %bulk_rows, %compact_shape : i1
+      scf.if %compact {
+        scf.if %is_q4 {
+          kernel.launch @llm.projection.q8_bulk_p1_compact_q12[%launch_rows, %input_width, %output_width](%launch_rows, %input_width, %output_width, %count, %packed, %weight, %output) : [index, index, index](index, index, index, buffer, buffer, view<[%weight_bytes]xi8>, buffer)
+        } else {
+          kernel.launch @llm.projection.q8_bulk_p1_compact_q14[%launch_rows, %input_width, %output_width](%launch_rows, %input_width, %output_width, %count, %packed, %weight, %output) : [index, index, index](index, index, index, buffer, buffer, view<[%weight_bytes]xi8>, buffer)
+        }
+      } else {
+        scf.if %is_q4 {
+          template.apply<@llm.platform.projection.packed_q4_prefill>(%launch_rows, %input_width, %output_width, %weight_bytes, %count, %packed, %weight, %output) : (index, index, index, index, buffer, buffer, view<[%weight_bytes]xi8>, buffer)
+        } else {
+          kernel.launch @llm.projection.q8_bulk_p1_q14[%launch_rows, %input_width, %output_width](%launch_rows, %input_width, %output_width, %count, %packed, %weight, %output) : [index, index, index](index, index, index, buffer, buffer, view<[%weight_bytes]xi8>, buffer)
+        }
+      }
+    }
+  } else {
+    template.apply<@llm.projection.project_packed>(%policy, %weight_tag, %launch_rows, %row_capacity, %input_width, %output_width, %weight_bytes, %row_origin, %fixed_count, %count_origin, %count, %packed, %weight, %output) : (index, index, index, index, index, index, index, index, i32, offset, buffer, buffer, view<[%weight_bytes]xi8>, buffer)
+  }
+  template.return
+}
+
+template.def<@llm.projection.bulk_prepared> @llm_projection_bulk_prepared(%policy: index, %rows: index, %capacity: index, %input_width: index, %output_width: index, %tag: index, %weight_bytes: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %input: buffer, %packed: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer) {
+  %begin = index.constant 0 : index
+  %method = func.call pure @llm.projection.method(%begin, %policy, %tag, %capacity) : (index, index, index, index) -> (index)
+  %raw = index.cmp eq, %method, %begin : index
+  scf.if %raw {
+    template.apply<@llm.projection.project_prepared>(%policy, %rows, %capacity, %input_width, %output_width, %tag, %weight_bytes, %fixed_count, %count_origin, %count, %input, %packed, %weight, %output) : (index, index, index, index, index, index, index, i32, offset, buffer, buffer, buffer, view<[%weight_bytes]xi8>, buffer)
+  } else {
+    template.apply<@llm.projection.prepared_packed_contract>(%policy, %tag, %rows, %capacity) : (index, index, index, index)
+    template.apply<@llm.projection.bulk_packed>(%policy, %tag, %rows, %capacity, %input_width, %output_width, %weight_bytes, %begin, %fixed_count, %count_origin, %count, %packed, %weight, %output) : (index, index, index, index, index, index, index, index, i32, offset, buffer, buffer, view<[%weight_bytes]xi8>, buffer)
+  }
+  template.return
+}

@@ -1,0 +1,218 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "cc_binary")
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:model_assembly.bzl", "custom_shape_products")
+
+package(default_visibility = ["//visibility:public"])
+
+custom_shape_products(
+    capacity_symbol = "loom_port.serving.token_capacity",
+    epoch_command = "loom_port.qwen.epoch",
+    family = "qwen",
+)
+
+exports_files([
+    "model.loom",
+    "epoch.loom",
+    "prepare.loom",
+])
+
+# One complete numerical closure. Common/FFN members are owned by their BUILD
+# filegroup; complete layers retain their internal FFNs and numerical policy.
+_NUMERICAL_SOURCES = [
+    "//lib/kernels/decoder:rows.loom",
+    "//lib/serving:model_config.loom",
+    "//lib/kernels/elementwise:decoder_residual.loom",
+    "//lib/kernels/qwen:configured_provider_sources",
+    "//lib/programs/qwen35:backbone_sources",
+    "//lib/kernels/qwen/gdn:common.loom",
+    "//lib/kernels/qwen/gdn:prefill.loom",
+    "//lib/kernels/qwen/gdn:spans.loom",
+    "//lib/kernels/qwen/gdn:clear.loom",
+    "//lib/kernels/qwen/attention:clear.loom",
+    "//lib/kernels/qwen/attention:attention_common.loom",
+    "//lib/kernels/attention:rotary.loom",
+    "//lib/kernels/attention:normalization.loom",
+    "//lib/kernels/qwen/attention:attention_prefill.loom",
+    "//lib/kernels/qwen/attention:attention_prefill_wmma.loom",
+    "//lib/kernels/qwen/attention:attention_spans.loom",
+    "//lib/kernels/qwen/attention:attention_split.loom",
+    "//lib/programs/attention:decode_qwen.loom",
+    "//lib/kernels/attention:core.loom",
+    "//lib/kernels/qwen:output/interface.loom",
+    "//lib/kernels/qwen:output/embedding.loom",
+    "//lib/kernels/qwen:output/head.loom",
+    "//lib/kernels/qwen:output/publication.loom",
+    "//lib/kernels/publication:two_stops.loom",
+    "//lib/kernels/embedding:q6k_rows.loom",
+    "//lib/kernels/embedding:q4k_rows.loom",
+    "//lib/kernels/embedding:gather_f32_sources",
+    "//lib/kernels/selection:greedy_argmax.loom",
+]
+
+filegroup(
+    name = "numerical_sources",
+    srcs = _NUMERICAL_SOURCES + [
+        "//lib/programs/qwen35:ffn.loom",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/ffn:matrix_gate_up_sources",
+        "//lib/programs/qwen35:dense_continuation.loom",
+        "//lib/platforms/amdgpu/gfx11:flat_post_add_scaled_f16.loom",
+    ],
+)
+
+filegroup(
+    name = "implementation_sources",
+    srcs = [
+        "epoch.loom",
+        "model.loom",
+        ":shape_epoch_sources",
+        ":numerical_sources",
+    ],
+)
+
+loom_merge(
+    name = "implementation",
+    srcs = [":implementation_sources"],
+)
+
+loom_merge(
+    name = "implementation_text",
+    testonly = True,
+    srcs = [":implementation_sources"],
+    output_format = "text",
+)
+
+loom_merge(
+    name = "prepare_library",
+    srcs = [
+        "prepare.loom",
+        ":shape_prepare_source",
+    ],
+)
+
+loom_merge(
+    name = "prepare_library_text",
+    testonly = True,
+    srcs = [
+        "prepare.loom",
+        ":shape_prepare_source",
+    ],
+    output_format = "text",
+)
+
+cc_test(
+    name = "prepare_test",
+    size = "small",
+    srcs = ["//lib/architectures/qwen35/testing:prepare_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        ":dflash_preparation",
+        ":dflash_preparation_text",
+        ":prepare_library",
+        ":prepare_library_text",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:configuration_fixture",
+        "//lib/loom_port:token_policy",
+        "//lib/loom_port/testing:prepare_vm",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/vm",
+    ],
+)
+
+# Numerical execution hooks are independent of text protocol selection.
+exports_files([
+    "control_core.loom",
+    "control_submit.loom",
+])
+
+loom_merge(
+    name = "block_fixture",
+    testonly = True,
+    srcs = [
+        ":implementation",
+        "//lib/architectures/qwen35/testing:configured_block_roots.loom",
+    ],
+)
+
+cc_binary(
+    name = "emit_block_validation",
+    testonly = True,
+    srcs = ["//lib/architectures/qwen35/testing:emit_block_validation.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        ":block_fixture",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+        "//lib/platforms/amdgpu/gfx11:targets",
+    ],
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+loom_merge(
+    name = "execution",
+    srcs = [
+        "control_core.loom",
+        "control_submit.loom",
+        ":shape_control_source",
+        "//lib/serving:ordinary_plan.loom",
+        "//lib/serving:fixed_epoch_abi.loom",
+    ],
+)
+
+filegroup(
+    name = "backbone_sources",
+    srcs = _NUMERICAL_SOURCES,
+)
+
+loom_merge(
+    name = "dflash_implementation",
+    srcs = [
+        ":implementation_sources",
+        "dflash_epoch.loom",
+        "dflash_output.loom",
+        "//lib/kernels/qwen/gdn:speculation.loom",
+        "//lib/kernels/qwen/speculation:core_sources",
+        "//lib/programs/dflash:sources",
+        "//lib/programs/qwen35:gdn_commit.loom",
+    ],
+)
+
+loom_merge(
+    name = "dflash_preparation",
+    srcs = [
+        "dflash_prepare.loom",
+        "//lib/serving:qwen_speculation_core",
+    ],
+)
+
+loom_merge(
+    name = "dflash_execution",
+    srcs = [
+        "//lib/serving:fixed_epoch_abi.loom",
+        "//lib/serving:qwen_speculation",
+    ],
+)
+
+loom_merge(
+    name = "dflash_preparation_text",
+    testonly = True,
+    srcs = [
+        "dflash_prepare.loom",
+        "//lib/serving:qwen_speculation_core",
+    ],
+    output_format = "text",
+)

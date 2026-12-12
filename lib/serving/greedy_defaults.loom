@@ -1,0 +1,22 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+//
+// Licensed under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+func.decl @loom_port.request.check(%condition: i1)
+
+func.decl import("json") @members(%text: buffer) -> (buffer, i32, i64)
+
+global.rodata.def @greedy.empty = bytes("")
+
+func.def public @request_defaults(%options: buffer) -> (buffer) {
+  %fields, %type, %count = func.call @members(%options) : (buffer) -> (buffer, i32, i64)
+  %object = scalar.constant 2 : i32
+  %empty_count = scalar.constant 0 : i64
+  %typed = scalar.cmpi eq, %type, %object : i32
+  %empty_options = scalar.cmpi eq, %count, %empty_count : i64
+  %valid = scalar.andi %typed, %empty_options : i1
+  func.call @loom_port.request.check(%valid) : (i1)
+  %empty = global.load @greedy.empty : buffer
+  func.return %empty : buffer
+}

@@ -1,0 +1,303 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Complete nongated/global native partition composition.
+// Enable the existing Wave32 producer for admitted four-query KV groups.
+config.def @llm.platform.attention.grouped_h128_decode = 0 : %enabled: index where [range(%enabled, 0, 1)]
+
+config.decl @loom_port.attention.grouped_h128_gqa7 : %enabled: index where [range(%enabled, 0, 1)]
+
+kernel.decl @llm.platform.attention.decode_state(%H$44: index, %QH$45: index, %KH$46: index, %parts: index) launch(%H$48: index, %QH$49: index, %KH$50: index, %capacity: index, %window: index, %pool: index, %slots: index, %scale: f32, %stride: offset, %ko: offset, %vo: offset, %co: offset, %mo: offset, %qo: offset, %so: offset, %oo: offset, %has_sink: i1, %sink_origin: offset, %control: buffer, %map: buffer, %query: buffer, %cache: buffer, %state: buffer, %sinks: buffer, %out: buffer)
+
+func.decl readonly @llm.attention.descriptor_position(%row: index, %rows: index, %capacity: index, %co: offset, %control: buffer) -> (i1, index)
+
+func.decl pure @llm.attention.kv_plane_origins(%layer: index, %plane_bytes: offset, %base: offset) -> (offset, offset)
+
+func.decl pure @llm.attention.descriptor_cache_plane_bytes(%capacity: index, %pool: index, %stride: offset) -> (offset)
+
+func.decl readonly @llm.attention.decode_counts(%capacity: index, %window: index, %qh: index, %slots: index, %co: offset, %control: buffer) -> (index, index)
+
+kernel.decl @llm.platform.attention.combine_decode_state(%heads: index) launch(%H: index, %QH: index, %capacity: index, %window: index, %slots: index, %co: offset, %so: offset, %oo: offset, %has_sink: i1, %sink_origin: offset, %control: buffer, %state: buffer, %sinks: buffer, %out: buffer)
+
+kernel.decl @llm.platform.attention.combine_decode_state_grouped(%heads: index) launch(%H: index, %QH: index, %capacity: index, %window: index, %slots: index, %co: offset, %so: offset, %oo: offset, %has_sink: i1, %sink_origin: offset, %control: buffer, %state: buffer, %sinks: buffer, %out: buffer)
+
+kernel.decl @llm.platform.attention.native_partition_h64(%QH: index, %parts: index) launch(%KH0: index, %capacity0: index, %pool0: index, %slots0: index, %scale: f32, %stride0: offset, %ko: offset, %vo: offset, %co: offset, %mo: offset, %qo: offset, %so: offset, %oo: offset, %control: buffer, %map: buffer, %query: buffer, %cache: buffer, %state: buffer, %output: buffer)
+
+template.decl @llm.attention.decode_native_h64(%H: index, %QH: index, %KH: index, %layer: index, %capacity: index, %pool: index, %scale: f32, %cache_base: offset, %co: offset, %mo: offset, %query: buffer, %control: buffer, %map: buffer, %cache: buffer, %out: buffer)
+
+kernel.decl @llm.platform.attention.native_partition_h128(%QH: index, %parts: index) launch(%KH0: index, %capacity0: index, %pool0: index, %slots0: index, %scale: f32, %stride0: offset, %ko: offset, %vo: offset, %co: offset, %mo: offset, %qo: offset, %so: offset, %oo: offset, %control: buffer, %map: buffer, %query: buffer, %cache: buffer, %state: buffer, %output: buffer)
+
+kernel.decl @llm.platform.attention.native_partition_padded_h128(%QH: index, %parts: index) launch(%key_columns: index, %value_columns: index, %KH0: index, %capacity0: index, %pool0: index, %slots0: index, %scale: f32, %stride0: offset, %ko: offset, %vo: offset, %co: offset, %mo: offset, %qo: offset, %so: offset, %oo: offset, %control: buffer, %map: buffer, %query: buffer, %cache: buffer, %state: buffer, %output: buffer)
+
+template.decl @llm.attention.decode_native(%H: index, %key_columns: index, %value_columns: index, %QH: index, %KH: index, %layer: index, %capacity: index, %pool: index, %scale: f32, %cache_base: offset, %co: offset, %mo: offset, %query: buffer, %control: buffer, %map: buffer, %cache: buffer, %out: buffer)
+
+template.def<@llm.attention.decode_native> @llm_attention_decode_native(%H: index, %key_columns: index, %value_columns: index, %QH: index, %KH: index, %layer: index, %capacity: index, %pool: index, %scale: f32, %cache_base: offset, %co: offset, %mo: offset, %query: buffer, %control: buffer, %map: buffer, %cache: buffer, %out: buffer) where [range(%H, 64, 128), multiple_of(%H, 64)] {
+  %zero = index.constant 0 : index
+  %two = index.constant 2 : index
+  %slots = index.constant 64 : index
+  %zero_offset = index.constant 0 : offset
+  %word = index.constant 4 : offset
+  %half = index.constant 2 : offset
+  %no = scalar.constant false : i1
+  %kv_width = index.mul %KH, %H : index
+  %stride = index.scale %kv_width, %half : index, offset -> offset
+  %plane = func.call pure @llm.attention.descriptor_cache_plane_bytes(%capacity, %pool, %stride) : (index, index, offset) -> (offset)
+  %ko, %vo = func.call pure @llm.attention.kv_plane_origins(%layer, %plane, %cache_base) : (index, offset, offset) -> (offset, offset)
+  %record = index.add %H, %two : index
+  %head_records = index.mul %QH, %slots : index
+  %values = index.mul %head_records, %record : index
+  %bytes = index.scale %values, %word : index, offset -> offset
+  %state = buffer.alloca<global> align(256) %bytes : buffer
+  %parts, %combine = func.call readonly @llm.attention.decode_counts(%capacity, %zero, %QH, %slots, %co, %control) : (index, index, index, index, offset, buffer) -> (index, index)
+  %h64 = index.constant 64 : index
+  %small = index.cmp eq, %H, %h64 : index
+  %seven = index.constant 7 : index
+  %heads7 = index.mul %KH, %seven : index
+  %group7 = index.cmp eq, %QH, %heads7 : index
+  %h128 = index.constant 128 : index
+  %wide = index.cmp eq, %H, %h128 : index
+  %seven_wide = scalar.andi %wide, %group7 : i1
+  %minimum_visible = index.constant 512 : index
+  %capacity_fits = index.cmp uge, %capacity, %minimum_visible : index
+  %seven_shape = scalar.andi %seven_wide, %capacity_fits : i1
+  %seven_route = scf.if %seven_shape -> (i1) {
+    %setting = config.get @loom_port.attention.grouped_h128_gqa7 : index
+    %enabled = index.cmp ne, %setting, %zero : index
+    scf.yield %enabled : i1
+  } else {
+    scf.yield %no : i1
+  }
+  %grouped_combine = scf.if %small -> (index) {
+    kernel.launch @llm.platform.attention.native_partition_h64[%QH, %parts](%KH, %capacity, %pool, %slots, %scale, %stride, %ko, %vo, %co, %mo, %zero_offset, %zero_offset, %zero_offset, %control, %map, %query, %cache, %state, %out) : [index, index](index, index, index, index, f32, offset, offset, offset, offset, offset, offset, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer)
+    scf.yield %zero : index
+  } else {
+    %setting = config.get @llm.platform.attention.grouped_h128_decode : index
+    %enabled = index.cmp ne, %setting, %zero : index
+    %one = index.constant 1 : index
+    %four = index.constant 4 : index
+    %group_heads = index.mul %KH, %four : index
+    %fits = index.cmp eq, %QH, %group_heads : index
+    %shape = scalar.andi %fits, %capacity_fits : i1
+    %group4_route = scalar.andi %enabled, %shape : i1
+    %route = scalar.ori %group4_route, %seven_route : i1
+    // The grouped and whole-head producers publish the same partial format.
+    // Device-derived grids keep the unselected producer from writing it.
+    %native_parts, %shared_heads = scf.if %route -> (index, index) {
+      %valid, %position = func.call readonly @llm.attention.descriptor_position(%zero, %one, %capacity, %co, %control) : (index, index, index, offset, buffer) -> (i1, index)
+      %first_position = index.sub %minimum_visible, %one : index
+      %group4_end = index.constant 32768 : index
+      // The GQA7 crossover was qualified through a 32-token decode at 2048.
+      %group7_end = index.constant 2080 : index
+      %end_position = scf.select %seven_route, %group7_end, %group4_end : index
+      %above = index.cmp uge, %position, %first_position : index
+      %below = index.cmp ult, %position, %end_position : index
+      %in_range = scalar.andi %above, %below : i1
+      %grouped = scalar.andi %valid, %in_range : i1
+      %grouped_parts = scf.select %grouped, %parts, %zero : index
+      kernel.launch @llm.platform.attention.decode_state[%H, %QH, %KH, %grouped_parts](%H, %QH, %KH, %capacity, %zero, %pool, %slots, %scale, %stride, %ko, %vo, %co, %mo, %zero_offset, %zero_offset, %zero_offset, %no, %zero_offset, %control, %map, %query, %cache, %state, %query, %out) : [index, index, index, index](index, index, index, index, index, index, index, f32, offset, offset, offset, offset, offset, offset, offset, offset, i1, offset, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+      %fallback_parts = scf.select %grouped, %zero, %parts : index
+      %shared_fold = scalar.andi %grouped, %seven_route : i1
+      %heads = scf.select %shared_fold, %combine, %zero : index
+      scf.yield %fallback_parts, %heads : index, index
+    } else {
+      scf.yield %parts, %zero : index, index
+    }
+    %distinct_key = index.cmp ult, %key_columns, %H : index
+    %distinct_value = index.cmp ult, %value_columns, %H : index
+    %padding = scalar.ori %distinct_key, %distinct_value : i1
+    %plain_parts = scf.if %padding -> (index) {
+      // The pad-skipping wave benefits long contexts where cache reads dominate.
+      %valid, %position = func.call readonly @llm.attention.descriptor_position(%zero, %one, %capacity, %co, %control) : (index, index, index, offset, buffer) -> (i1, index)
+      %first_long_position = index.constant 2047 : index
+      %long_context = index.cmp uge, %position, %first_long_position : index
+      %use_padding = scalar.andi %valid, %long_context : i1
+      %padded_parts = scf.select %use_padding, %native_parts, %zero : index
+      kernel.launch @llm.platform.attention.native_partition_padded_h128[%QH, %padded_parts](%key_columns, %value_columns, %KH, %capacity, %pool, %slots, %scale, %stride, %ko, %vo, %co, %mo, %zero_offset, %zero_offset, %zero_offset, %control, %map, %query, %cache, %state, %out) : [index, index](index, index, index, index, index, index, f32, offset, offset, offset, offset, offset, offset, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer)
+      %fallback = scf.select %use_padding, %zero, %native_parts : index
+      scf.yield %fallback : index
+    } else {
+      scf.yield %native_parts : index
+    }
+    kernel.launch @llm.platform.attention.native_partition_h128[%QH, %plain_parts](%KH, %capacity, %pool, %slots, %scale, %stride, %ko, %vo, %co, %mo, %zero_offset, %zero_offset, %zero_offset, %control, %map, %query, %cache, %state, %out) : [index, index](index, index, index, index, f32, offset, offset, offset, offset, offset, offset, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer)
+    scf.yield %shared_heads : index
+  }
+  scf.if %seven_route {
+    kernel.launch @llm.platform.attention.combine_decode_state_grouped[%grouped_combine](%H, %QH, %capacity, %zero, %slots, %co, %zero_offset, %zero_offset, %no, %zero_offset, %control, %state, %query, %out) : [index](index, index, index, index, index, offset, offset, offset, i1, offset, buffer, buffer, buffer, buffer)
+  }
+  %shared = index.cmp ne, %grouped_combine, %zero : index
+  %separate_combine = scf.select %shared, %zero, %combine : index
+  kernel.launch @llm.platform.attention.combine_decode_state[%separate_combine](%H, %QH, %capacity, %zero, %slots, %co, %zero_offset, %zero_offset, %no, %zero_offset, %control, %state, %query, %out) : [index](index, index, index, index, index, offset, offset, offset, i1, offset, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+template.def<@llm.attention.decode_native_h64> @llm_attention_decode_native_h64(%H: index, %QH: index, %KH: index, %layer: index, %capacity: index, %pool: index, %scale: f32, %cache_base: offset, %co: offset, %mo: offset, %query: buffer, %control: buffer, %map: buffer, %cache: buffer, %out: buffer) where [eq(%H, 64)] {
+  template.apply<@llm.attention.decode_native>(%H, %H, %H, %QH, %KH, %layer, %capacity, %pool, %scale, %cache_base, %co, %mo, %query, %control, %map, %cache, %out) : (index, index, index, index, index, index, index, index, f32, offset, offset, offset, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+template.decl @llm.attention.decode_native_or_scalar(%H: index, %rows: index, %qh: index, %kh: index, %layer: index, %layers: index, %capacity: index, %pool: index, %scale: f32, %cache_base: offset, %control_origin: offset, %map_origin: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %output: buffer)
+
+template.decl @llm.attention.decode_padded_h128(%key_columns: index, %value_columns: index, %rows: index, %qh: index, %kh: index, %layer: index, %layers: index, %capacity: index, %pool: index, %scale: f32, %cache_base: offset, %control_origin: offset, %map_origin: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %output: buffer)
+
+template.decl @llm.attention.decode_scalar_rows(%H: index, %rows: index, %qh: index, %kh: index, %layer: index, %layers: index, %capacity: index, %pool: index, %scale: f32, %cache_base: offset, %control_origin: offset, %map_origin: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %output: buffer)
+
+func.decl pure @llm.attention.descriptor_geometry(%rows: index, %qh: index, %kh: index, %h: index, %capacity: index, %pool: index, %stride: offset, %window: index, %gate: i1, %sink: i1) -> (i1)
+
+kernel.decl @llm.decoder.attention_rows_h64(%rows: index, %qh: index, %kh$202: index) launch(%kh$203: index, %layer: index, %layers: index, %capacity: index, %pool: index, %scale: f32, %cb: offset, %co: offset, %mo: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %output: buffer)
+
+kernel.decl @llm.decoder.attention_rows_h128(%rows: index, %qh: index, %kh$219: index) launch(%kh$220: index, %layer: index, %layers: index, %capacity: index, %pool: index, %scale: f32, %cb: offset, %co: offset, %mo: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %output: buffer)
+
+template.def<@llm.attention.decode_native_or_scalar> priority(20) @llm_attention_decode_native_or_scalar(%H: index, %rows: index, %qh: index, %kh: index, %layer: index, %layers: index, %capacity: index, %pool: index, %scale: f32, %cache_base: offset, %control_origin: offset, %map_origin: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %output: buffer) where [range(%H, 64, 128), multiple_of(%H, 64)] {
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %half = index.constant 2 : offset
+  %no = scalar.constant false : i1
+  %kv = index.mul %kh, %H : index
+  %stride = index.scale %kv, %half : index, offset -> offset
+  %geometry = func.call pure @llm.attention.descriptor_geometry(%rows, %qh, %kh, %H, %capacity, %pool, %stride, %zero, %no, %no) : (index, index, index, index, index, index, offset, index, i1, i1) -> (i1)
+  %singleton = index.cmp eq, %rows, %one : index
+  %eligible = scalar.andi %geometry, %singleton : i1
+  scf.if %eligible {
+    template.apply<@llm.attention.decode_native>(%H, %H, %H, %qh, %kh, %layer, %capacity, %pool, %scale, %cache_base, %control_origin, %map_origin, %query, %epoch, %map, %cache, %output) : (index, index, index, index, index, index, index, index, f32, offset, offset, offset, buffer, buffer, buffer, buffer, buffer)
+  } else {
+    template.apply<@llm.attention.decode_scalar_rows>(%H, %rows, %qh, %kh, %layer, %layers, %capacity, %pool, %scale, %cache_base, %control_origin, %map_origin, %epoch, %map, %query, %cache, %output) : (index, index, index, index, index, index, index, index, f32, offset, offset, offset, buffer, buffer, buffer, buffer, buffer)
+  }
+  template.return
+}
+
+template.def<@llm.attention.decode_padded_h128> priority(20) @llm_attention_decode_native_padded_h128(%key_columns: index, %value_columns: index, %rows: index, %qh: index, %kh: index, %layer: index, %layers: index, %capacity: index, %pool: index, %scale: f32, %cache_base: offset, %control_origin: offset, %map_origin: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %output: buffer) where [eq(%rows, 1), range(%key_columns, 4, 128), range(%value_columns, 4, 128), multiple_of(%key_columns, 4), multiple_of(%value_columns, 4)] {
+  %h = index.constant 128 : index
+  %zero = index.constant 0 : index
+  %half = index.constant 2 : offset
+  %no = scalar.constant false : i1
+  %kv = index.mul %kh, %h : index
+  %stride = index.scale %kv, %half : index, offset -> offset
+  %eligible = func.call pure @llm.attention.descriptor_geometry(%rows, %qh, %kh, %h, %capacity, %pool, %stride, %zero, %no, %no) : (index, index, index, index, index, index, offset, index, i1, i1) -> (i1)
+  scf.if %eligible {
+    template.apply<@llm.attention.decode_native>(%h, %key_columns, %value_columns, %qh, %kh, %layer, %capacity, %pool, %scale, %cache_base, %control_origin, %map_origin, %query, %epoch, %map, %cache, %output) : (index, index, index, index, index, index, index, index, f32, offset, offset, offset, buffer, buffer, buffer, buffer, buffer)
+  } else {
+    template.apply<@llm.attention.decode_scalar_rows>(%h, %rows, %qh, %kh, %layer, %layers, %capacity, %pool, %scale, %cache_base, %control_origin, %map_origin, %epoch, %map, %query, %cache, %output) : (index, index, index, index, index, index, index, index, f32, offset, offset, offset, buffer, buffer, buffer, buffer, buffer)
+  }
+  template.return
+}
+
+// This singleton GQA2 profile satisfies the native H128 descriptor geometry.
+// Keep small allocations and unsupported pools on the existing GQA2 product.
+template.decl @llm.decoder.attend_h128(%rows: index, %qh: index, %kh: index, %layer: index, %layers: index, %capacity: index, %pool: index, %scale: f32, %cache_base: offset, %control_origin: offset, %map_origin: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %output: buffer)
+
+template.def<@llm.decoder.attend_h128> priority(22) @llm_decoder_attend_h128_native_gqa2(%rows: index, %qh: index, %kh: index, %layer: index, %layers: index, %capacity: index, %pool: index, %scale: f32, %cache_base: offset, %control_origin: offset, %map_origin: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %output: buffer) where [eq(%rows, 1), eq(%qh, 16), eq(%kh, 8), range(%capacity, 512, 262144), range(%pool, 0, 4194304), multiple_of(%pool, 64)] {
+  %H = index.constant 128 : index
+  template.apply<@llm.attention.decode_native>(%H, %H, %H, %qh, %kh, %layer, %capacity, %pool, %scale, %cache_base, %control_origin, %map_origin, %query, %epoch, %map, %cache, %output) : (index, index, index, index, index, index, index, index, f32, offset, offset, offset, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+// Caller admits cache geometry, window0..262144 and disjoint aligned extents.
+kernel.decl @llm.platform.attention.native_window_partition_h64(%QH: index, %parts: index) launch(%KH: index, %capacity: index, %window: index, %pool: index, %slots: index, %defer: i1, %scale: f32, %stride: offset, %ko: offset, %vo: offset, %co: offset, %mo: offset, %qo: offset, %so: offset, %oo: offset, %control: buffer, %map: buffer, %query: buffer, %cache: buffer, %state: buffer, %out: buffer)
+
+kernel.decl @llm.platform.attention.native_window_partition_h128(%QH: index, %parts: index) launch(%KH: index, %capacity: index, %window: index, %pool: index, %slots: index, %defer: i1, %scale: f32, %stride: offset, %ko: offset, %vo: offset, %co: offset, %mo: offset, %qo: offset, %so: offset, %oo: offset, %control: buffer, %map: buffer, %query: buffer, %cache: buffer, %state: buffer, %out: buffer)
+
+template.decl @llm.attention.decode_native_window(%H: index, %QH: index, %KH: index, %capacity: index, %window: index, %pool: index, %scale: f32, %stride: offset, %ko: offset, %vo: offset, %co: offset, %mo: offset, %qo: offset, %oo: offset, %has_sink: i1, %sink_origin: offset, %query: buffer, %control: buffer, %map: buffer, %cache: buffer, %sinks: buffer, %out: buffer)
+
+template.decl @llm.attention.decode_native_window_view(%H: index, %QH: index, %KH: index, %capacity: index, %window: index, %pool: index, %scale: f32, %stride: offset, %ko: offset, %vo: offset, %co: offset, %mo: offset, %qo: offset, %oo: offset, %has_sink: i1, %query: buffer, %control: buffer, %map: buffer, %cache: buffer, %sinks: view<[%QH]xf32>, %out: buffer)
+
+template.def<@llm.attention.decode_native_window> @llm_attention_decode_native_window(%H: index, %QH: index, %KH: index, %capacity: index, %window: index, %pool: index, %scale: f32, %stride: offset, %ko: offset, %vo: offset, %co: offset, %mo: offset, %qo: offset, %oo: offset, %has_sink: i1, %sink_origin: offset, %query: buffer, %control: buffer, %map: buffer, %cache: buffer, %sinks: buffer, %out: buffer) where [range(%H, 64, 128), multiple_of(%H, 64)] {
+  // Disabled sinks keep their original no-access contract, including origin.
+  %sink_view = scf.if %has_sink -> (view<[%QH]xf32>) {
+    %view = buffer.view %sinks[%sink_origin] : buffer -> view<[%QH]xf32>
+    scf.yield %view : view<[%QH]xf32>
+  } else {
+    %view = buffer.view %query[%qo] : buffer -> view<[%QH]xf32>
+    scf.yield %view : view<[%QH]xf32>
+  }
+  template.apply<@llm.attention.decode_native_window_view>(%H, %QH, %KH, %capacity, %window, %pool, %scale, %stride, %ko, %vo, %co, %mo, %qo, %oo, %has_sink, %query, %control, %map, %cache, %sink_view, %out) : (index, index, index, index, index, index, f32, offset, offset, offset, offset, offset, offset, offset, i1, buffer, buffer, buffer, buffer, view<[%QH]xf32>, buffer)
+  template.return
+}
+
+// Preserve the borrowed sink view until kernel-launch materialization.
+template.def<@llm.attention.decode_native_window_view> @llm_attention_decode_native_window_view(%H: index, %QH: index, %KH: index, %capacity: index, %window: index, %pool: index, %scale: f32, %stride: offset, %ko: offset, %vo: offset, %co: offset, %mo: offset, %qo: offset, %oo: offset, %has_sink: i1, %query: buffer, %control: buffer, %map: buffer, %cache: buffer, %sinks: view<[%QH]xf32>, %out: buffer) where [range(%H, 64, 128), multiple_of(%H, 64)] {
+  %slots = index.constant 64 : index
+  %two = index.constant 2 : index
+  %word = index.constant 4 : offset
+  %zero_offset = index.constant 0 : offset
+  %record = index.add %H, %two : index
+  %records = index.mul %QH, %slots : index
+  %values = index.mul %records, %record : index
+  %bytes = index.scale %values, %word : index, offset -> offset
+  %state = buffer.alloca<global> align(256) %bytes : buffer
+  %parts, %plain_combine = func.call readonly @llm.attention.decode_counts(%capacity, %window, %QH, %slots, %co, %control) : (index, index, index, index, offset, buffer) -> (index, index)
+  %combine = scf.select %has_sink, %QH, %plain_combine : index
+  %h64 = index.constant 64 : index
+  %small = index.cmp eq, %H, %h64 : index
+  scf.if %small {
+    kernel.launch @llm.platform.attention.native_window_partition_h64[%QH, %parts](%KH, %capacity, %window, %pool, %slots, %has_sink, %scale, %stride, %ko, %vo, %co, %mo, %qo, %zero_offset, %oo, %control, %map, %query, %cache, %state, %out) : [index, index](index, index, index, index, index, i1, f32, offset, offset, offset, offset, offset, offset, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer)
+  } else {
+    kernel.launch @llm.platform.attention.native_window_partition_h128[%QH, %parts](%KH, %capacity, %window, %pool, %slots, %has_sink, %scale, %stride, %ko, %vo, %co, %mo, %qo, %zero_offset, %oo, %control, %map, %query, %cache, %state, %out) : [index, index](index, index, index, index, index, i1, f32, offset, offset, offset, offset, offset, offset, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer)
+  }
+  kernel.launch @llm.platform.attention.combine_decode_state[%combine](%H, %QH, %capacity, %window, %slots, %co, %zero_offset, %oo, %has_sink, %zero_offset, %control, %state, %sinks, %out) : [index](index, index, index, index, index, offset, offset, offset, i1, offset, buffer, buffer, view<[%QH]xf32>, buffer)
+  template.return
+}
+
+func.decl pure @llm.attention.descriptor_cache_geometry(%rows: index, %qh: index, %kh: index, %H: index, %capacity: index, %pool: index, %stride: offset) -> (i1)
+
+template.decl @llm.attention.decode_sink_rows(%H: index, %rows: index, %qh: index, %kh: index, %capacity: index, %window: index, %pool: index, %scale: f32, %stride: offset, %ko: offset, %vo: offset, %mo: offset, %co: offset, %qo: offset, %oo: offset, %control: buffer, %map: buffer, %query: buffer, %cache: buffer, %sinks: view<[%qh]xf32>, %out: buffer)
+
+template.decl @llm.attention.decode_sink_scalar_rows(%H: index, %rows: index, %qh: index, %kh: index, %capacity: index, %window: index, %pool: index, %scale: f32, %stride: offset, %ko: offset, %vo: offset, %mo: offset, %co: offset, %qo: offset, %oo: offset, %control: buffer, %map: buffer, %query: buffer, %cache: buffer, %sinks: view<[%qh]xf32>, %out: buffer)
+
+template.def<@llm.attention.decode_sink_rows> priority(20) @llm_attention_decode_sink_native_rows(%H: index, %rows: index, %qh: index, %kh: index, %capacity: index, %window: index, %pool: index, %scale: f32, %stride: offset, %ko: offset, %vo: offset, %mo: offset, %co: offset, %qo: offset, %oo: offset, %control: buffer, %map: buffer, %query: buffer, %cache: buffer, %sinks: view<[%qh]xf32>, %out: buffer) where [range(%H, 64, 128), multiple_of(%H, 64)] {
+  %one = index.constant 1 : index
+  %max_window = index.constant 262144 : index
+  %geometry = func.call pure @llm.attention.descriptor_cache_geometry(%rows, %qh, %kh, %H, %capacity, %pool, %stride) : (index, index, index, index, index, index, offset) -> (i1)
+  %single = index.cmp eq, %rows, %one : index
+  %bounded = index.cmp ule, %window, %max_window : index
+  %a = scalar.andi %geometry, %single : i1
+  %eligible = scalar.andi %a, %bounded : i1
+  scf.if %eligible {
+    %yes = scalar.constant true : i1
+    template.apply<@llm.attention.decode_native_window_view>(%H, %qh, %kh, %capacity, %window, %pool, %scale, %stride, %ko, %vo, %co, %mo, %qo, %oo, %yes, %query, %control, %map, %cache, %sinks, %out) : (index, index, index, index, index, index, f32, offset, offset, offset, offset, offset, offset, offset, i1, buffer, buffer, buffer, buffer, view<[%qh]xf32>, buffer)
+  } else {
+    template.apply<@llm.attention.decode_sink_scalar_rows>(%H, %rows, %qh, %kh, %capacity, %window, %pool, %scale, %stride, %ko, %vo, %mo, %co, %qo, %oo, %control, %map, %query, %cache, %sinks, %out) : (index, index, index, index, index, index, index, f32, offset, offset, offset, offset, offset, offset, offset, buffer, buffer, buffer, buffer, view<[%qh]xf32>, buffer)
+  }
+  template.return
+}
+
+template.decl @llm.attention.decode_gated_rows(%kind: index, %H: index, %rows: index, %qh: index, %kh: index, %layer: index, %layers: index, %capacity: index, %window: index, %pool: index, %scale: f32, %cache_base: offset, %co: offset, %mo: offset, %control: buffer, %map: buffer, %query: buffer, %gate: buffer, %cache: buffer, %out: buffer)
+
+template.decl @llm.attention.decode_gated_scalar_rows(%kind: index, %H: index, %rows: index, %qh: index, %kh: index, %layer: index, %layers: index, %capacity: index, %window: index, %pool: index, %scale: f32, %cache_base: offset, %co: offset, %mo: offset, %control: buffer, %map: buffer, %query: buffer, %gate: buffer, %cache: buffer, %out: buffer)
+
+kernel.decl @llm.attention.decode_gate_h64(%heads: index) launch(%kind: index, %capacity: index, %co: offset, %go: offset, %oo: offset, %control: buffer, %gate: buffer, %output: buffer)
+
+kernel.decl @llm.attention.decode_gate_h128(%heads: index) launch(%kind: index, %capacity: index, %co: offset, %go: offset, %oo: offset, %control: buffer, %gate: buffer, %output: buffer)
+
+// Optional gate policy stays outside partial state; kind3 has no epilogue.
+template.def<@llm.attention.decode_gated_rows> priority(20) @llm_attention_decode_gated_native_rows(%kind: index, %H: index, %rows: index, %qh: index, %kh: index, %layer: index, %layers: index, %capacity: index, %window: index, %pool: index, %scale: f32, %cache_base: offset, %co: offset, %mo: offset, %control: buffer, %map: buffer, %query: buffer, %gate: buffer, %cache: buffer, %out: buffer) where [range(%H, 64, 128), multiple_of(%H, 64), range(%kind, 0, 3)] {
+  %one = index.constant 1 : index
+  %max_window = index.constant 262144 : index
+  %half = index.constant 2 : offset
+  %zero = index.constant 0 : offset
+  %no = scalar.constant false : i1
+  %kv = index.mul %kh, %H : index
+  %stride = index.scale %kv, %half : index, offset -> offset
+  %geometry = func.call pure @llm.attention.descriptor_cache_geometry(%rows, %qh, %kh, %H, %capacity, %pool, %stride) : (index, index, index, index, index, index, offset) -> (i1)
+  %single = index.cmp eq, %rows, %one : index
+  %bounded = index.cmp ule, %window, %max_window : index
+  %a = scalar.andi %geometry, %single : i1
+  %eligible = scalar.andi %a, %bounded : i1
+  scf.if %eligible {
+    %plane = func.call pure @llm.attention.descriptor_cache_plane_bytes(%capacity, %pool, %stride) : (index, index, offset) -> (offset)
+    %ko, %vo = func.call pure @llm.attention.kv_plane_origins(%layer, %plane, %cache_base) : (index, offset, offset) -> (offset, offset)
+    template.apply<@llm.attention.decode_native_window>(%H, %qh, %kh, %capacity, %window, %pool, %scale, %stride, %ko, %vo, %co, %mo, %zero, %zero, %no, %zero, %query, %control, %map, %cache, %query, %out) : (index, index, index, index, index, index, f32, offset, offset, offset, offset, offset, offset, offset, i1, offset, buffer, buffer, buffer, buffer, buffer, buffer)
+    %no_gate = index.constant 3 : index
+    %gated = index.cmp ult, %kind, %no_gate : index
+    scf.if %gated {
+      %h64 = index.constant 64 : index
+      %small = index.cmp eq, %H, %h64 : index
+      scf.if %small {
+        kernel.launch @llm.attention.decode_gate_h64[%qh](%kind, %capacity, %co, %zero, %zero, %control, %gate, %out) : [index](index, index, offset, offset, offset, buffer, buffer, buffer)
+      } else {
+        kernel.launch @llm.attention.decode_gate_h128[%qh](%kind, %capacity, %co, %zero, %zero, %control, %gate, %out) : [index](index, index, offset, offset, offset, buffer, buffer, buffer)
+      }
+    }
+  } else {
+    template.apply<@llm.attention.decode_gated_scalar_rows>(%kind, %H, %rows, %qh, %kh, %layer, %layers, %capacity, %window, %pool, %scale, %cache_base, %co, %mo, %control, %map, %query, %gate, %cache, %out) : (index, index, index, index, index, index, index, index, index, index, f32, offset, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer)
+  }
+  template.return
+}

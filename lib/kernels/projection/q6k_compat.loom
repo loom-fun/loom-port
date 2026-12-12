@@ -1,0 +1,153 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+func.decl @llm.active_row(%row: index, %begin: index, %fixed_count: i32, %origin: offset, %count: buffer) -> (i1)
+
+// Curated from the legacy pipeline work on linear_q6k_q8_1_x4_compat.loom; independently maintained by Loom Port.
+template.decl @ggml.q8_1_x4.word(%q8_input: buffer, %row_byte_base: offset, %q8_block: index, %word_in_block: index) -> (vector<4xi8>, f32)
+
+func.decl @ggml_q6k_q8_1_x4_row_lane(%input_size: index, %weight: buffer, %weight_row_byte_base: offset, %q8_input: buffer, %q8_row_byte_base: offset, %lane: index) -> (f32)
+
+config.decl @ggml.linear_q6k_q8_1_x4.token_capacity : %value: index where [range(%value, 1, 2048)]
+
+// Shared with the canonical provider; compatible launches retain their own
+// 262144 output bound below.
+config.decl @ggml.linear_q6k_q8_1_x4.output_capacity : %value: index where [range(%value, 1, 262208)]
+
+target.decl @llm.platform.target.wave32
+
+func.decl @ggml_qk_mmvq_compat_select(%capacity: index, %token: index, %row_origin: index, %fixed_count: i32, %count_origin: offset, %count_view: buffer) -> (i1, i1, i1)
+
+func.decl @ggml_qk_mmvq_compat_reduce(%lane_acc: f32) -> (f32)
+
+func.decl @ggml_q6k_prepare_lane(%weight: buffer, %weight_row_byte_base: offset, %q6_block: index, %lane: index) -> (vector<1xi32>, vector<1xi32>, offset, i32, index, index, index, index, f32)
+
+func.decl @ggml_q6k_decode_lane_part(%ql_word: vector<1xi32>, %qh_word: vector<1xi32>, %qh_base_shift_i32: i32, %part: index) -> (vector<4xi8>, index)
+
+func.def inline @ggml_q6k_compat_weighted_parts(%weight: buffer, %weight_row_byte_base: offset, %q8_input: buffer, %q8_row_byte_base: offset, %q6_block: index, %lane: index) -> (f32, f32) {
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c0_i32v = vector.splati 0 : vector<1xi32>
+  %c0_f32 = scalar.constant 0.0 : f32
+  %negative_zero = scalar.negf %c0_f32 : f32
+  %ql_word, %qh_word, %scale_byte_base, %qh_base_shift_i32, %q8_block_base, %q8_quadrant, %scale_lane0, %lane_mod8, %d = func.call @ggml_q6k_prepare_lane(%weight, %weight_row_byte_base, %q6_block, %lane) : (buffer, offset, index, index) -> (vector<1xi32>, vector<1xi32>, offset, i32, index, index, index, index, f32)
+  %scale_view = buffer.view %weight[%scale_byte_base] : buffer -> view<16xi8>
+  %sum = scf.for %part = [%c0 to %c2 step %c1](%accumulator = %negative_zero : f32) -> (f32) unroll {
+    %bounded_part = index.assume %part [range(%part, 0, 1)] : index
+    %signed_weight, %part_shift_index = func.call @ggml_q6k_decode_lane_part(%ql_word, %qh_word, %qh_base_shift_i32, %bounded_part) : (vector<1xi32>, vector<1xi32>, i32, index) -> (vector<4xi8>, index)
+    %q8_part_add = index.mul %bounded_part, %c2 : index
+    %q8_block_part = index.add %q8_block_base, %q8_part_add : index
+    %q8_block = index.add %q8_block_part, %q8_quadrant : index
+    %q8_values, %q8_d = template.apply<@ggml.q8_1_x4.word>(%q8_input, %q8_row_byte_base, %q8_block, %lane_mod8) : (buffer, offset, index, index) -> (vector<4xi8>, f32)
+    %scale_lane = index.add %scale_lane0, %part_shift_index : index
+    %scale_i8 = view.load %scale_view[%scale_lane] : view<16xi8> -> i8
+    %scale_i32 = scalar.extsi %scale_i8 : i8 to i32
+    %dot = vector.dot4i<s8s8> %signed_weight, %q8_values, %c0_i32v : vector<4xi8>, vector<4xi8>, vector<1xi32>
+    %dot_i32 = vector.extract %dot[0] : vector<1xi32> -> i32
+    // Exact signed integer product is bounded below 2^24 before conversion.
+    %scaled_i32 = scalar.muli %dot_i32, %scale_i32 : i32
+    %scaled0 = scalar.sitofp %scaled_i32 : i32 to f32
+    %first_part = index.cmp eq, %bounded_part, %c0 : index
+    %next = scf.if %first_part -> (f32) {
+      %pair0 = scalar.fmaf %q8_d, %scaled0, %accumulator : f32
+      scf.yield %pair0 : f32
+    } else {
+      %pair1 = scalar.fmaf %scaled0, %q8_d, %accumulator : f32
+      scf.yield %pair1 : f32
+    }
+    scf.yield %next : f32
+  }
+  func.return %sum, %d : f32, f32
+}
+
+func.def inline @ggml_q6k_compat_row(%input_size: index, %weight: buffer, %weight_row_byte_base: offset, %q8_input: buffer, %q8_row_byte_base: offset, %lane: index) -> (f32) {
+  %bounded_input_size = index.assume %input_size [range(%input_size, 256, 36864), multiple_of(%input_size, 256)] : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %c0_f32 = scalar.constant 0.0 : f32
+  %block_count = index.div %bounded_input_size, %c256 : index
+  %result = scf.for %block = [%c0 to %block_count step %c1](%block_acc = %c0_f32 : f32) -> (f32) {
+    %weighted_sum, %d6 = func.call @ggml_q6k_compat_weighted_parts(%weight, %weight_row_byte_base, %q8_input, %q8_row_byte_base, %block, %lane) : (buffer, offset, buffer, offset, index, index) -> (f32, f32)
+    %next = scalar.fmaf %weighted_sum, %d6, %block_acc : f32
+    scf.yield %next : f32
+  }
+  func.return %result : f32
+}
+
+kernel.def target(@llm.platform.target.wave32) export("ggml_linear_q6k_q8_1_x4_compat") @ggml_linear_q6k_q8_1_x4_compat(%token_count: index, %input_size: index, %output_size: index) {
+  %bounded_token_count = index.assume %token_count [range(%token_count, 1, 2048)] : index
+  %bounded_output_size = index.assume %output_size [range(%output_size, 1, 262144)] : index
+  %subgroup_size = target.subgroup.size : index
+  %workgroup_size = index.constant 256 : index
+  %c1 = index.constant 1 : index
+  %subgroups_per_workgroup = index.div %workgroup_size, %subgroup_size : index
+  %output_padding = index.sub %subgroups_per_workgroup, %c1 : index
+  %padded_output_size = index.add %bounded_output_size, %output_padding : index
+  %output_tiles = index.div %padded_output_size, %subgroups_per_workgroup : index
+  kernel.launch.config workgroups(%output_tiles, %bounded_token_count, %c1) workgroup_size(%workgroup_size, %c1, %c1) : index
+} launch(%token_count: index, %input_size: index, %output_size: index, %row_origin: index, %fixed_count: i32, %count_origin: offset, %count_view: buffer, %q8_input: buffer, %weight: buffer, %output: buffer) {
+  %q8_noalias, %weight_noalias, %output_noalias = buffer.assume.noalias %q8_input, %weight, %output : buffer, buffer, buffer
+  %token_capacity = config.get @ggml.linear_q6k_q8_1_x4.token_capacity : index
+  %output_capacity = config.get @ggml.linear_q6k_q8_1_x4.output_capacity : index
+  %bounded_token_count = index.assume %token_count [range(%token_count, 1, 2048), le(%token_count, %token_capacity)] : index
+  %bounded_input_size = index.assume %input_size [range(%input_size, 256, 36864), multiple_of(%input_size, 256)] : index
+  %bounded_output_size = index.assume %output_size [range(%output_size, 1, 262144), le(%output_size, %output_capacity)] : index
+  %subgroup_size = target.subgroup.size : index
+  %workgroup_size = index.constant 256 : index
+  %c0 = index.constant 0 : index
+  %c128 = index.constant 128 : index
+  %c210_bytes = index.constant 210 : offset
+  %c144_bytes = index.constant 144 : offset
+  %c256 = index.constant 256 : index
+  %subgroups_per_workgroup = index.div %workgroup_size, %subgroup_size : index
+  %channel_tile = kernel.workgroup.id<x> : index
+  %token0 = kernel.workgroup.id<y> : index
+  %token = index.assume %token0 [lt(%token0, %bounded_token_count)] : index
+  %active = func.call @llm.active_row(%token, %row_origin, %fixed_count, %count_origin, %count_view) : (index, index, i32, offset, buffer) -> (i1)
+  scf.if %active {
+    %subgroup = kernel.subgroup.id : index
+    %lane = kernel.subgroup.lane.id : index
+    %channel_base = index.mul %channel_tile, %subgroups_per_workgroup : index
+    %channel0 = index.add %channel_base, %subgroup : index
+    %valid_channel = index.cmp ult, %channel0, %bounded_output_size : index
+    %safe_channel0 = scf.select %valid_channel, %channel0, %c0 : index
+    %safe_channel = index.assume %safe_channel0 [lt(%safe_channel0, %output_capacity)] : index
+    %q6_block_count = index.div %bounded_input_size, %c256 : index
+    %weight_row_bytes = index.scale %q6_block_count, %c210_bytes : index, offset -> offset
+    %weight_row_byte_base = index.scale %safe_channel, %weight_row_bytes : index, offset -> offset
+    %q8_group_count = index.div %bounded_input_size, %c128 : index
+    %q8_row_bytes = index.scale %q8_group_count, %c144_bytes : index, offset -> offset
+    %q8_row_byte_base = index.scale %token, %q8_row_bytes : index, offset -> offset
+    %specialized, %one_row, %reverse_minima = func.call @ggml_qk_mmvq_compat_select(%bounded_token_count, %token, %row_origin, %fixed_count, %count_origin, %count_view) : (index, index, index, i32, offset, buffer) -> (i1, i1, i1)
+    %lane_acc = scf.if %valid_channel -> (f32) {
+      %value = scf.if %specialized -> (f32) {
+        %v = func.call @ggml_q6k_compat_row(%bounded_input_size, %weight_noalias, %weight_row_byte_base, %q8_noalias, %q8_row_byte_base, %lane) : (index, buffer, offset, buffer, offset, index) -> (f32)
+        scf.yield %v : f32
+      } else {
+        %v = func.call @ggml_q6k_q8_1_x4_row_lane(%bounded_input_size, %weight_noalias, %weight_row_byte_base, %q8_noalias, %q8_row_byte_base, %lane) : (index, buffer, offset, buffer, offset, index) -> (f32)
+        scf.yield %v : f32
+      }
+      scf.yield %value : f32
+    } else {
+      %c0_f32 = scalar.constant 0.0 : f32
+      scf.yield %c0_f32 : f32
+    }
+    %dot = scf.if %specialized -> (f32) {
+      %ordered_dot = func.call @ggml_qk_mmvq_compat_reduce(%lane_acc) : (f32) -> (f32)
+      scf.yield %ordered_dot : f32
+    } else {
+      %canonical_dot = kernel.subgroup.reduce<addf> %lane_acc : f32
+      scf.yield %canonical_dot : f32
+    }
+    %is_lane_zero = index.cmp eq, %lane, %c0 : index
+    scf.if %valid_channel {
+      scf.if %is_lane_zero {
+        %c0_offset = index.constant 0 : offset
+        %output_view = buffer.view %output_noalias[%c0_offset] : buffer -> view<[%bounded_token_count]x[%bounded_output_size]xf32>
+        view.store %dot, %output_view[%token, %channel0] : f32, view<[%bounded_token_count]x[%bounded_output_size]xf32>
+      }
+    }
+  }
+  kernel.return
+}

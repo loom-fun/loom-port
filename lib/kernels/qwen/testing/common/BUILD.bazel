@@ -1,0 +1,50 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//loom/build_tools/bazel:defs.bzl", "loom_test")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "ffn_facts.loom",
+    "fixture_helpers.py",
+])
+
+_SOURCES = [
+    "//lib/platforms/amdgpu/gfx11:targets.loom",
+    "//lib/kernels/decoder:implementation_sources",
+    "//lib/programs/qwen35:ffn.loom",
+    "//lib/programs/projection:matrix_sources",
+    "//lib/programs/ffn:matrix_gate_up_sources",
+    "//lib/platforms/amdgpu/gfx11/projection:sources",
+    "//lib/kernels/experts:bf16_sources",
+    "ffn_facts.loom",
+    "common_programs.loom",
+    "fixtures.loom",
+    "//lib/kernels/qwen:configured_provider_sources",
+]
+
+[loom_merge(
+    name = "common_" + format,
+    testonly = True,
+    srcs = _SOURCES,
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "canonical_" + format + "_test",
+    srcs = [
+        "checks.loom",
+        ":common_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]

@@ -1,0 +1,307 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE", "loom_checks")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "fixtures.py",
+    "programs.loom",
+])
+
+[genrule(
+    name = "prepare_h" + str(head) + "_c" + str(capacity) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = ["prepare_h" + str(head) + "_c" + str(capacity) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $@ prepare " + str(head) + " " + str(capacity),
+) for head in [
+    256,
+    512,
+] for capacity in [
+    1,
+    17,
+]]
+
+[loom_merge(
+    name = "provider_" + format,
+    testonly = True,
+    srcs = [
+        "programs.loom",
+        "//lib/programs/decoder:padded_attention_sources",
+        "//lib/platforms/amdgpu/gfx11:attention_paged16.loom",
+        "//lib/kernels/attention:decode_state.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h512_implementation",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[genrule(
+    name = "attention_g" + str(profile) + "_c" + str(capacity) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = ["attention_g" + str(profile) + "_c" + str(capacity) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $@ attention " + str(profile) + " " + str(capacity),
+) for profile in [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+] for capacity in [
+    1,
+    17,
+]]
+
+[genrule(
+    name = "publication_g" + str(profile) + "_c" + str(capacity) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = ["publication_g" + str(profile) + "_c" + str(capacity) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $@ publication " + str(profile) + " " + str(capacity),
+) for profile in [
+    0,
+    1,
+    2,
+    3,
+    4,
+    9,
+    10,
+] for capacity in [
+    1,
+    17,
+]]
+
+# Prepared-query decode subjects retain the actual C128/C4096 geometry.
+[genrule(
+    name = "decode_g2_k" + str(visible) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = ["decode_g2_k" + str(visible) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $@ decode_attention 2 " + str(visible),
+) for visible in [
+    512,
+    1024,
+    2048,
+]]
+
+# One bounded split schedule, threshold edges, ABI skew and a second geometry.
+SPLIT_SUBJECTS = [
+    ("split_g2_k511", "split_attention", 2, 511),
+    ("split_g2_k512", "split_attention", 2, 512),
+    ("split_g2_k513", "split_attention", 2, 513),
+    ("split_g2_k1024", "split_attention", 2, 1024),
+    ("split_g2_k2048", "split_attention", 2, 2048),
+    ("split_g1_k2048", "split_attention", 1, 2048),
+    ("split_shifted_g2_k2048", "split_shifted", 2, 2048),
+    ("split_edges_g2_k2048", "split_edges", 2, 2048),
+    ("split_merge", "split_merge", 0, 0),
+    ("split_replay", "split_replay", 0, 0),
+]
+
+[genrule(
+    name = subject[0] + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = [subject[0] + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $@ " + subject[1] + " " + str(subject[2]) + " " + str(subject[3]),
+) for subject in SPLIT_SUBJECTS]
+
+[loom_checks(
+    name = name,
+    checks = [":" + name + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+    tags = ["manual"],
+) for name in [
+    "split_g2_k512",
+    "split_g2_k1024",
+    "split_g2_k2048",
+]]
+
+# The split fixtures already include the matching prepared-query decode checks.
+_H512_BATCHES = [
+    (
+        "prepare",
+        ["prepare_h" + str(h) + "_c" + str(c) for h in [
+            256,
+            512,
+        ] for c in [
+            1,
+            17,
+        ]],
+    ),
+    (
+        "attention_base",
+        ["attention_g" + str(g) + "_c" + str(c) for g in [
+            0,
+            1,
+            2,
+        ] for c in [
+            1,
+            17,
+        ]],
+    ),
+    (
+        "attention_grouped",
+        ["attention_g" + str(g) + "_c" + str(c) for g in [
+            3,
+            4,
+            5,
+        ] for c in [
+            1,
+            17,
+        ]],
+    ),
+    (
+        "attention_windowed",
+        ["attention_g" + str(g) + "_c" + str(c) for g in [
+            6,
+            7,
+            8,
+        ] for c in [
+            1,
+            17,
+        ]],
+    ),
+    (
+        "publication_base",
+        ["publication_g" + str(g) + "_c" + str(c) for g in [
+            0,
+            1,
+            2,
+        ] for c in [
+            1,
+            17,
+        ]],
+    ),
+    (
+        "publication_grouped",
+        ["publication_g" + str(g) + "_c" + str(c) for g in [
+            3,
+            4,
+        ] for c in [
+            1,
+            17,
+        ]],
+    ),
+    (
+        "attention_structural",
+        ["attention_g" + str(g) + "_c" + str(c) for g in [
+            9,
+            10,
+        ] for c in [
+            1,
+            17,
+        ]],
+    ),
+    (
+        "publication_structural",
+        ["publication_g" + str(g) + "_c" + str(c) for g in [
+            9,
+            10,
+        ] for c in [
+            1,
+            17,
+        ]],
+    ),
+    (
+        "split_thresholds",
+        [
+            "split_g2_k511",
+            "split_g2_k512",
+            "split_g2_k513",
+        ],
+    ),
+    (
+        "split_prefixes",
+        [
+            "split_g2_k1024",
+            "split_g2_k2048",
+            "split_g1_k2048",
+            "split_shifted_g2_k2048",
+        ],
+    ),
+    (
+        "split_state",
+        [
+            "split_edges_g2_k2048",
+            "split_merge",
+            "split_replay",
+        ],
+    ),
+]
+
+[loom_checks(
+    name = name,
+    size = "medium",
+    checks = [":" + fixture + "_fixtures" for fixture in fixtures],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+) for name, fixtures in _H512_BATCHES]
+
+# Actual selected-weight witnesses use the same public matrix/padded operations.
+[loom_merge(
+    name = "actual_provider_" + format,
+    testonly = True,
+    srcs = [
+        "//lib/programs/decoder:padded_attention_sources",
+        "//lib/platforms/amdgpu/gfx11:attention_paged16.loom",
+        "//lib/kernels/attention:decode_state.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h512_implementation",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/kernels/epoch:count.loom",
+        "//lib/programs/projection:packed_sources",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/projection/testing:fixture_config.loom",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "prepare_h512_c512_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = ["prepare_h512_c512_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $@ prepare 512 512",
+)
+
+loom_checks(
+    name = "prepare_h512_c512",
+    checks = [":prepare_h512_c512_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+)

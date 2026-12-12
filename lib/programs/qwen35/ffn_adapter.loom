@@ -1,0 +1,58 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+template.decl @llm.projection.pack_input(%policy: index, %launch_rows: index, %row_capacity: index, %input_width: index, %row_origin: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %input: buffer, %packed: buffer)
+
+template.decl @llm.projection.project_packed(%policy: index, %weight_tag: index, %launch_rows: index, %row_capacity: index, %input_width: index, %output_width: index, %weight_bytes: index, %row_origin: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %packed: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer)
+
+template.decl @loom_port.ffn(%hidden: index, %ffn: index, %rows: index, %phase: index, %profile: index, %epsilon: f32, %gate_tag: index, %up_tag: index, %down_tag: index, %gate_bytes: index, %up_bytes: index, %down_bytes: index, %residual: buffer, %count: buffer, %gamma: view<[%hidden]xf32>, %gate: view<[%gate_bytes]xi8>, %up: view<[%up_bytes]xi8>, %down: view<[%down_bytes]xi8>)
+
+config.decl @loom_port.model.hidden_size : index
+
+config.decl @loom_port.model.rms_epsilon : f32
+
+config.decl @loom_port.ffn.profile : index
+
+func.decl pure @loom_port.config.layer_ffn(%layer: index) -> (index, index, index, index, index, index, index)
+
+command.def public @loom_port.qwen.ffn(%layer: index, %phase: index, %rows: index) launch(%parameters: buffer, %residual: buffer, %count: buffer) where [range(%layer, 0, 64), range(%phase, 0, 1), range(%rows, 1, 512)] {
+  %hidden = config.get @loom_port.model.hidden_size : index
+  %epsilon = config.get @loom_port.model.rms_epsilon : f32
+  %profile = config.get @loom_port.ffn.profile : index
+  %ffn, %gate_tag, %up_tag, %down_tag, %gate_bytes, %up_bytes, %down_bytes = func.call pure @loom_port.config.layer_ffn(%layer) : (index) -> (index, index, index, index, index, index, index)
+  %gamma = command.parameter %parameters, "blk.{}.post_attention_norm.weight"[%layer] : view<[%hidden]xf32>
+  %gate = command.parameter %parameters, "blk.{}.ffn_gate.weight"[%layer] : view<[%gate_bytes]xi8>
+  %up = command.parameter %parameters, "blk.{}.ffn_up.weight"[%layer] : view<[%up_bytes]xi8>
+  %down = command.parameter %parameters, "blk.{}.ffn_down.weight"[%layer] : view<[%down_bytes]xi8>
+  template.apply<@loom_port.ffn>(%hidden, %ffn, %rows, %phase, %profile, %epsilon, %gate_tag, %up_tag, %down_tag, %gate_bytes, %up_bytes, %down_bytes, %residual, %count, %gamma, %gate, %up, %down) : (index, index, index, index, index, f32, index, index, index, index, index, index, buffer, buffer, view<[%hidden]xf32>, view<[%gate_bytes]xi8>, view<[%up_bytes]xi8>, view<[%down_bytes]xi8>)
+  command.return
+}
+
+template.decl @loom_port.ffn.normalize(%hidden: index, %rows: index, %phase: index, %epsilon: f32, %input: buffer, %count: buffer, %gamma: view<[%hidden]xf32>, %normalized: buffer)
+
+template.def<@loom_port.ffn.normalize> @loom_port_qwen_ffn_normalize(%hidden: index, %rows: index, %phase: index, %epsilon: f32, %input: buffer, %count: buffer, %gamma: view<[%hidden]xf32>, %normalized: buffer) where [range(%hidden, 1024, 32768), multiple_of(%hidden, 256), range(%rows, 1, 512), range(%phase, 0, 1)] {
+  %one = index.constant 1 : index
+  %decode = index.cmp eq, %phase, %one : index
+  scf.if %decode {
+    kernel.launch @qwen38_rmsnorm_f32_decode(%epsilon, %input, %gamma, %normalized) : (f32, buffer, view<[%hidden]xf32>, buffer)
+  } else {
+    kernel.launch @qwen38_rmsnorm_f32_prefill[%rows](%rows, %epsilon, %input, %gamma, %normalized) : [index](index, f32, buffer, view<[%hidden]xf32>, buffer)
+  }
+  template.return
+}
+
+template.decl @loom_port.ffn.pack_input(%rows: index, %input_size: index, %count: buffer, %input: buffer, %output: buffer)
+
+template.def<@loom_port.ffn.pack_input> @loom_port_qwen_ffn_pack_input(%rows: index, %input_size: index, %count: buffer, %input: buffer, %output: buffer) where [eq(%rows, 1), range(%input_size, 1024, 32768), multiple_of(%input_size, 256)] {
+  %policy = index.constant 1 : index
+  %begin = index.constant 0 : index
+  %origin = index.constant 0 : offset
+  %fixed = scalar.constant 1 : i32
+  template.apply<@llm.projection.pack_input>(%policy, %rows, %rows, %input_size, %begin, %fixed, %origin, %count, %input, %output) : (index, index, index, index, index, i32, offset, buffer, buffer, buffer)
+  template.return
+}
+
+kernel.decl @ggml_quantize_q8_1_x4_f32(%token_count$105: index, %input_size$106: index) launch(%token_count$107: index, %input_size$108: index, %input: buffer, %output: buffer)
+
+kernel.decl @qwen38_rmsnorm_f32_decode() launch(%epsilon: f32, %input: buffer, %weight: buffer, %output: buffer)
+
+kernel.decl @qwen38_rmsnorm_f32_prefill(%token_count$115: index) launch(%token_count$116: index, %epsilon: f32, %input: buffer, %weight: buffer, %output: buffer)

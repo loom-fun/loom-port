@@ -1,0 +1,6 @@
+include .bazelrc .bazelversion BUILD.bazel LICENSE MODULE.bazel MODULE.bazel.lock
+include PYPI_README.md RELEASING.md pyproject.toml setup.py version.json
+recursive-include build_tools *.bazel *.bzl *.json *.patch *.py *.sh
+recursive-include lib *.bazel *.bzl *.cc *.h *.json *.loom *.loom.in *.py *.txt
+recursive-include python *.bazel *.py
+recursive-include tools *.bazel *.bzl *.cc *.h *.json *.loom *.py *.sh *.txt

@@ -1,0 +1,248 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Nonzero output poison and outer canaries prove N<T defines all pack input rows.
+command.decl @gemma3.padding.norm() launch(%count: buffer, %input: buffer, %rhs: buffer, %output: buffer)
+
+func.def @expected.padding.norm(%count: buffer, %input: buffer, %rhs: buffer, %output: buffer) {
+  %origin = index.constant 0 : offset
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %rows = index.constant 3 : index
+  %width = index.constant 1152 : index
+  %out = buffer.view %output[%origin] : buffer -> view<3x1152xf32>
+  %active_value = scalar.constant 0.99999987500002341 : f32
+  %inactive_value = scalar.constant 0.0 : f32
+  scf.for %r = [%zero to %rows step %one] {
+    %active = index.cmp eq, %r, %zero : index
+    %value = scf.select %active, %active_value, %inactive_value : f32
+    scf.for %c = [%zero to %width step %one] {
+      view.store %value, %out[%r, %c] : f32, view<3x1152xf32>
+    }
+  }
+  func.return
+}
+
+check.scenario @gemma3.padding.norm_active_one_of_three {
+  check.trial[1](%trial: index, %entropy: check.entropy) {
+    %count = check.generate.fill value(1) : tensor<3xi32>
+    %input = check.generate.fill value(2.0) : tensor<3x1152xf32>
+    %rhs = check.generate.fill value(1.0) : tensor<1152xf32>
+    %storage = check.generate.fill value(123.5) : tensor<3464xf32>
+    %output = check.tensor.view %storage offset(16) : tensor<3464xf32> -> tensor<3x1152xf32>
+    %prefix = check.tensor.view %storage offset(0) : tensor<3464xf32> -> tensor<4xf32>
+    %suffix = check.tensor.view %storage offset(13840) : tensor<3464xf32> -> tensor<4xf32>
+    %inactive = check.tensor.view %output offset(4608) : tensor<3x1152xf32> -> tensor<2x1152xf32>
+    check.compare<@gemma3.padding.norm, @expected.padding.norm>(%count, %input, %rhs, %output) : (tensor<3xi32>, tensor<3x1152xf32>, tensor<1152xf32>, tensor<3x1152xf32>) -> () {
+      check.expect.bitwise actual(%count) expected(%count) : tensor<3xi32>
+      check.expect.bitwise actual(%input) expected(%input) : tensor<3x1152xf32>
+      check.expect.bitwise actual(%rhs) expected(%rhs) : tensor<1152xf32>
+      check.expect.approximate actual(%storage) expected(%storage) atol(1.0000000000000001e-05) rtol(1.0000000000000001e-05) nan(same) : tensor<3464xf32>, tensor<3464xf32>
+      check.expect.bitwise actual(%inactive) expected(%inactive) : tensor<2x1152xf32>
+      check.expect.bitwise actual(%prefix) expected(%prefix) : tensor<4xf32>
+      check.expect.bitwise actual(%suffix) expected(%suffix) : tensor<4xf32>
+    }
+  }
+  check.return
+}
+
+command.decl @gemma3.padding.geglu() launch(%count: buffer, %input: buffer, %rhs: buffer, %output: buffer)
+
+func.def @expected.padding.geglu(%count: buffer, %input: buffer, %rhs: buffer, %output: buffer) {
+  %origin = index.constant 0 : offset
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %rows = index.constant 3 : index
+  %width = index.constant 36864 : index
+  %out = buffer.view %output[%origin] : buffer -> view<3x36864xf32>
+  %active_value = scalar.constant 0.84119199060827676 : f32
+  %inactive_value = scalar.constant 0.0 : f32
+  scf.for %r = [%zero to %rows step %one] {
+    %active = index.cmp eq, %r, %zero : index
+    %value = scf.select %active, %active_value, %inactive_value : f32
+    scf.for %c = [%zero to %width step %one] {
+      view.store %value, %out[%r, %c] : f32, view<3x36864xf32>
+    }
+  }
+  func.return
+}
+
+check.scenario @gemma3.padding.geglu_active_one_of_three {
+  check.trial[1](%trial: index, %entropy: check.entropy) {
+    %count = check.generate.fill value(1) : tensor<3xi32>
+    %input = check.generate.fill value(1.0) : tensor<3x36864xf32>
+    %rhs = check.generate.fill value(1.0) : tensor<3x36864xf32>
+    %storage = check.generate.fill value(123.5) : tensor<110600xf32>
+    %output = check.tensor.view %storage offset(16) : tensor<110600xf32> -> tensor<3x36864xf32>
+    %prefix = check.tensor.view %storage offset(0) : tensor<110600xf32> -> tensor<4xf32>
+    %suffix = check.tensor.view %storage offset(442384) : tensor<110600xf32> -> tensor<4xf32>
+    %inactive = check.tensor.view %output offset(147456) : tensor<3x36864xf32> -> tensor<2x36864xf32>
+    check.compare<@gemma3.padding.geglu, @expected.padding.geglu>(%count, %input, %rhs, %output) : (tensor<3xi32>, tensor<3x36864xf32>, tensor<3x36864xf32>, tensor<3x36864xf32>) -> () {
+      check.expect.bitwise actual(%count) expected(%count) : tensor<3xi32>
+      check.expect.bitwise actual(%input) expected(%input) : tensor<3x36864xf32>
+      check.expect.bitwise actual(%rhs) expected(%rhs) : tensor<3x36864xf32>
+      check.expect.approximate actual(%storage) expected(%storage) atol(1.0000000000000001e-05) rtol(1.0000000000000001e-05) nan(same) : tensor<110600xf32>, tensor<110600xf32>
+      check.expect.bitwise actual(%inactive) expected(%inactive) : tensor<2x36864xf32>
+      check.expect.bitwise actual(%prefix) expected(%prefix) : tensor<4xf32>
+      check.expect.bitwise actual(%suffix) expected(%suffix) : tensor<4xf32>
+    }
+  }
+  check.return
+}
+
+command.decl @gemma3.padding.promoted_count() launch(%count: buffer, %checked: buffer, %gate: buffer, %down: buffer, %gamma: buffer, %active: buffer, %post: buffer, %residual: buffer)
+
+func.def @gemma3.padding.expected_rejected(%count: buffer, %checked: buffer, %gate: buffer, %down: buffer, %gamma: buffer, %active: buffer, %post: buffer, %residual: buffer) {
+  %origin = index.constant 0 : offset
+  %source = buffer.view %count[%origin] : buffer -> view<3xi32>
+  %output = buffer.view %checked[%origin] : buffer -> view<3xi32>
+  %a = view.load %source[1] : view<3xi32> -> i32
+  %b = view.load %source[2] : view<3xi32> -> i32
+  %zero32 = scalar.constant 0 : i32
+  view.store %zero32, %output[0] : i32, view<3xi32>
+  view.store %a, %output[1] : i32, view<3xi32>
+  view.store %b, %output[2] : i32, view<3xi32>
+  %av = buffer.view %active[%origin] : buffer -> view<117504xf32>
+  %pv = buffer.view %post[%origin] : buffer -> view<19584xf32>
+  %zero = scalar.constant 0.0 : f32
+  %begin = index.constant 0 : index
+  %step = index.constant 1 : index
+  %A = index.constant 117504 : index
+  %P = index.constant 19584 : index
+  scf.for %i = [%begin to %A step %step] {
+    view.store %zero, %av[%i] : f32, view<117504xf32>
+  }
+  scf.for %i = [%begin to %P step %step] {
+    view.store %zero, %pv[%i] : f32, view<19584xf32>
+  }
+  func.return
+}
+
+check.scenario @gemma3.padding.promoted_reject_negative {
+  check.trial[1](%trial: index, %entropy: check.entropy) {
+    %count = check.generate.iota offset(-1) step(7) : tensor<3xi32>
+    %checked = check.generate.fill value(-71) : tensor<3xi32>
+    %gate = check.generate.fill value(nan) : tensor<64x6912xf32>
+    %down = check.generate.fill value(nan) : tensor<64x1152xf32>
+    %gamma = check.generate.fill value(1.0) : tensor<1152xf32>
+    %active_owner = check.generate.fill value(73.0) : tensor<117512xf32>
+    %active = check.tensor.view %active_owner offset(16) : tensor<117512xf32> -> tensor<117504xf32>
+    %post_owner = check.generate.fill value(73.0) : tensor<19592xf32>
+    %post = check.tensor.view %post_owner offset(16) : tensor<19592xf32> -> tensor<19584xf32>
+    %residual = check.generate.fill value(-0.0) : tensor<19592xf32>
+    check.compare<@gemma3.padding.promoted_count, @gemma3.padding.expected_rejected>(%count, %checked, %gate, %down, %gamma, %active, %post, %residual) : (tensor<3xi32>, tensor<3xi32>, tensor<64x6912xf32>, tensor<64x1152xf32>, tensor<1152xf32>, tensor<117504xf32>, tensor<19584xf32>, tensor<19592xf32>) -> () {
+      check.expect.bitwise actual(%count) expected(%count) : tensor<3xi32>
+      check.expect.bitwise actual(%checked) expected(%checked) : tensor<3xi32>
+      check.expect.bitwise actual(%gate) expected(%gate) : tensor<64x6912xf32>
+      check.expect.bitwise actual(%down) expected(%down) : tensor<64x1152xf32>
+      check.expect.bitwise actual(%gamma) expected(%gamma) : tensor<1152xf32>
+      check.expect.bitwise actual(%active_owner) expected(%active_owner) : tensor<117512xf32>
+      check.expect.bitwise actual(%post_owner) expected(%post_owner) : tensor<19592xf32>
+      check.expect.bitwise actual(%residual) expected(%residual) : tensor<19592xf32>
+    }
+  }
+  check.return
+}
+
+check.scenario @gemma3.padding.promoted_reject_0 {
+  check.trial[1](%trial: index, %entropy: check.entropy) {
+    %count = check.generate.iota offset(0) step(7) : tensor<3xi32>
+    %checked = check.generate.fill value(-71) : tensor<3xi32>
+    %gate = check.generate.fill value(nan) : tensor<64x6912xf32>
+    %down = check.generate.fill value(nan) : tensor<64x1152xf32>
+    %gamma = check.generate.fill value(1.0) : tensor<1152xf32>
+    %active_owner = check.generate.fill value(73.0) : tensor<117512xf32>
+    %active = check.tensor.view %active_owner offset(16) : tensor<117512xf32> -> tensor<117504xf32>
+    %post_owner = check.generate.fill value(73.0) : tensor<19592xf32>
+    %post = check.tensor.view %post_owner offset(16) : tensor<19592xf32> -> tensor<19584xf32>
+    %residual = check.generate.fill value(-0.0) : tensor<19592xf32>
+    check.compare<@gemma3.padding.promoted_count, @gemma3.padding.expected_rejected>(%count, %checked, %gate, %down, %gamma, %active, %post, %residual) : (tensor<3xi32>, tensor<3xi32>, tensor<64x6912xf32>, tensor<64x1152xf32>, tensor<1152xf32>, tensor<117504xf32>, tensor<19584xf32>, tensor<19592xf32>) -> () {
+      check.expect.bitwise actual(%count) expected(%count) : tensor<3xi32>
+      check.expect.bitwise actual(%checked) expected(%checked) : tensor<3xi32>
+      check.expect.bitwise actual(%gate) expected(%gate) : tensor<64x6912xf32>
+      check.expect.bitwise actual(%down) expected(%down) : tensor<64x1152xf32>
+      check.expect.bitwise actual(%gamma) expected(%gamma) : tensor<1152xf32>
+      check.expect.bitwise actual(%active_owner) expected(%active_owner) : tensor<117512xf32>
+      check.expect.bitwise actual(%post_owner) expected(%post_owner) : tensor<19592xf32>
+      check.expect.bitwise actual(%residual) expected(%residual) : tensor<19592xf32>
+    }
+  }
+  check.return
+}
+
+check.scenario @gemma3.padding.promoted_reject_18 {
+  check.trial[1](%trial: index, %entropy: check.entropy) {
+    %count = check.generate.iota offset(18) step(7) : tensor<3xi32>
+    %checked = check.generate.fill value(-71) : tensor<3xi32>
+    %gate = check.generate.fill value(nan) : tensor<64x6912xf32>
+    %down = check.generate.fill value(nan) : tensor<64x1152xf32>
+    %gamma = check.generate.fill value(1.0) : tensor<1152xf32>
+    %active_owner = check.generate.fill value(73.0) : tensor<117512xf32>
+    %active = check.tensor.view %active_owner offset(16) : tensor<117512xf32> -> tensor<117504xf32>
+    %post_owner = check.generate.fill value(73.0) : tensor<19592xf32>
+    %post = check.tensor.view %post_owner offset(16) : tensor<19592xf32> -> tensor<19584xf32>
+    %residual = check.generate.fill value(-0.0) : tensor<19592xf32>
+    check.compare<@gemma3.padding.promoted_count, @gemma3.padding.expected_rejected>(%count, %checked, %gate, %down, %gamma, %active, %post, %residual) : (tensor<3xi32>, tensor<3xi32>, tensor<64x6912xf32>, tensor<64x1152xf32>, tensor<1152xf32>, tensor<117504xf32>, tensor<19584xf32>, tensor<19592xf32>) -> () {
+      check.expect.bitwise actual(%count) expected(%count) : tensor<3xi32>
+      check.expect.bitwise actual(%checked) expected(%checked) : tensor<3xi32>
+      check.expect.bitwise actual(%gate) expected(%gate) : tensor<64x6912xf32>
+      check.expect.bitwise actual(%down) expected(%down) : tensor<64x1152xf32>
+      check.expect.bitwise actual(%gamma) expected(%gamma) : tensor<1152xf32>
+      check.expect.bitwise actual(%active_owner) expected(%active_owner) : tensor<117512xf32>
+      check.expect.bitwise actual(%post_owner) expected(%post_owner) : tensor<19592xf32>
+      check.expect.bitwise actual(%residual) expected(%residual) : tensor<19592xf32>
+    }
+  }
+  check.return
+}
+
+check.scenario @gemma3.padding.promoted_reject_64 {
+  check.trial[1](%trial: index, %entropy: check.entropy) {
+    %count = check.generate.iota offset(64) step(7) : tensor<3xi32>
+    %checked = check.generate.fill value(-71) : tensor<3xi32>
+    %gate = check.generate.fill value(nan) : tensor<64x6912xf32>
+    %down = check.generate.fill value(nan) : tensor<64x1152xf32>
+    %gamma = check.generate.fill value(1.0) : tensor<1152xf32>
+    %active_owner = check.generate.fill value(73.0) : tensor<117512xf32>
+    %active = check.tensor.view %active_owner offset(16) : tensor<117512xf32> -> tensor<117504xf32>
+    %post_owner = check.generate.fill value(73.0) : tensor<19592xf32>
+    %post = check.tensor.view %post_owner offset(16) : tensor<19592xf32> -> tensor<19584xf32>
+    %residual = check.generate.fill value(-0.0) : tensor<19592xf32>
+    check.compare<@gemma3.padding.promoted_count, @gemma3.padding.expected_rejected>(%count, %checked, %gate, %down, %gamma, %active, %post, %residual) : (tensor<3xi32>, tensor<3xi32>, tensor<64x6912xf32>, tensor<64x1152xf32>, tensor<1152xf32>, tensor<117504xf32>, tensor<19584xf32>, tensor<19592xf32>) -> () {
+      check.expect.bitwise actual(%count) expected(%count) : tensor<3xi32>
+      check.expect.bitwise actual(%checked) expected(%checked) : tensor<3xi32>
+      check.expect.bitwise actual(%gate) expected(%gate) : tensor<64x6912xf32>
+      check.expect.bitwise actual(%down) expected(%down) : tensor<64x1152xf32>
+      check.expect.bitwise actual(%gamma) expected(%gamma) : tensor<1152xf32>
+      check.expect.bitwise actual(%active_owner) expected(%active_owner) : tensor<117512xf32>
+      check.expect.bitwise actual(%post_owner) expected(%post_owner) : tensor<19592xf32>
+      check.expect.bitwise actual(%residual) expected(%residual) : tensor<19592xf32>
+    }
+  }
+  check.return
+}
+
+check.scenario @gemma3.padding.promoted_reject_65 {
+  check.trial[1](%trial: index, %entropy: check.entropy) {
+    %count = check.generate.iota offset(65) step(7) : tensor<3xi32>
+    %checked = check.generate.fill value(-71) : tensor<3xi32>
+    %gate = check.generate.fill value(nan) : tensor<64x6912xf32>
+    %down = check.generate.fill value(nan) : tensor<64x1152xf32>
+    %gamma = check.generate.fill value(1.0) : tensor<1152xf32>
+    %active_owner = check.generate.fill value(73.0) : tensor<117512xf32>
+    %active = check.tensor.view %active_owner offset(16) : tensor<117512xf32> -> tensor<117504xf32>
+    %post_owner = check.generate.fill value(73.0) : tensor<19592xf32>
+    %post = check.tensor.view %post_owner offset(16) : tensor<19592xf32> -> tensor<19584xf32>
+    %residual = check.generate.fill value(-0.0) : tensor<19592xf32>
+    check.compare<@gemma3.padding.promoted_count, @gemma3.padding.expected_rejected>(%count, %checked, %gate, %down, %gamma, %active, %post, %residual) : (tensor<3xi32>, tensor<3xi32>, tensor<64x6912xf32>, tensor<64x1152xf32>, tensor<1152xf32>, tensor<117504xf32>, tensor<19584xf32>, tensor<19592xf32>) -> () {
+      check.expect.bitwise actual(%count) expected(%count) : tensor<3xi32>
+      check.expect.bitwise actual(%checked) expected(%checked) : tensor<3xi32>
+      check.expect.bitwise actual(%gate) expected(%gate) : tensor<64x6912xf32>
+      check.expect.bitwise actual(%down) expected(%down) : tensor<64x1152xf32>
+      check.expect.bitwise actual(%gamma) expected(%gamma) : tensor<1152xf32>
+      check.expect.bitwise actual(%active_owner) expected(%active_owner) : tensor<117512xf32>
+      check.expect.bitwise actual(%post_owner) expected(%post_owner) : tensor<19592xf32>
+      check.expect.bitwise actual(%residual) expected(%residual) : tensor<19592xf32>
+    }
+  }
+  check.return
+}

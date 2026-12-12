@@ -1,0 +1,212 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Bounds belong to this implemented complete numerical recipe, independently
+// of checkpoint identity. Projection and FFN operations own their own formats.
+config.decl @loom_port.model.hidden_size : index
+
+config.decl @loom_port.model.head_size : index
+
+config.decl @loom_port.model.query_heads : index
+
+config.decl @loom_port.model.kv_heads : index
+
+config.decl @loom_port.model.vocabulary_size : index
+
+config.decl @qwen.model.gdn_head_size : index
+
+config.decl @qwen.model.gdn_key_heads : index
+
+config.decl @qwen.model.gdn_value_heads : index
+
+config.decl @qwen.model.gdn_convolution_taps : index
+
+config.decl @loom_port.model.output_tag : index
+
+template.decl @loom_port.qwen.model_layout(%hidden: index, %head: index, %query_heads: index, %kv_heads: index, %vocabulary: index, %state_width: index, %key_heads: index, %value_heads: index, %taps: index)
+
+// The convolution primitive's K-channel assumptions start at 2048, requiring
+// sixteen 128-wide key heads. Its two 256-lane V slabs cover the admitted
+// value-head bound (64 * 128 / 16 = 512 channels per key head).
+template.def<@loom_port.qwen.model_layout> @loom_port_qwen_model_layout(%hidden: index, %head: index, %query_heads: index, %kv_heads: index, %vocabulary: index, %state_width: index, %key_heads: index, %value_heads: index, %taps: index) where [range(%hidden, 1024, 32768), multiple_of(%hidden, 256), eq(%head, 256), range(%query_heads, 1, 32), range(%kv_heads, 1, 4), range(%vocabulary, 1, 262144), eq(%state_width, 128), eq(%key_heads, 16), range(%value_heads, 1, 64), eq(%taps, 4)] {
+  template.return
+}
+
+template.decl @loom_port.qwen.embedding_encoding(%tag: index)
+
+template.def<@loom_port.qwen.embedding_encoding> @loom_port_qwen_embedding_q4(%tag: index) where [eq(%tag, 12)] {
+  template.return
+}
+
+template.def<@loom_port.qwen.embedding_encoding> @loom_port_qwen_embedding_q5(%tag: index) where [eq(%tag, 13)] {
+  template.return
+}
+
+template.def<@loom_port.qwen.embedding_encoding> @loom_port_qwen_embedding_q6(%tag: index) where [eq(%tag, 14)] {
+  template.return
+}
+
+template.def<@loom_port.qwen.embedding_encoding> @loom_port_qwen_embedding_q8(%tag: index) where [eq(%tag, 8)] {
+  template.return
+}
+
+template.decl @loom_port.qwen.output_encoding(%tag: index)
+
+template.def<@loom_port.qwen.output_encoding> @loom_port_qwen_output_q6(%tag: index) where [eq(%tag, 14)] {
+  template.return
+}
+
+template.def<@loom_port.qwen.output_encoding> @loom_port_qwen_output_q8(%tag: index) where [eq(%tag, 8)] {
+  template.return
+}
+
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Complete text-model sequence. Configuration owns admitted GGUF facts only.
+config.decl @loom_port.model.layer_count : index
+
+config.decl @loom_port.model.embedding_tag : index
+
+config.decl @loom_port.model.embedding_weight_bytes : index
+
+config.decl @qwen.model.projection_capacity_bytes : index
+
+func.decl pure @loom_port.config.layer_route(%slot: index) -> (index, index, index)
+
+kernel.decl @qwen38_token_embedding_q6k_f16_prefill(%tokens: index) launch(%ids: buffer, %weight: buffer, %output: buffer)
+
+kernel.decl @qwen38_token_embedding_q4k_f32_prefill(%tokens: index) launch(%ids: buffer, %weight: buffer, %output: buffer)
+
+template.decl @llm.embedding.gather_f32(%rows: index, %hidden: index, %vocabulary: index, %tag: index, %weight_bytes: index, %ids: buffer, %weight: view<[%weight_bytes]xi8>, %output: view<[%rows]x[%hidden]xf32>)
+
+command.decl @qwen38_gdn_layer_prefill(%tokens: index, %schedule: index, %layer: index, %ordinal: index, %verification: index, %spans: index) launch(%parameters: buffer, %residual: buffer, %state: buffer, %epoch: buffer, %capture: buffer, %rows: buffer)
+
+command.decl @qwen38_gdn_embedded_prefill(%tokens: index, %schedule: index, %layer: index, %ordinal: index, %verification: index, %spans: index) launch(%parameters: buffer, %residual: buffer, %state: buffer, %epoch: buffer, %capture: buffer, %rows: buffer, %ids: buffer)
+
+command.decl @qwen38_attention_layer_prefill(%tokens: index, %schedule: index, %layer: index, %ordinal: index, %verification: index, %spans: index) launch(%parameters: buffer, %residual: buffer, %state: buffer, %epoch: buffer, %attended: buffer, %rows: buffer)
+
+config.def @llm.platform.embedding.rms_q8_prefill = 0 : %enabled: index where [range(%enabled, 0, 1)]
+
+func.decl pure @loom_port.config.gdn_projections(%ordinal: index) -> (index, index, index, index, index, index, index, index, index, index)
+
+func.decl pure @llm.projection.raw_tag(%tag: index) -> (i1)
+
+command.decl @loom_port.qwen.head(%tokens: index, %outputs: index) launch(%parameters: buffer, %residual: buffer, %epoch: buffer, %selected_ids: buffer)
+
+template.decl @loom_port.qwen.capture_features(%enabled: index, %tokens: index, %layer: index, %epoch: buffer, %residual: buffer)
+
+template.def<@loom_port.qwen.capture_features> @loom_port.qwen.no_feature_capture(%enabled: index, %tokens: index, %layer: index, %epoch: buffer, %residual: buffer) where [eq(%enabled, 0)] {
+  template.return
+}
+
+command.def @loom_port.qwen.model_body(%tokens: index, %tap_enabled: index, %verification_width: index) launch(%parameters: buffer, %residual: buffer, %epoch: buffer, %rows: buffer, %resident_arena: buffer, %input: buffer, %spec_epoch: buffer, %spec_rows: buffer, %transition_capture: buffer) {
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %hidden = config.get @loom_port.model.hidden_size : index
+  %head = config.get @loom_port.model.head_size : index
+  %qh = config.get @loom_port.model.query_heads : index
+  %kh = config.get @loom_port.model.kv_heads : index
+  %vocabulary = config.get @loom_port.model.vocabulary_size : index
+  %state_width = config.get @qwen.model.gdn_head_size : index
+  %key_heads = config.get @qwen.model.gdn_key_heads : index
+  %value_heads = config.get @qwen.model.gdn_value_heads : index
+  %taps = config.get @qwen.model.gdn_convolution_taps : index
+  template.apply<@loom_port.qwen.model_layout>(%hidden, %head, %qh, %kh, %vocabulary, %state_width, %key_heads, %value_heads, %taps) : (index, index, index, index, index, index, index, index, index)
+  %output_tag = config.get @loom_port.model.output_tag : index
+  template.apply<@loom_port.qwen.output_encoding>(%output_tag) : (index)
+  %embedding_tag = config.get @loom_port.model.embedding_tag : index
+  template.apply<@loom_port.qwen.embedding_encoding>(%embedding_tag) : (index)
+  %platform = config.get @llm.platform.embedding.rms_q8_prefill : index
+  %platform_ok = index.cmp eq, %platform, %one : index
+  %p128 = index.constant 128 : index
+  %p512 = index.constant 512 : index
+  %rows_remainder = index.rem %tokens, %p128 : index
+  %rows_aligned = index.cmp eq, %rows_remainder, %zero : index
+  %rows_min = index.cmp uge, %tokens, %p128 : index
+  %rows_max = index.cmp ule, %tokens, %p512 : index
+  %rows_in_range = scalar.andi %rows_min, %rows_max : i1
+  %rows_ok = scalar.andi %rows_aligned, %rows_in_range : i1
+  %q6_tag = index.constant 14 : index
+  %fused_width = index.constant 1024 : index
+  %is_q6 = index.cmp eq, %embedding_tag, %q6_tag : index
+  %width_ok = index.cmp eq, %hidden, %fused_width : index
+  %codec_ok = scalar.andi %is_q6, %width_ok : i1
+  %available = scalar.andi %platform_ok, %rows_ok : i1
+  %geometry_ok = scalar.andi %available, %codec_ok : i1
+  %fused = scf.if %geometry_ok -> (i1) {
+    %first_kind, %first_layer, %first_ordinal = func.call pure @loom_port.config.layer_route(%zero) : (index) -> (index, index, index)
+    %first_gdn = index.cmp ne, %first_kind, %zero : index
+    %packet_needed = scf.if %first_gdn -> (i1) {
+      // A quantized narrow consumer always uses the first layer's Q8 packet.
+      %qkv, %gate, %alpha, %beta, %output, %qkv_bytes, %gate_bytes, %alpha_bytes, %beta_bytes, %output_bytes = func.call pure @loom_port.config.gdn_projections(%first_ordinal) : (index) -> (index, index, index, index, index, index, index, index, index, index)
+      %alpha_raw = func.call pure @llm.projection.raw_tag(%alpha) : (index) -> (i1)
+      %beta_raw = func.call pure @llm.projection.raw_tag(%beta) : (index) -> (i1)
+      %both_raw = scalar.andi %alpha_raw, %beta_raw : i1
+      %disabled = scalar.constant false : i1
+      %quantized_gate = scalar.cmpi eq, %both_raw, %disabled : i1
+      scf.yield %quantized_gate : i1
+    } else {
+      %disabled = scalar.constant false : i1
+      scf.yield %disabled : i1
+    }
+    scf.yield %packet_needed : i1
+  } else {
+    %disabled = scalar.constant false : i1
+    scf.yield %disabled : i1
+  }
+  %disabled = scalar.constant false : i1
+  %separate = scalar.cmpi eq, %fused, %disabled : i1
+  scf.if %separate {
+    %embedding_bytes = config.get @loom_port.model.embedding_weight_bytes : index
+    %embedding = command.parameter %parameters, "token_embd.weight" : view<[%embedding_bytes]xi8>
+    %q4 = index.constant 12 : index
+    %embedding_q4 = index.cmp eq, %embedding_tag, %q4 : index
+    scf.if %embedding_q4 {
+      kernel.launch @qwen38_token_embedding_q4k_f32_prefill[%tokens](%input, %embedding, %residual) : [index](buffer, view<[%embedding_bytes]xi8>, buffer)
+    } else {
+      %q6 = index.constant 14 : index
+      %embedding_q6 = index.cmp eq, %embedding_tag, %q6 : index
+      scf.if %embedding_q6 {
+        kernel.launch @qwen38_token_embedding_q6k_f16_prefill[%tokens](%input, %embedding, %residual) : [index](buffer, view<[%embedding_bytes]xi8>, buffer)
+      } else {
+        %origin = index.constant 0 : offset
+        %embedding_output = buffer.view %residual[%origin] : buffer -> view<[%tokens]x[%hidden]xf32>
+        template.apply<@llm.embedding.gather_f32>(%tokens, %hidden, %vocabulary, %embedding_tag, %embedding_bytes, %input, %embedding, %embedding_output) : (index, index, index, index, index, buffer, view<[%embedding_bytes]xi8>, view<[%tokens]x[%hidden]xf32>)
+      }
+    }
+  }
+  // Each complete layer finishes before the next one reuses this scratch.
+  %projection_capacity = config.get @qwen.model.projection_capacity_bytes : index
+  %attended_bytes = index.cast %projection_capacity : index to offset
+  %attended = buffer.alloca<global> align(256) %attended_bytes : buffer
+  %layers = config.get @loom_port.model.layer_count : index
+  scf.for %slot = [%zero to %layers step %one] unroll {
+    template.apply<@loom_port.qwen.capture_features>(%tap_enabled, %tokens, %slot, %epoch, %residual) : (index, index, index, buffer, buffer)
+    %kind, %original, %ordinal = func.call pure @loom_port.config.layer_route(%slot) : (index) -> (index, index, index)
+    %attention = index.cmp eq, %kind, %zero : index
+    scf.if %attention {
+      command.launch @qwen38_attention_layer_prefill[%tokens, %tokens, %original, %ordinal, %verification_width, %one](%parameters, %residual, %resident_arena, %epoch, %attended, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+    } else {
+      %first = index.cmp eq, %slot, %zero : index
+      %embed_here = scalar.andi %first, %fused : i1
+      scf.if %embed_here {
+        command.launch @qwen38_gdn_embedded_prefill[%tokens, %tokens, %original, %ordinal, %zero, %one](%parameters, %residual, %resident_arena, %epoch, %transition_capture, %rows, %input) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+      } else {
+        %verify = index.cmp ne, %verification_width, %zero : index
+        scf.if %verify {
+          command.launch @qwen38_gdn_layer_prefill[%tokens, %tokens, %original, %ordinal, %verification_width, %one](%parameters, %residual, %resident_arena, %spec_epoch, %transition_capture, %spec_rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+        } else {
+          command.launch @qwen38_gdn_layer_prefill[%tokens, %tokens, %original, %ordinal, %zero, %one](%parameters, %residual, %resident_arena, %epoch, %transition_capture, %rows) : [index, index, index, index, index, index](buffer, buffer, buffer, buffer, buffer, buffer)
+        }
+      }
+    }
+  }
+  command.return
+}
+
+command.def @loom_port.qwen.model(%tokens: index) launch(%parameters: buffer, %residual: buffer, %epoch: buffer, %rows: buffer, %resident_arena: buffer, %input: buffer, %selected_ids: buffer) {
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  command.launch @loom_port.qwen.model_body[%tokens, %zero, %zero](%parameters, %residual, %epoch, %rows, %resident_arena, %input, %epoch, %rows, %residual) : [index, index, index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  command.launch @loom_port.qwen.head[%tokens, %one](%parameters, %residual, %epoch, %selected_ids) : [index, index](buffer, buffer, buffer, buffer)
+  command.return
+}

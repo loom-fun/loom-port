@@ -1,0 +1,47 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Apply RMS to each branch result before it joins the residual.
+config.decl @loom_port.model.hidden_size : index
+
+config.decl @loom_port.model.rms_epsilon : f32
+
+func.decl pure @llm.projection.matrix_output_rows(%capacity: index) -> (index)
+
+kernel.decl @llm.decoder.rmsnorm_active(%rows: index, %width: index) launch(%row_count: index, %width_arg: index, %epsilon: f32, %count: buffer, %input: buffer, %gamma: buffer, %output: buffer)
+
+kernel.decl @llm.decoder.residual(%rows: index, %width: index) launch(%width_arg: index, %count: buffer, %source: buffer, %residual: buffer)
+
+command.decl @loom_port.decoder.attention_body(%layer: index, %phase: index, %rows: index, %origin: offset, %projection_only: i1) launch(%parameters: buffer, %input: buffer, %output: buffer, %count: buffer, %epoch: buffer, %map: buffer, %cache: buffer)
+
+template.decl @llm.decoder.dense_ffn_projection(%layer: index, %rows: index, %hidden: index, %physical: index, %parameters: buffer, %count: buffer, %input: buffer, %output: buffer)
+
+template.decl @llm.decoder.rms_residual(%rows: index, %width: index, %epsilon: f32, %count: buffer, %branch: buffer, %gamma: view<[%width]xf32>, %residual: buffer)
+
+template.def<@llm.decoder.rms_residual> @llm_decoder_rms_residual(%rows: index, %width: index, %epsilon: f32, %count: buffer, %branch: buffer, %gamma: view<[%width]xf32>, %residual: buffer) {
+  %word = index.constant 4 : offset
+  %elements = index.mul %rows, %width : index
+  %bytes = index.scale %elements, %word : index, offset -> offset
+  %normalized = buffer.alloca<global> align(256) %bytes : buffer
+  kernel.launch @llm.decoder.rmsnorm_active[%rows, %width](%rows, %width, %epsilon, %count, %branch, %gamma, %normalized) : [index, index](index, index, f32, buffer, buffer, view<[%width]xf32>, buffer)
+  kernel.launch @llm.decoder.residual[%rows, %width](%width, %count, %normalized, %residual) : [index, index](index, buffer, buffer, buffer)
+  template.return
+}
+
+command.def @loom_port.decoder.layer(%layer: index, %phase: index, %rows: index, %origin: offset) launch(%parameters: buffer, %residual: buffer, %epoch: buffer, %map: buffer, %cache: buffer, %count: buffer) where [range(%rows, 1, 512), range(%phase, 0, 1)] {
+  %hidden = config.get @loom_port.model.hidden_size : index
+  %epsilon = config.get @loom_port.model.rms_epsilon : f32
+  %attention_norm = command.parameter %parameters, "blk.{}.post_attention_norm.weight"[%layer] : view<[%hidden]xf32>
+  %ffn_norm = command.parameter %parameters, "blk.{}.post_ffw_norm.weight"[%layer] : view<[%hidden]xf32>
+  %physical = func.call pure @llm.projection.matrix_output_rows(%rows) : (index) -> (index)
+  %word = index.constant 4 : offset
+  %branch_elements = index.mul %physical, %hidden : index
+  %branch_bytes = index.scale %branch_elements, %word : index, offset -> offset
+  %branch = buffer.alloca<global> align(256) %branch_bytes : buffer
+  %yes = scalar.constant true : i1
+  command.launch @loom_port.decoder.attention_body[%layer, %phase, %rows, %origin, %yes](%parameters, %residual, %branch, %count, %epoch, %map, %cache) : [index, index, index, offset, i1](buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  template.apply<@llm.decoder.rms_residual>(%rows, %hidden, %epsilon, %count, %branch, %attention_norm, %residual) : (index, index, f32, buffer, buffer, view<[%hidden]xf32>, buffer)
+
+  template.apply<@llm.decoder.dense_ffn_projection>(%layer, %rows, %hidden, %physical, %parameters, %count, %residual, %branch) : (index, index, index, index, buffer, buffer, buffer, buffer)
+  template.apply<@llm.decoder.rms_residual>(%rows, %hidden, %epsilon, %count, %branch, %ffn_norm, %residual) : (index, index, f32, buffer, buffer, view<[%hidden]xf32>, buffer)
+  command.return
+}

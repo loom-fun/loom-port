@@ -1,0 +1,20 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "loom_port",
+    srcs = [
+        "__init__.py",
+        "_launcher.py",
+    ],
+    imports = [".."],
+    visibility = ["//visibility:public"],
+)
+
+py_test(
+    name = "launcher_test",
+    srcs = ["testing/launcher_test.py"],
+    main = "testing/launcher_test.py",
+    deps = [":loom_port"],
+)

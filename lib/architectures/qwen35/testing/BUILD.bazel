@@ -1,0 +1,287 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "cc_binary")
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("@hrx_system//loom/build_tools/bazel:defs.bzl", "loom_test")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE")
+
+package(default_visibility = ["//visibility:public"])
+
+[loom_merge(
+    name = "model_test_implementation" + ("_text" if form == "text" else ""),
+    testonly = True,
+    srcs = [
+        "//lib/architectures/qwen35:implementation_sources",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_wide.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_config.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_schedule.loom",
+    ],
+    output_format = form,
+) for form in [
+    "bc",
+    "text",
+]]
+
+loom_merge(
+    name = "model_test_without_h256_schedule",
+    testonly = True,
+    srcs = [
+        "//lib/architectures/qwen35:implementation_sources",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_wide.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_config.loom",
+    ],
+)
+
+cc_test(
+    name = "model_test",
+    size = "large",
+    srcs = ["model_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/architectures/qwen35:model.loom",
+        ":model_test_implementation",
+        ":model_test_implementation_text",
+        ":model_test_without_h256_schedule",
+        "//lib/platforms/amdgpu/gfx11:targets",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_schedule.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_config.loom",
+    ],
+    linkstatic = True,
+    shard_count = 4,
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//lib/loom_port:configuration_fixture",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c:interop",
+        "@hrx_system//loom/src/loom/ops/buffer",
+        "@hrx_system//loom/src/loom/ops/command",
+        "@hrx_system//loom/src/loom/ops/index",
+        "@hrx_system//loom/src/loom/ops/scalar",
+        "@hrx_system//loom/src/loom/ops/kernel",
+        "@hrx_system//loom/src/loom/ops/template:op_defs",
+        "@hrx_system//loom/src/loom/ir",
+        "@hrx_system//loom/src/loom/ops/scf:op_defs",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+        "@hrx_system//loom/binding/c/target/cmd",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "real_model_test",
+    size = "large",
+    srcs = ["model_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/architectures/qwen35:model.loom",
+        "//lib/architectures/qwen35:implementation",
+        "//lib/architectures/qwen35:implementation_text",
+        "//lib/platforms/amdgpu/gfx11:targets",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_schedule.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_config.loom",
+    ],
+    defines = ["LOOM_PORT_QWEN_REAL_GGUF"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//lib/loom_port:configuration_fixture",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c:interop",
+        "@hrx_system//loom/src/loom/ops/buffer",
+        "@hrx_system//loom/src/loom/ops/command",
+        "@hrx_system//loom/src/loom/ops/index",
+        "@hrx_system//loom/src/loom/ops/scalar",
+        "@hrx_system//loom/src/loom/ops/kernel",
+        "@hrx_system//loom/src/loom/ops/template:op_defs",
+        "@hrx_system//loom/src/loom/ir",
+        "@hrx_system//loom/src/loom/ops/scf:op_defs",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+        "@hrx_system//loom/binding/c/target/cmd",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "real_27_model_test",
+    size = "large",
+    srcs = ["model_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/architectures/qwen35:model.loom",
+        "//lib/architectures/qwen35:implementation",
+        "//lib/architectures/qwen35:implementation_text",
+        "//lib/platforms/amdgpu/gfx11:targets",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_schedule.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_config.loom",
+    ],
+    defines = [
+        "LOOM_PORT_QWEN_REAL_GGUF",
+        "LOOM_PORT_QWEN_LARGE_GGUF",
+    ],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//lib/loom_port:configuration_fixture",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c:interop",
+        "@hrx_system//loom/src/loom/ops/buffer",
+        "@hrx_system//loom/src/loom/ops/command",
+        "@hrx_system//loom/src/loom/ops/index",
+        "@hrx_system//loom/src/loom/ops/scalar",
+        "@hrx_system//loom/src/loom/ops/kernel",
+        "@hrx_system//loom/src/loom/ops/template:op_defs",
+        "@hrx_system//loom/src/loom/ir",
+        "@hrx_system//loom/src/loom/ops/scf:op_defs",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+        "@hrx_system//loom/binding/c/target/cmd",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+exports_files(["prepare_test.cc"])
+
+exports_files([
+    "configured_block_roots.loom",
+    "emit_block_validation.cc",
+])
+
+cc_binary(
+    name = "emit_alternating_config",
+    testonly = True,
+    srcs = ["emit_alternating_config.cc"],
+    copts = ["-std=c++17"],
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//lib/loom_port:configuration_fixture",
+        "//tools/model:model_descriptor",
+    ],
+)
+
+genrule(
+    name = "alternating_config",
+    testonly = True,
+    outs = ["alternating_config.loom"],
+    cmd = "$(location :emit_alternating_config) $@",
+    tools = [":emit_alternating_config"],
+)
+
+genrule(
+    name = "span_layout_checks",
+    testonly = True,
+    srcs = ["span_layout_checks.py"],
+    outs = ["span_layout_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location span_layout_checks.py) $@",
+)
+
+loom_merge(
+    name = "alternating_state_text",
+    testonly = True,
+    srcs = [
+        "alternating_state_programs.loom",
+        ":alternating_config",
+        "//lib/architectures/qwen35:implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_schedule",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_wide.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_row_sources",
+    ],
+    output_format = "text",
+)
+
+loom_test(
+    name = "alternating_state_text_test",
+    srcs = [
+        "alternating_state_checks.loom",
+        ":span_layout_checks",
+        ":alternating_state_text",
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"],
+)
+
+loom_merge(
+    name = "alternating_state_bc",
+    testonly = True,
+    srcs = [
+        "alternating_state_programs.loom",
+        ":alternating_config",
+        "//lib/architectures/qwen35:implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_schedule",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_wide.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_row_sources",
+    ],
+    output_format = "bc",
+)
+
+loom_test(
+    name = "alternating_state_bc_test",
+    srcs = [
+        "alternating_state_checks.loom",
+        ":span_layout_checks",
+        ":alternating_state_bc",
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+)
+
+genrule(
+    name = "flat_continuation_checks",
+    testonly = True,
+    srcs = [
+        "flat_continuation_fixtures.py",
+        "//lib/kernels/qwen/testing/common:fixture_helpers.py",
+    ],
+    outs = ["flat_continuation_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location flat_continuation_fixtures.py) $(location //lib/kernels/qwen/testing/common:fixture_helpers.py) $@",
+)
+
+[loom_merge(
+    name = "flat_continuation_" + format,
+    testonly = True,
+    srcs = [
+        ":flat_continuation_checks",
+        ":alternating_config",
+        "//lib/architectures/qwen35:implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_schedule",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_wide.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_row_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "flat_continuation_" + format + "_test",
+    srcs = [":flat_continuation_" + format],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]

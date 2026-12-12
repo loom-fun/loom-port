@@ -1,0 +1,57 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+name: Build Python wheel
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Build audited manylinux wheel
+        run: bash build_tools/build-python-wheel.sh
+      - name: Validate repaired artifact
+        run: |
+          python3 -m venv "$RUNNER_TEMP/twine"
+          "$RUNNER_TEMP/twine/bin/python" -m pip install 'twine>=6.1,<7'
+          "$RUNNER_TEMP/twine/bin/python" -m twine check --strict build/wheel/wheelhouse/*.whl
+      - name: Install and smoke the exact repaired artifact
+        run: |
+          curl --fail --location --silent --show-error \
+            "https://github.com/bazelbuild/bazelisk/releases/download/v1.29.0/bazelisk-linux-amd64" \
+            --output "$RUNNER_TEMP/bazel"
+          echo "5a408715e932c0250d28bd84555f12edbf70117de42f9181691c736eacc4a992  $RUNNER_TEMP/bazel" | sha256sum --check --status
+          chmod +x "$RUNNER_TEMP/bazel"
+          python3 -m venv "$RUNNER_TEMP/installed"
+          "$RUNNER_TEMP/installed/bin/python" -m pip install --no-deps build/wheel/wheelhouse/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/installed/bin/python" -c \
+            'import pathlib, loom_port; p=pathlib.Path(loom_port.__file__).resolve(); assert "installed" in str(p), p'
+          "$RUNNER_TEMP/installed/bin/loom-port" --help
+          "$RUNNER_TEMP/installed/bin/loom-model-inspect" --help
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/bazel" build -c opt --features=-thin_lto \
+            //lib/loom_port:reflect_parameters \
+            @hrx_system//loom/src/loom/tools/loom-link \
+            @hrx_system//loom/src/loom/tools/loom-compile
+          output() { "$RUNNER_TEMP/bazel" cquery -c opt --features=-thin_lto --output=files "$1"; }
+          reflector="$GITHUB_WORKSPACE/$(output //lib/loom_port:reflect_parameters)"
+          linker="$GITHUB_WORKSPACE/$(output @hrx_system//loom/src/loom/tools/loom-link)"
+          compiler="$GITHUB_WORKSPACE/$(output @hrx_system//loom/src/loom/tools/loom-compile)"
+          mkdir -p "$RUNNER_TEMP/synthetic"
+          cd "$RUNNER_TEMP"
+          TEST_TMPDIR="$RUNNER_TEMP/synthetic" python3 "$GITHUB_WORKSPACE/tools/loom-port/testing/synthetic_llama_test.py" \
+            "$RUNNER_TEMP/installed/bin/loom-port" "$reflector" "$linker" "$compiler"
+      - name: Upload validated wheel
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: loom-port-wheel-linux-x86_64
+          path: build/wheel/wheelhouse/*.whl
+          if-no-files-found: error

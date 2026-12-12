@@ -1,0 +1,63 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+package(default_visibility = ["//visibility:public"])
+
+exports_files(glob(["*.loom"]))
+
+filegroup(
+    name = "all_sources",
+    srcs = glob(
+        ["*.loom"],
+        exclude = [
+            "counted_bf16_q8.loom",
+            "direct_f32.loom",
+            "singleton_gemv.loom",
+        ],
+    ),
+)
+
+filegroup(
+    name = "block32_sources",
+    srcs = ["block32.loom"],
+)
+
+# Complete standalone launch support for fixtures that omit the full kernel set.
+filegroup(
+    name = "block32_launch_sources",
+    srcs = [
+        "block32_launch.loom",
+        "//lib/kernels/elementwise:geglu_row.loom",
+        "//lib/kernels/epoch:active_rows.loom",
+    ],
+)
+
+filegroup(
+    name = "llama_sources",
+    srcs = [
+        "q4k.loom",
+        "q4k_compat.loom",
+        "q6k.loom",
+        "q6k_compat.loom",
+        "qk_common.loom",
+        "qk_mmvq_compat.loom",
+    ],
+)
+
+filegroup(
+    name = "qwen_sources",
+    srcs = [
+        "block32_launch.loom",
+        "q4k.loom",
+        "q4k_canonical.loom",
+        "q5k.loom",
+        "q5k_codec.loom",
+        "q6k.loom",
+        "q6k_canonical.loom",
+        "residual.loom",
+        "q8_0.loom",
+        "qk_common.loom",
+        ":block32_sources",
+    ],
+)
+
+exports_files(["bf16_q8_packing.loom"])

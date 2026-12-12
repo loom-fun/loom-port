@@ -1,0 +1,91 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//loom/build_tools/bazel:defs.bzl", "loom_test")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE")
+
+package(default_visibility = ["//visibility:public"])
+
+genrule(
+    name = "fixtures",
+    srcs = ["fixtures.py"],
+    outs = ["checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@",
+)
+
+genrule(
+    name = "numerical_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "numerical_fixtures.py",
+        "//lib/programs/projection/testing/matrix:wide_q6_fixture_encoder",
+    ],
+    outs = ["numerical_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location numerical_fixtures.py) $@ $(location //lib/programs/projection/testing/matrix:wide_q6_fixture_encoder)",
+)
+
+[loom_merge(
+    name = "numerical_provider_" + format,
+    testonly = True,
+    srcs = [
+        "//lib/kernels/attention:normalization.loom",
+        "//lib/kernels/attention:rotary.loom",
+        "//lib/kernels/decision:counts.loom",
+        "//lib/kernels/decision:clear.loom",
+        "//lib/kernels/decision:label_logits.loom",
+        "//lib/kernels/decision:prepare_qk.loom",
+        "//lib/kernels/attention:factored_qk.loom",
+        "//lib/kernels/decision:ranges.loom",
+        "//lib/kernels/decision:shortconv.loom",
+        "//lib/kernels/embedding:q6k_rows.loom",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "numerical_" + format + "_test",
+    srcs = [
+        ":numerical_fixtures",
+        ":numerical_provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_merge(
+    name = "provider_" + format,
+    testonly = True,
+    srcs = [
+        "nonfinite_programs.loom",
+        "//lib/kernels/attention:decision_rows.loom",
+        "//lib/kernels/attention:core.loom",
+        "//lib/kernels/attention:kv_position.loom",
+        "//lib/kernels/decision:grouped_scores.loom",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "decision_" + format + "_test",
+    srcs = [
+        ":fixtures",
+        ":provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]

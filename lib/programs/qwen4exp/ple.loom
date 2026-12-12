@@ -1,0 +1,58 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+config.decl @loom_port.model.token_capacity : %v: index where [range(%v, 1, 32768)]
+
+config.decl @loom_port.model.hidden_size : index
+
+kernel.decl @qwen4exp_ple_hash(%spans: index) launch(%origin: offset, %epoch: buffer, %rows: buffer, %tokens: buffer, %state: buffer, %ids: buffer)
+
+kernel.decl @qwen4exp_ple_lookup() launch(%epoch: buffer, %ids: buffer, %table: buffer, %embedding: buffer)
+
+kernel.decl @qwen4exp_ple_lookup_file() launch(%map_origin: offset, %cached_rows: index, %epoch: buffer, %ids: buffer, %table: buffer, %embedding: buffer)
+
+command.decl @llm.projection.counted_bf16_q8(%rows: index, %K: index, %N: index, %weight_base: offset) launch(%count: buffer, %input: buffer, %weight: buffer, %output: buffer)
+
+kernel.decl @qwen4exp_ple_gate_normalize() launch(%epoch: buffer, %key: buffer, %value: buffer, %residual: buffer, %kg: buffer, %qg: buffer, %cg: buffer, %gated: buffer, %normalized: buffer)
+
+kernel.decl @qwen4exp_ple_convolve() launch(%origin: offset, %rows: buffer, %epoch: buffer, %gated: buffer, %normalized: buffer, %weight: buffer, %state: buffer, %residual: buffer, %output: buffer)
+
+command.def public @qwen4exp_ple(%token_origin: offset, %conv_origin: offset) launch(%epoch: buffer, %rows: buffer, %tokens: buffer, %state: buffer, %table: buffer, %key_weight: buffer, %value_weight: buffer, %kg: buffer, %qg: buffer, %cg: buffer, %conv_weight: buffer, %residual: buffer, %output: buffer) {
+  %resident = scalar.constant false : i1
+  %no_map = index.constant 0 : offset
+  %no_cached_rows = index.constant 0 : index
+  command.launch @qwen4exp_ple_rows[%resident, %token_origin, %conv_origin, %no_map, %no_cached_rows](%epoch, %rows, %tokens, %state, %table, %key_weight, %value_weight, %kg, %qg, %cg, %conv_weight, %residual, %output) : [i1, offset, offset, offset, index](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def public @qwen4exp_ple_rows(%file: i1, %token_origin: offset, %conv_origin: offset, %map_origin: offset, %cached_rows: index) launch(%epoch: buffer, %rows: buffer, %tokens: buffer, %state: buffer, %table: buffer, %key_weight: buffer, %value_weight: buffer, %kg: buffer, %qg: buffer, %cg: buffer, %conv_weight: buffer, %residual: buffer, %output: buffer) {
+  %T = config.get @loom_port.model.token_capacity : index
+  %weight_origin = index.constant 0 : offset
+  %id_row = index.constant 64 : offset
+  %E = config.get @loom_port.model.hidden_size : index
+  %streams = index.constant 4 : index
+  %S = index.mul %E, %streams : index
+  %bf16_bytes = index.constant 2 : offset
+  %embedding_row = index.scale %E, %bf16_bytes : index, offset -> offset
+  %wide_row = index.scale %S, %bf16_bytes : index, offset -> offset
+  %id_bytes = index.scale %T, %id_row : index, offset -> offset
+  %embedding_bytes = index.scale %T, %embedding_row : index, offset -> offset
+  %wide_bytes = index.scale %T, %wide_row : index, offset -> offset
+  %embedding = buffer.alloca<global> align(256) %embedding_bytes : buffer
+  %key = buffer.alloca<global> align(256) %wide_bytes : buffer
+  %value = buffer.alloca<global> align(256) %embedding_bytes : buffer
+  %gated = buffer.alloca<global> align(256) %wide_bytes : buffer
+  %normalized = buffer.alloca<global> align(256) %wide_bytes : buffer
+  %one = index.constant 1 : index
+  scf.if %file {
+    kernel.launch @qwen4exp_ple_lookup_file(%map_origin, %cached_rows, %epoch, %tokens, %table, %embedding) : (offset, index, buffer, buffer, buffer, buffer)
+  } else {
+    %ids = buffer.alloca<global> align(256) %id_bytes : buffer
+    kernel.launch @qwen4exp_ple_hash[%one](%token_origin, %epoch, %rows, %tokens, %state, %ids) : [index](offset, buffer, buffer, buffer, buffer, buffer)
+    kernel.launch @qwen4exp_ple_lookup(%epoch, %ids, %table, %embedding) : (buffer, buffer, buffer, buffer)
+  }
+  command.launch @llm.projection.counted_bf16_q8[%T, %E, %S, %weight_origin](%epoch, %embedding, %key_weight, %key) : [index, index, index, offset](buffer, buffer, buffer, buffer)
+  command.launch @llm.projection.counted_bf16_q8[%T, %E, %E, %weight_origin](%epoch, %embedding, %value_weight, %value) : [index, index, index, offset](buffer, buffer, buffer, buffer)
+  kernel.launch @qwen4exp_ple_gate_normalize(%epoch, %key, %value, %residual, %kg, %qg, %cg, %gated, %normalized) : (buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.launch @qwen4exp_ple_convolve(%conv_origin, %rows, %epoch, %gated, %normalized, %conv_weight, %state, %residual, %output) : (offset, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}

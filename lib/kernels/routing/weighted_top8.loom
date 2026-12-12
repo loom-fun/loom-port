@@ -1,0 +1,379 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Extracted from Qwen3-30B-A3B-2507 cached program/llm.loom,
+// SHA256 056a85bd103c55f9a2fc80cdc2448695ceb8b39ae55a92ea4a014a4c1a3a8d89.
+// Active math, split metadata, reductions and precision retain donor semantics.
+// Fixed-capacity uniform count guards are the maintained wrapper adaptation.
+
+func.decl @llm.experts.active(%rows: index, %multiplier: index, %row: index, %count: buffer) -> (i1)
+
+target.decl @llm.platform.target.wave32
+
+func.def public inline @llm.routing.weighted_topk_body(%tokens_arg: index, %width_arg: index, %top_arg: index, %count: buffer, %ys: buffer, %wts: buffer, %y: buffer, %seeded: i1, %post_add: i1, %seed: buffer) {
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 512)] : index
+  %top = index.assume %top_arg [range(%top_arg, 4, 10), multiple_of(%top_arg, 2)] : index
+  %token_id = kernel.workgroup.id<x> : index
+  %token = index.assume %token_id [lt(%token_id, %tokens)] : index
+  %thread_id = kernel.workitem.id<x> : index
+  %blk_id = kernel.workgroup.id<y> : index
+  %c256 = index.constant 256 : index
+  %boff = index.mul %blk_id, %c256 : index
+  %c_raw = index.add %thread_id, %boff : index
+  %cH = index.assume %width_arg [range(%width_arg, 512, 8192), multiple_of(%width_arg, 64)] : index
+  %in = index.cmp ult, %c_raw, %cH : index
+  scf.if %in {
+    %ch = index.assume %c_raw [range(%c_raw, 0, 8191), lt(%c_raw, %cH)] : index
+    %zero = index.constant 0 : offset
+    %zero_f = scalar.constant 0.0 : f32
+    %ys_view = buffer.view %ys[%zero] : buffer -> view<[%tokens]x[%top]x[%cH]xf32>
+    %w_view = buffer.view %wts[%zero] : buffer -> view<[%tokens]x[%top]xf32>
+    %y_view = buffer.view %y[%zero] : buffer -> view<[%tokens]x[%cH]xf32>
+    %multiplier = index.constant 1 : index
+    %active = func.call @llm.experts.active(%tokens, %multiplier, %token, %count) : (index, index, index, buffer) -> (i1)
+    scf.if %active {
+      %c0 = index.constant 0 : index
+      %c1 = index.constant 1 : index
+      %initial = scf.if %seeded -> (f32) {
+        %seed_view = buffer.view %seed[%zero] : buffer -> view<[%tokens]x[%cH]xf32>
+        %value = view.load %seed_view[%token, %ch] : view<[%tokens]x[%cH]xf32> -> f32
+        scf.yield %value : f32
+      } else {
+        scf.yield %zero_f : f32
+      }
+      %combined = scf.for %slot = [%c0 to %top step %c1](%acc = %initial : f32) -> (f32) {
+        %selected = index.assume %slot [range(%slot, 0, 9), lt(%slot, %top)] : index
+        %weight = view.load %w_view[%token, %selected] : view<[%tokens]x[%top]xf32> -> f32
+        %value = view.load %ys_view[%token, %selected, %ch] : view<[%tokens]x[%top]x[%cH]xf32> -> f32
+        %next = scalar.fmaf %weight, %value, %acc : f32
+        scf.yield %next : f32
+      }
+      %published = scf.if %post_add -> (f32) {
+        %residual_view = buffer.view %seed[%zero] : buffer -> view<[%tokens]x[%cH]xf32>
+        %residual = view.load %residual_view[%token, %ch] : view<[%tokens]x[%cH]xf32> -> f32
+        // Preserve the original residual-left add after the complete expert sum.
+        %added = scalar.addf<nnan|ninf|nsz> %residual, %combined : f32
+        scf.yield %added : f32
+      } else {
+        scf.yield %combined : f32
+      }
+      view.store %published, %y_view[%token, %ch] : f32, view<[%tokens]x[%cH]xf32>
+    } else {
+      scf.if %post_add {
+      } else {
+        view.store %zero_f, %y_view[%token, %ch] : f32, view<[%tokens]x[%cH]xf32>
+      }
+    }
+  }
+  func.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.routing.weighted_topk(%tokens: index, %width: index, %top: index) {
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %block = index.constant 256 : index
+  %last = index.constant 255 : index
+  %rounded = index.add %width, %last : index
+  %cb = index.div %rounded, %block : index
+  kernel.launch.config workgroups(%tokens, %cb, %c1) workgroup_size(%c256, %c1, %c1) : index
+} launch(%tokens_arg: index, %width_arg: index, %top_arg: index, %count: buffer, %ys: buffer, %wts: buffer, %y: buffer) {
+  %seeded = scalar.constant false : i1
+  func.call @llm.routing.weighted_topk_body(%tokens_arg, %width_arg, %top_arg, %count, %ys, %wts, %y, %seeded, %seeded, %y) : (index, index, index, buffer, buffer, buffer, buffer, i1, i1, buffer)
+  kernel.return
+}
+
+// Seed is immutable and disjoint from output; inactive rows never read it.
+kernel.def target(@llm.platform.target.wave32) @llm.routing.weighted_topk_seeded(%tokens: index, %width: index, %top: index) {
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %block = index.constant 256 : index
+  %last = index.constant 255 : index
+  %rounded = index.add %width, %last : index
+  %cb = index.div %rounded, %block : index
+  kernel.launch.config workgroups(%tokens, %cb, %c1) workgroup_size(%c256, %c1, %c1) : index
+} launch(%tokens_arg: index, %width_arg: index, %top_arg: index, %count: buffer, %ys: buffer, %wts: buffer, %y: buffer, %seed: buffer) {
+  %seeded = scalar.constant true : i1
+  %post_add = scalar.constant false : i1
+  func.call @llm.routing.weighted_topk_body(%tokens_arg, %width_arg, %top_arg, %count, %ys, %wts, %y, %seeded, %post_add, %seed) : (index, index, index, buffer, buffer, buffer, buffer, i1, i1, buffer)
+  kernel.return
+}
+
+// Residual is read/written in place; the ordered expert sum still starts at zero.
+kernel.def target(@llm.platform.target.wave32) @llm.routing.weighted_topk_residual(%tokens: index, %width: index, %top: index) {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  %last = index.constant 255 : index
+  %rounded = index.add %width, %last : index
+  %groups = index.div %rounded, %threads : index
+  kernel.launch.config workgroups(%tokens, %groups, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%tokens_arg: index, %width_arg: index, %top_arg: index, %count: buffer, %ys: buffer, %wts: buffer, %residual: buffer) {
+  %seeded = scalar.constant false : i1
+  %post_add = scalar.constant true : i1
+  func.call @llm.routing.weighted_topk_body(%tokens_arg, %width_arg, %top_arg, %count, %ys, %wts, %residual, %seeded, %post_add, %residual) : (index, index, index, buffer, buffer, buffer, buffer, i1, i1, buffer)
+  kernel.return
+}
+
+// Preserve the scalar slot order and fused rounding independently for each
+// channel in the vector.
+func.def readonly inline @llm.routing.weighted_topk_values8(%rows: index, %width: index, %top: index, %row: index, %ch: index, %products: buffer, %weights: buffer, %initial: vector<8xf32>) -> (vector<8xf32>) {
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %origin = index.constant 0 : offset
+  %expert = buffer.view %products[%origin] : buffer -> view<[%rows]x[%top]x[%width]xf32>
+  %routing = buffer.view %weights[%origin] : buffer -> view<[%rows]x[%top]xf32>
+  %combined = scf.for %slot0 = [%zero to %top step %one](%acc = %initial : vector<8xf32>) -> (vector<8xf32>) unroll {
+    %slot = index.assume %slot0 [lt(%slot0, %top)] : index
+    %x = vector.load %expert[%row, %slot, %ch] : view<[%rows]x[%top]x[%width]xf32> -> vector<8xf32>
+    %w = view.load %routing[%row, %slot] : view<[%rows]x[%top]xf32> -> f32
+    %wides = vector.splat %w : vector<8xf32>
+    %sum = vector.fmaf %wides, %x, %acc : vector<8xf32>
+    scf.yield %sum : vector<8xf32>
+  }
+  func.return %combined : vector<8xf32>
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.routing.weighted_top8_2048(%rows: index) {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%rows, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%rows_arg: index, %count: buffer, %products: buffer, %weights: buffer, %out: buffer) {
+  %rows = index.assume %rows_arg [range(%rows_arg, 128, 512)] : index
+  %row0 = kernel.workgroup.id<x> : index
+  %row = index.assume %row0 [lt(%row0, %rows)] : index
+  %thread0 = kernel.workitem.id<x> : index
+  %thread = index.assume %thread0 [range(%thread0, 0, 255)] : index
+  %one = index.constant 1 : index
+  %eight = index.constant 8 : index
+  %origin = index.constant 0 : offset
+  %channel = index.mul %thread, %eight : index
+  %ch = index.assume %channel [range(%channel, 0, 2040)] : index
+  %active = func.call @llm.experts.active(%rows, %one, %row, %count) : (index, index, index, buffer) -> (i1)
+  %sum = scf.if %active -> (vector<8xf32>) {
+    %combine_width = index.constant 2048 : index
+    %initial = vector.splatf 0.0 : vector<8xf32>
+    %value = func.call readonly @llm.routing.weighted_topk_values8(%rows, %combine_width, %eight, %row, %ch, %products, %weights, %initial) : (index, index, index, index, index, buffer, buffer, vector<8xf32>) -> (vector<8xf32>)
+    scf.yield %value : vector<8xf32>
+  } else {
+    %zero_vector = vector.splatf 0.0 : vector<8xf32>
+    scf.yield %zero_vector : vector<8xf32>
+  }
+  %output = buffer.view %out[%origin] : buffer -> view<[%rows]x2048xf32>
+  vector.store %sum, %output[%row, %ch] : vector<8xf32>, view<[%rows]x2048xf32>
+  kernel.return
+}
+
+template.decl @llm.routing.weighted_topk_grouped_fold(%rows_arg: index, %width_arg: index, %top_arg: index, %grouped_rows: index, %minimum: index, %seeded: i1, %post_add: i1, %count: buffer, %forward: buffer, %products: buffer, %indexed: buffer, %weights: buffer, %out: buffer, %seed: buffer, %channel: index)
+
+template.def<@llm.routing.weighted_topk_grouped_fold> device @llm_weighted_topk_grouped_fold(%rows_arg: index, %width_arg: index, %top_arg: index, %grouped_rows: index, %minimum: index, %seeded: i1, %post_add: i1, %count: buffer, %forward: buffer, %products: buffer, %indexed: buffer, %weights: buffer, %out: buffer, %seed: buffer, %channel: index) {
+  %rows = index.assume %rows_arg [range(%rows_arg, 128, 512)] : index
+  %width = index.assume %width_arg [range(%width_arg, 2048, 2304), multiple_of(%width_arg, 256)] : index
+  %top = index.assume %top_arg [range(%top_arg, 6, 8), multiple_of(%top_arg, 2)] : index
+  %row0 = kernel.workgroup.id<x> : index
+  %row = index.assume %row0 [lt(%row0, %rows)] : index
+  %one = index.constant 1 : index
+  %eight = index.constant 8 : index
+  %origin = index.constant 0 : offset
+  %last_vector = index.sub %width, %eight : index
+  %ch = index.assume %channel [range(%channel, 0, 2296), le(%channel, %last_vector)] : index
+  %active = func.call @llm.experts.active(%rows, %one, %row, %count) : (index, index, index, buffer) -> (i1)
+  %sum = scf.if %active -> (vector<8xf32>) {
+    %initial = scf.if %seeded -> (vector<8xf32>) {
+      %seed_view = buffer.view %seed[%origin] : buffer -> view<[%rows]x[%width]xf32>
+      %prior = vector.load %seed_view[%row, %ch] : view<[%rows]x[%width]xf32> -> vector<8xf32>
+      scf.yield %prior : vector<8xf32>
+    } else {
+      %zero_vector = vector.splatf 0.0 : vector<8xf32>
+      scf.yield %zero_vector : vector<8xf32>
+    }
+    %control_view = buffer.view %count[%origin] : buffer -> view<3xi32>
+    %live_count = view.load %control_view[0] : view<3xi32> -> i32
+    %minimum_i32 = index.cast %minimum : index to i32
+    %grouped = scalar.cmpi sge, %live_count, %minimum_i32 : i32
+    %value = scf.if %grouped -> (vector<8xf32>) {
+      %zero = index.constant 0 : index
+      %zero_i32 = scalar.constant 0 : i32
+      %zero_vector = vector.splatf 0.0 : vector<8xf32>
+      %map = buffer.view %forward[%origin] : buffer -> view<[%rows]x[%top]xi32>
+      %expert = buffer.view %products[%origin] : buffer -> view<[%grouped_rows]x[%width]xf32>
+      %routing = buffer.view %weights[%origin] : buffer -> view<[%rows]x[%top]xf32>
+      %combined = scf.for %slot = [%zero to %top step %one](%acc = %initial : vector<8xf32>) -> (vector<8xf32>) unroll {
+        %mapped = view.load %map[%row, %slot] : view<[%rows]x[%top]xi32> -> i32
+        %nonnegative = scalar.cmpi sge, %mapped, %zero_i32 : i32
+        %group = index.cast %mapped : i32 to index
+        %fits = index.cmp ult, %group, %grouped_rows : index
+        %valid = scalar.andi %nonnegative, %fits : i1
+        // Invalid assignments are zero in the unfused scatter, but still take
+        // their place in the ordered FMA fold.
+        %x = scf.if %valid -> (vector<8xf32>) {
+          %source = index.assume %group [lt(%group, %grouped_rows)] : index
+          %loaded = vector.load %expert[%source, %ch] : view<[%grouped_rows]x[%width]xf32> -> vector<8xf32>
+          scf.yield %loaded : vector<8xf32>
+        } else {
+          scf.yield %zero_vector : vector<8xf32>
+        }
+        %w = view.load %routing[%row, %slot] : view<[%rows]x[%top]xf32> -> f32
+        %wide = vector.splat %w : vector<8xf32>
+        %next = vector.fmaf %wide, %x, %acc : vector<8xf32>
+        scf.yield %next : vector<8xf32>
+      }
+      scf.yield %combined : vector<8xf32>
+    } else {
+      %combined = func.call readonly @llm.routing.weighted_topk_values8(%rows, %width, %top, %row, %ch, %indexed, %weights, %initial) : (index, index, index, index, index, buffer, buffer, vector<8xf32>) -> (vector<8xf32>)
+      scf.yield %combined : vector<8xf32>
+    }
+    %published = scf.if %post_add -> (vector<8xf32>) {
+      %residual = buffer.view %seed[%origin] : buffer -> view<[%rows]x[%width]xf32>
+      %prior = vector.load %residual[%row, %ch] : view<[%rows]x[%width]xf32> -> vector<8xf32>
+      %added = vector.addf %value, %prior : vector<8xf32>
+      scf.yield %added : vector<8xf32>
+    } else {
+      scf.yield %value : vector<8xf32>
+    }
+    scf.yield %published : vector<8xf32>
+  } else {
+    %zero_vector = vector.splatf 0.0 : vector<8xf32>
+    scf.yield %zero_vector : vector<8xf32>
+  }
+  %output = buffer.view %out[%origin] : buffer -> view<[%rows]x[%width]xf32>
+  vector.store %sum, %output[%row, %ch] : vector<8xf32>, view<[%rows]x[%width]xf32>
+  template.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.routing.weighted_topk_grouped(%rows: index, %width: index, %top: index, %seeded: i1, %post_add: i1) {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  %tile = index.constant 2048 : index
+  %rounding = index.constant 2047 : index
+  %rounded = index.add %width, %rounding : index
+  %columns = index.div %rounded, %tile : index
+  kernel.launch.config workgroups(%rows, %columns, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%rows_arg: index, %width_arg: index, %top_arg: index, %grouped_rows: index, %minimum: index, %seeded: i1, %post_add: i1, %count: buffer, %forward: buffer, %products: buffer, %indexed: buffer, %weights: buffer, %out: buffer, %seed: buffer) {
+  %column = kernel.workgroup.id<y> : index
+  %thread0 = kernel.workitem.id<x> : index
+  %thread = index.assume %thread0 [range(%thread0, 0, 255)] : index
+  %tile = index.constant 2048 : index
+  %eight = index.constant 8 : index
+  %lane = index.mul %thread, %eight : index
+  %channel = index.madd %column, %tile, %lane : index
+  %last_vector = index.sub %width_arg, %eight : index
+  %fits = index.cmp ule, %channel, %last_vector : index
+  scf.if %fits {
+    template.apply<@llm.routing.weighted_topk_grouped_fold>(%rows_arg, %width_arg, %top_arg, %grouped_rows, %minimum, %seeded, %post_add, %count, %forward, %products, %indexed, %weights, %out, %seed, %channel) : (index, index, index, index, index, i1, i1, buffer, buffer, buffer, buffer, buffer, buffer, buffer, index)
+  }
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.routing.weighted_topk_grouped_wide(%rows: index, %width: index, %top: index, %seeded: i1, %post_add: i1) {
+  %one = index.constant 1 : index
+  %threads = index.constant 288 : index
+  kernel.launch.config workgroups(%rows, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%rows_arg: index, %width_arg: index, %top_arg: index, %grouped_rows: index, %minimum: index, %seeded: i1, %post_add: i1, %count: buffer, %forward: buffer, %products: buffer, %indexed: buffer, %weights: buffer, %out: buffer, %seed: buffer) {
+  %column = index.constant 0 : index
+  %thread0 = kernel.workitem.id<x> : index
+  %thread = index.assume %thread0 [range(%thread0, 0, 287)] : index
+  %tile = index.constant 2048 : index
+  %eight = index.constant 8 : index
+  %lane = index.mul %thread, %eight : index
+  %channel = index.madd %column, %tile, %lane : index
+  %last_vector = index.sub %width_arg, %eight : index
+  %fits = index.cmp ule, %channel, %last_vector : index
+  scf.if %fits {
+    template.apply<@llm.routing.weighted_topk_grouped_fold>(%rows_arg, %width_arg, %top_arg, %grouped_rows, %minimum, %seeded, %post_add, %count, %forward, %products, %indexed, %weights, %out, %seed, %channel) : (index, index, index, index, index, i1, i1, buffer, buffer, buffer, buffer, buffer, buffer, buffer, index)
+  }
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.routing.weighted_top8_grouped_2048(%rows: index, %post_add: i1) {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%rows, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%rows_arg: index, %grouped_rows: index, %minimum: index, %post_add: i1, %count: buffer, %forward: buffer, %products: buffer, %indexed: buffer, %weights: buffer, %out: buffer, %seed: buffer) {
+  %thread0 = kernel.workitem.id<x> : index
+  %thread = index.assume %thread0 [range(%thread0, 0, 255)] : index
+  %width_arg = index.constant 2048 : index
+  %top_arg = index.constant 8 : index
+  %seeded = scalar.constant false : i1
+  %channel = index.mul %thread, %top_arg : index
+  template.apply<@llm.routing.weighted_topk_grouped_fold>(%rows_arg, %width_arg, %top_arg, %grouped_rows, %minimum, %seeded, %post_add, %count, %forward, %products, %indexed, %weights, %out, %seed, %channel) : (index, index, index, index, index, i1, i1, buffer, buffer, buffer, buffer, buffer, buffer, buffer, index)
+  kernel.return
+}
+
+// One workgroup owns the complete residual row so the next RMS reads the
+// reduction results directly. The seed can alias the residual output.
+template.decl @ggml.quantize_q8_1_x4.cohort_values_policy(%slot_count0: index, %slot0: index, %native_estimate: i1, %mmq_estimate: i1, %publish_output: i1, %participates: i1, %group_count0: index, %group0: index, %lane0: index, %input_values: vector<4xf32>, %output: buffer)
+
+kernel.def target(@llm.platform.target.wave32) @llm.routing.weighted_next_norm(%rows: index, %top: index, %publish_packet: i1) {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%rows, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%rows_arg: index, %top_arg: index, %publish_packet: i1, %epsilon: f32, %count: buffer, %products: buffer, %weights: buffer, %seed: buffer, %residual: buffer, %gamma: buffer, %normalized: buffer, %packet: buffer) {
+  %rows = index.assume %rows_arg [range(%rows_arg, 1, 512)] : index
+  %top = index.assume %top_arg [range(%top_arg, 4, 10), multiple_of(%top_arg, 2)] : index
+  %row0 = kernel.workgroup.id<x> : index
+  %row = index.assume %row0 [lt(%row0, %rows)] : index
+  %tid0 = kernel.workitem.id<x> : index
+  %tid = index.assume %tid0 [range(%tid0, 0, 255)] : index
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %eight = index.constant 8 : index
+  %origin = index.constant 0 : offset
+  %channel = index.mul %tid, %eight : index
+  %ch = index.assume %channel [range(%channel, 0, 2040)] : index
+  %zero_vector = vector.splatf 0.0 : vector<8xf32>
+  %valid = func.call @llm.experts.active(%rows, %one, %row, %count) : (index, index, index, buffer) -> (i1)
+  %next = scf.if %valid -> (vector<8xf32>) {
+    %combine_width = index.constant 2048 : index
+    %initial = vector.splatf 0.0 : vector<8xf32>
+    %combined = func.call readonly @llm.routing.weighted_topk_values8(%rows, %combine_width, %top, %row, %ch, %products, %weights, %initial) : (index, index, index, index, index, buffer, buffer, vector<8xf32>) -> (vector<8xf32>)
+    %input = buffer.view %seed[%origin] : buffer -> view<[%rows]x2048xf32>
+    %old = vector.load %input[%row, %ch] : view<[%rows]x2048xf32> -> vector<8xf32>
+    %updated = vector.addf<nnan|ninf|nsz> %old, %combined : vector<8xf32>
+    %out = buffer.view %residual[%origin] : buffer -> view<[%rows]x2048xf32>
+    vector.store %updated, %out[%row, %ch] : vector<8xf32>, view<[%rows]x2048xf32>
+    %zero_f = scalar.constant 0.0 : f32
+    %divisor = scalar.constant 2048.0 : f32
+    %square = vector.mulf<reassoc|nnan|ninf|nsz> %updated, %updated : vector<8xf32>
+    %partial = vector.reduce<addf, reassoc|nnan|ninf|nsz> %square, %zero_f : vector<8xf32>, f32
+    %sum = kernel.workgroup.reduce<addf> %partial : f32
+    %mean = scalar.divf<nnan|ninf|nsz|arcp> %sum, %divisor : f32
+    %biased = scalar.addf<nnan|ninf|nsz> %mean, %epsilon : f32
+    %scale = scalar.rsqrtf<nnan|ninf|nsz|afn> %biased : f32
+    %wide_scale = vector.splat %scale : vector<8xf32>
+    %normalized_values = vector.mulf<nnan|ninf|nsz> %updated, %wide_scale : vector<8xf32>
+    %gamma_view = buffer.view %gamma[%origin] : buffer -> view<2048xf32>
+    %learned = vector.load %gamma_view[%ch] : view<2048xf32> -> vector<8xf32>
+    %weighted = vector.mulf<nnan|ninf|nsz> %normalized_values, %learned : vector<8xf32>
+    scf.yield %weighted : vector<8xf32>
+  } else {
+    scf.yield %zero_vector : vector<8xf32>
+  }
+  %out = buffer.view %normalized[%origin] : buffer -> view<[%rows]x2048xf32>
+  vector.store %next, %out[%row, %ch] : vector<8xf32>, view<[%rows]x2048xf32>
+
+  scf.if %publish_packet {
+    %row_bytes = index.constant 8192 : offset
+    %local_row = buffer.alloca<workgroup> align(16) %row_bytes : buffer
+    %local = buffer.view %local_row[%origin] : buffer -> view<2048xf32>
+    vector.store %next, %local[%ch] : vector<8xf32>, view<2048xf32>
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    %four = index.constant 4 : index
+    %groups_per_row = index.constant 16 : index
+    %wave_width = index.constant 32 : index
+    %group_width = index.constant 128 : index
+    %wave = index.div %tid, %wave_width : index
+    %lane = index.rem %tid, %wave_width : index
+    %groups = index.mul %rows, %groups_per_row : index
+    %packed = scalar.constant true : i1
+    %canonical = scalar.constant false : i1
+    scf.for %base = [%zero to %groups_per_row step %eight] {
+      %local_group = index.add %base, %wave : index
+      %group = index.madd %row, %groups_per_row, %local_group : index
+      %word = index.madd %lane, %four, %zero : index
+      %channel0 = index.madd %local_group, %group_width, %word : index
+      %channel4 = index.assume %channel0 [range(%channel0, 0, 2044)] : index
+      %values = vector.load %local[%channel4] : view<2048xf32> -> vector<4xf32>
+      template.apply<@ggml.quantize_q8_1_x4.cohort_values_policy>(%eight, %wave, %canonical, %canonical, %packed, %packed, %groups, %group, %lane, %values, %packet) : (index, index, i1, i1, i1, i1, index, index, index, vector<4xf32>, buffer)
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    }
+  }
+  kernel.return
+}

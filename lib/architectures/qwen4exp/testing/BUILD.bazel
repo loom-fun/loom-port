@@ -1,0 +1,63 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//loom/build_tools/bazel:defs.bzl", "loom_test")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE", "loom_provider_checks")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["prepare_test.cc"])
+
+loom_provider_checks(
+    name = "epoch_page_map",
+    checks = ["epoch_page_map_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "epoch_page_map_provider",
+    provider_srcs = ["//lib/architectures/qwen4exp:epoch_packet.loom"],
+)
+
+loom_test(
+    name = "speculation_execution_test",
+    srcs = [
+        "speculation_checks.loom",
+        "//lib/architectures/qwen4exp:mtp_runtime.loom",
+        "//lib/architectures/qwen4exp:recurrent_packet.loom",
+        "//lib/kernels/epoch:recurrent_counts.loom",
+        "//lib/architectures/qwen4exp:qsa_transaction.loom",
+        "//lib/architectures/qwen4exp:recurrent_transaction.loom",
+        "//lib/architectures/qwen4exp:speculation.loom",
+        "//lib/kernels/attention/qsa:packet.loom",
+    ],
+    args = ["--sanitizer=access"],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+)
+
+loom_test(
+    name = "mtp_input_test",
+    srcs = [
+        "mtp_input_checks.loom",
+        "//lib/architectures/qwen4exp:recurrent_packet.loom",
+        "//lib/kernels/epoch:recurrent_counts.loom",
+        "//lib/kernels/projection:bf16_q8.loom",
+        "//lib/kernels/projection:q8_values.loom",
+        "//lib/kernels/qwen:bf16_model_io.loom",
+        "//lib/kernels/selection:greedy_argmax.loom",
+    ],
+    args = ["--sanitizer=access"],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+)
+
+loom_test(
+    name = "prefix_qsa_test",
+    srcs = [
+        "prefix_checks.loom",
+        "//lib/architectures/qwen4exp:qsa_transaction.loom",
+        "//lib/architectures/qwen4exp:recurrent_packet.loom",
+        "//lib/kernels/epoch:recurrent_counts.loom",
+        "//lib/kernels/attention/qsa:packet.loom",
+    ],
+    args = ["--sanitizer=access"],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+)

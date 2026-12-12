@@ -1,0 +1,61 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "cc_binary")
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("//build_tools:model_assembly.bzl", "ordinary_products")
+load("//lib/architectures:assemblies.bzl", "assembly")
+
+package(default_visibility = ["//visibility:public"])
+
+ordinary_products(assembly("gemma3"))
+
+exports_files([
+    "model.loom",
+])
+
+cc_binary(
+    name = "emit_ffn_validation",
+    testonly = True,
+    srcs = ["testing/emit_ffn_validation.cc"],
+    cxxopts = ["-std=c++17"],
+    data = [
+        ":implementation",
+        "//lib/platforms/amdgpu/gfx11:targets",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/platforms/amdgpu/gfx11/projection/testing/raw_bulk:finite_fragment.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+    ],
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//lib/loom_port:gguf_model_builder",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+cc_test(
+    name = "prepare_test",
+    size = "small",
+    srcs = ["testing/prepare_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        ":ordinary_prepare_source",
+        ":implementation",
+        ":prepare_library",
+        "//lib/serving:ordinary_prepare.loom",
+        "//lib/platforms/amdgpu/gfx11:targets",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/platforms/amdgpu/gfx11/projection/testing/raw_bulk:finite_fragment.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//lib/serving/testing:ordinary_prepare_harness",
+        "//lib/loom_port/testing:gemma3_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)

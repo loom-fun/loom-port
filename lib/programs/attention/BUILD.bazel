@@ -1,0 +1,20 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "adjacent_projection.loom",
+    "adjacent_rows.loom",
+    "prefill_gated.loom",
+    "factored_head_gate.loom",
+    "h128_workspace.loom",
+    "prefill_sink.loom",
+    "decode_gated_scalar.loom",
+    "decode_window_scalar.loom",
+    "decode_sink_scalar.loom",
+    "decode_global.loom",
+    "decode_scalar.loom",
+    "decode_native_h64.loom",
+    "decode_qwen.loom",
+    "decode_wide.loom",
+])

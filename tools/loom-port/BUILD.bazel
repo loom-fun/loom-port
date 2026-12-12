@@ -1,0 +1,41 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "cc_binary")
+
+_CXXOPTS = select({
+    "@hrx_system//build_tools/bazel:cc_compiler_clang_cl": ["/std:c++17"],
+    "@hrx_system//build_tools/bazel:cc_compiler_msvc": ["/std:c++17"],
+    "//conditions:default": ["-std=c++17"],
+})
+
+cc_binary(
+    name = "loom-port",
+    srcs = ["main.cc"],
+    cxxopts = _CXXOPTS,
+    data = [":asset_bundle"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//:version_header",
+        "//lib/loom:asset_bundle",
+        "//lib/loom_port:chat_policy",
+        "//lib/loom_port:gguf_model_builder",
+        "//lib/loom_port:native_linking",
+        "//lib/loom_port:platforms",
+        "//lib/loom_port:prefill_audit",
+        "//lib/text/serve:template_analysis",
+        "//tools/model:gguf_catalog",
+        "//tools/model:text_metadata",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/src/loom/util:digest",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+        "@hrx_system//runtime/src/iree/base/tooling:flags",
+    ],
+)
+
+genrule(
+    name = "asset_bundle",
+    srcs = ["//lib/serving:compiled_assets"],
+    outs = ["loom-port.assets"],
+    cmd = "cp $< $@",
+    visibility = ["//visibility:public"],
+)

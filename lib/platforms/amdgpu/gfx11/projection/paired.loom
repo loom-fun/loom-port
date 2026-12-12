@@ -1,0 +1,1115 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// One role-local codec binding over existing decoders; no pair catalog or math copies.
+template.decl @ggml.qk.f16_fma16(%tag: index, %weight: buffer, %row_origin: offset, %column: index) -> (vector<16xf16>)
+
+func.def inline @ggml.qk.f16_fma16_paired(%tag: index, %weight: buffer, %row_origin: offset, %column: index) -> (vector<16xf16>) {
+  %t0 = index.constant 0 : index
+  %is0 = index.cmp eq, %tag, %t0 : index
+  %v0 = scf.if %is0 -> (vector<16xf16>) {
+    %value = template.apply<@ggml.qk.f16_fma16>(%t0, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+    scf.yield %value : vector<16xf16>
+  } else {
+    %t1 = index.constant 1 : index
+    %is1 = index.cmp eq, %tag, %t1 : index
+    %v1 = scf.if %is1 -> (vector<16xf16>) {
+      %value = template.apply<@ggml.qk.f16_fma16>(%t1, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+      scf.yield %value : vector<16xf16>
+    } else {
+      %t2 = index.constant 2 : index
+      %is2 = index.cmp eq, %tag, %t2 : index
+      %v2 = scf.if %is2 -> (vector<16xf16>) {
+        %value = template.apply<@ggml.qk.f16_fma16>(%t2, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+        scf.yield %value : vector<16xf16>
+      } else {
+        %t3 = index.constant 3 : index
+        %is3 = index.cmp eq, %tag, %t3 : index
+        %v3 = scf.if %is3 -> (vector<16xf16>) {
+          %value = template.apply<@ggml.qk.f16_fma16>(%t3, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+          scf.yield %value : vector<16xf16>
+        } else {
+          %t6 = index.constant 6 : index
+          %is6 = index.cmp eq, %tag, %t6 : index
+          %v6 = scf.if %is6 -> (vector<16xf16>) {
+            %value = template.apply<@ggml.qk.f16_fma16>(%t6, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+            scf.yield %value : vector<16xf16>
+          } else {
+            %t7 = index.constant 7 : index
+            %is7 = index.cmp eq, %tag, %t7 : index
+            %v7 = scf.if %is7 -> (vector<16xf16>) {
+              %value = template.apply<@ggml.qk.f16_fma16>(%t7, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+              scf.yield %value : vector<16xf16>
+            } else {
+              %t8 = index.constant 8 : index
+              %is8 = index.cmp eq, %tag, %t8 : index
+              %v8 = scf.if %is8 -> (vector<16xf16>) {
+                %value = template.apply<@ggml.qk.f16_fma16>(%t8, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+                scf.yield %value : vector<16xf16>
+              } else {
+                %t11 = index.constant 11 : index
+                %is11 = index.cmp eq, %tag, %t11 : index
+                %v11 = scf.if %is11 -> (vector<16xf16>) {
+                  %value = template.apply<@ggml.qk.f16_fma16>(%t11, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+                  scf.yield %value : vector<16xf16>
+                } else {
+                  %t12 = index.constant 12 : index
+                  %is12 = index.cmp eq, %tag, %t12 : index
+                  %v12 = scf.if %is12 -> (vector<16xf16>) {
+                    %value = template.apply<@ggml.qk.f16_fma16>(%t12, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+                    scf.yield %value : vector<16xf16>
+                  } else {
+                    %t13 = index.constant 13 : index
+                    %is13 = index.cmp eq, %tag, %t13 : index
+                    %v13 = scf.if %is13 -> (vector<16xf16>) {
+                      %value = template.apply<@ggml.qk.f16_fma16>(%t13, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+                      scf.yield %value : vector<16xf16>
+                    } else {
+                      %t14 = index.constant 14 : index
+                      %is14 = index.cmp eq, %tag, %t14 : index
+                      %v14 = scf.if %is14 -> (vector<16xf16>) {
+                        %value = template.apply<@ggml.qk.f16_fma16>(%t14, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+                        scf.yield %value : vector<16xf16>
+                      } else {
+                        %t20 = index.constant 20 : index
+                        %is20 = index.cmp eq, %tag, %t20 : index
+                        %v20 = scf.if %is20 -> (vector<16xf16>) {
+                          %value = template.apply<@ggml.qk.f16_fma16>(%t20, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+                          scf.yield %value : vector<16xf16>
+                        } else {
+                          %t21 = index.constant 21 : index
+                          %is21 = index.cmp eq, %tag, %t21 : index
+                          %v21 = scf.if %is21 -> (vector<16xf16>) {
+                            %value = template.apply<@ggml.qk.f16_fma16>(%t21, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+                            scf.yield %value : vector<16xf16>
+                          } else {
+                            %t22 = index.constant 22 : index
+                            %is22 = index.cmp eq, %tag, %t22 : index
+                            %v22 = scf.if %is22 -> (vector<16xf16>) {
+                              %value = template.apply<@ggml.qk.f16_fma16>(%t22, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+                              scf.yield %value : vector<16xf16>
+                            } else {
+                              %t23 = index.constant 23 : index
+                              %is23 = index.cmp eq, %tag, %t23 : index
+                              %v23 = scf.if %is23 -> (vector<16xf16>) {
+                                %value = template.apply<@ggml.qk.f16_fma16>(%t23, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+                                scf.yield %value : vector<16xf16>
+                              } else {
+                                %t30 = index.constant 30 : index
+                                %is30 = index.cmp eq, %tag, %t30 : index
+                                %v30 = scf.if %is30 -> (vector<16xf16>) {
+                                  %value = template.apply<@ggml.qk.f16_fma16>(%t30, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+                                  scf.yield %value : vector<16xf16>
+                                } else {
+                                  %last = index.assume %tag [eq(%tag, 41)] : index
+                                  %value = template.apply<@ggml.qk.f16_fma16>(%last, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+                                  scf.yield %value : vector<16xf16>
+                                }
+                                scf.yield %v30 : vector<16xf16>
+                              }
+                              scf.yield %v23 : vector<16xf16>
+                            }
+                            scf.yield %v22 : vector<16xf16>
+                          }
+                          scf.yield %v21 : vector<16xf16>
+                        }
+                        scf.yield %v20 : vector<16xf16>
+                      }
+                      scf.yield %v14 : vector<16xf16>
+                    }
+                    scf.yield %v13 : vector<16xf16>
+                  }
+                  scf.yield %v12 : vector<16xf16>
+                }
+                scf.yield %v11 : vector<16xf16>
+              }
+              scf.yield %v8 : vector<16xf16>
+            }
+            scf.yield %v7 : vector<16xf16>
+          }
+          scf.yield %v6 : vector<16xf16>
+        }
+        scf.yield %v3 : vector<16xf16>
+      }
+      scf.yield %v2 : vector<16xf16>
+    }
+    scf.yield %v1 : vector<16xf16>
+  }
+  func.return %v0 : vector<16xf16>
+}
+
+template.decl @llm.platform.matrix.f16.load_weight(%codec_binding: index, %tag: index, %weight: buffer, %row_origin: offset, %column: index) -> (vector<16xf16>)
+
+template.def<@llm.platform.matrix.f16.load_weight> device @llm_f16_load_paired_weight(%codec_binding: index, %tag: index, %weight: buffer, %row_origin: offset, %column: index) -> (vector<16xf16>) where [eq(%codec_binding, 1)] {
+  %value = func.call @ggml.qk.f16_fma16_paired(%tag, %weight, %row_origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+  template.return %value : vector<16xf16>
+}
+
+target.decl @llm.platform.target.wave32
+
+template.decl @ggml.qk.row_bytes(%tag: index, %width: index) -> (offset)
+
+template.decl @llm.platform.projection.scaled_f16.panel_epilogue_product_store_bound(%codec_binding: index, %reject_invalid: index, %epilogue: index, %products: index, %tag: index, %up_tag: index, %depth: index, %factor: index, %accumulation: index, %tile_rows_arg: index, %tile_cols_arg: index, %logical_capacity: index, %rows_arg: index, %k_arg: index, %n_arg: index, %row_bytes: offset, %up_row_bytes: offset, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %up: buffer, %y: buffer, %output_scales: buffer)
+
+kernel.def target(@llm.platform.target.wave32) @llm.platform.paired_projection(%gt: index, %ut: index, %C: index, %P: index, %K: index, %N: index) {
+  %one = index.constant 1 : index
+  %tile = index.constant 64 : index
+  %threads = index.constant 256 : index
+  %rt = index.div %P, %tile : index
+  %nt = index.div %N, %tile : index
+  kernel.launch.config workgroups(%nt, %rt, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%gt: index, %ut: index, %C: index, %P: index, %K: index, %N: index, %count: buffer, %input: buffer, %scales: buffer, %gate: buffer, %up: buffer, %output: buffer) {
+  %binding = index.constant 1 : index
+  %epilogue = index.constant 0 : index
+  %reject = index.constant 1 : index
+  %products = index.constant 2 : index
+  %depth = index.constant 1 : index
+  %factor = index.constant 4 : index
+  %ordinary = index.constant 0 : index
+  %tile = index.constant 64 : index
+  %gb = template.apply<@ggml.qk.row_bytes>(%gt, %K) : (index, index) -> (offset)
+  %ub = template.apply<@ggml.qk.row_bytes>(%ut, %K) : (index, index) -> (offset)
+  template.apply<@llm.platform.projection.scaled_f16.panel_epilogue_product_store_bound>(%binding, %reject, %epilogue, %products, %gt, %ut, %depth, %factor, %ordinary, %tile, %tile, %C, %P, %K, %N, %gb, %ub, %count, %input, %scales, %gate, %up, %output, %output) : (index, index, index, index, index, index, index, index, index, index, index, index, index, index, index, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+// Prepared paired product with explicitly authorized unit-scale F16 output.
+// The caller owns policy selection and provides disjoint half/factor buffers.
+kernel.def target(@llm.platform.target.wave32) @llm.platform.paired_projection.unit_f16(%gt: index, %ut: index, %C: index, %P: index, %K: index, %N: index) {
+  %one = index.constant 1 : index
+  %tile = index.constant 64 : index
+  %threads = index.constant 256 : index
+  %rt = index.div %P, %tile : index
+  %nt = index.div %N, %tile : index
+  kernel.launch.config workgroups(%nt, %rt, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%gt: index, %ut: index, %C: index, %P: index, %K: index, %N: index, %count: buffer, %input: buffer, %scales: buffer, %gate: buffer, %up: buffer, %output: buffer, %output_scales: buffer) {
+  %binding = index.constant 1 : index
+  %epilogue = index.constant 2 : index
+  %reject = index.constant 1 : index
+  %products = index.constant 2 : index
+  %depth = index.constant 1 : index
+  %factor = index.constant 4 : index
+  %ordinary = index.constant 0 : index
+  %tile = index.constant 64 : index
+  %gb = template.apply<@ggml.qk.row_bytes>(%gt, %K) : (index, index) -> (offset)
+  %ub = template.apply<@ggml.qk.row_bytes>(%ut, %K) : (index, index) -> (offset)
+  template.apply<@llm.platform.projection.scaled_f16.panel_epilogue_product_store_bound>(%binding, %reject, %epilogue, %products, %gt, %ut, %depth, %factor, %ordinary, %tile, %tile, %C, %P, %K, %N, %gb, %ub, %count, %input, %scales, %gate, %up, %output, %output_scales) : (index, index, index, index, index, index, index, index, index, index, index, index, index, index, index, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+// Parameterized local tiles retain the ordinary codec-provider binding. The
+// shared panel owns admission, staging, barriers and scaled SwiGLU publication.
+kernel.def target(@llm.platform.target.wave32) @llm.platform.paired_projection_tile(%gt: index, %ut: index, %M: index, %TN: index, %C: index, %P: index, %K: index, %N: index) {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  %rt = index.div %P, %M : index
+  %nt = index.div %N, %TN : index
+  kernel.launch.config workgroups(%nt, %rt, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%gt: index, %ut: index, %M: index, %TN: index, %C: index, %P: index, %K: index, %N: index, %count: buffer, %input: buffer, %scales: buffer, %gate: buffer, %up: buffer, %output: buffer) {
+  %binding = index.constant 1 : index
+  %epilogue = index.constant 0 : index
+  %reject = index.constant 1 : index
+  %products = index.constant 2 : index
+  %depth = index.constant 1 : index
+  %factor = index.constant 4 : index
+  %ordinary = index.constant 0 : index
+  %gb = template.apply<@ggml.qk.row_bytes>(%gt, %K) : (index, index) -> (offset)
+  %ub = template.apply<@ggml.qk.row_bytes>(%ut, %K) : (index, index) -> (offset)
+  template.apply<@llm.platform.projection.scaled_f16.panel_epilogue_product_store_bound>(%binding, %reject, %epilogue, %products, %gt, %ut, %depth, %factor, %ordinary, %M, %TN, %C, %P, %K, %N, %gb, %ub, %count, %input, %scales, %gate, %up, %output, %output) : (index, index, index, index, index, index, index, index, index, index, index, index, index, index, index, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+// Select only the qualified ordinary Q4_K region. C256 streaming did not
+// qualify, and neither local M256 alternative is adopted.
+func.def pure inline @llm.platform.paired_local_m128(%gt: index, %ut: index, %C: index, %P: index, %K: index, %N: index) -> (i1) {
+  %tag = index.constant 12 : index
+  %rows = index.constant 128 : index
+  %width = index.constant 1024 : index
+  %columns = index.constant 3072 : index
+  %g = index.cmp eq, %gt, %tag : index
+  %u = index.cmp eq, %ut, %tag : index
+  %c = index.cmp eq, %C, %rows : index
+  %p = index.cmp eq, %P, %rows : index
+  %k = index.cmp eq, %K, %width : index
+  %n = index.cmp eq, %N, %columns : index
+  %gu = scalar.andi %g, %u : i1
+  %cp = scalar.andi %c, %p : i1
+  %kn = scalar.andi %k, %n : i1
+  %shape = scalar.andi %cp, %kn : i1
+  %selected = scalar.andi %gu, %shape : i1
+  func.return %selected : i1
+}
+
+// Fixed tile constants keep the shared paired panel's shape facts available
+// during configured-product materialization.
+kernel.def target(@llm.platform.target.wave32) @llm.platform.paired_projection.full_m128(%gt: index, %ut: index, %C: index, %P: index, %K: index, %N: index) {
+  %one = index.constant 1 : index
+  %tile = index.constant 64 : index
+  %threads = index.constant 256 : index
+  %m = index.constant 128 : index
+  %rt = index.div %P, %m : index
+  %nt = index.div %N, %tile : index
+  kernel.launch.config workgroups(%nt, %rt, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%gt: index, %ut: index, %C: index, %rows_arg: index, %K: index, %columns_arg: index, %count: buffer, %input: buffer, %scales: buffer, %gate: buffer, %up: buffer, %output: buffer) {
+  %binding = index.constant 1 : index
+  %epilogue = index.constant 0 : index
+  %reject = index.constant 1 : index
+  %products = index.constant 2 : index
+  %depth = index.constant 1 : index
+  %factor = index.constant 4 : index
+  %ordinary = index.constant 0 : index
+  %m = index.constant 128 : index
+  %tile = index.constant 64 : index
+  %P = index.assume %rows_arg [range(%rows_arg, 128, 512), multiple_of(%rows_arg, 128)] : index
+  %N = index.assume %columns_arg [range(%columns_arg, 64, 32768), multiple_of(%columns_arg, 64)] : index
+  %gb = template.apply<@ggml.qk.row_bytes>(%gt, %K) : (index, index) -> (offset)
+  %ub = template.apply<@ggml.qk.row_bytes>(%ut, %K) : (index, index) -> (offset)
+  template.apply<@llm.platform.projection.scaled_f16.panel_epilogue_product_store_bound>(%binding, %reject, %epilogue, %products, %gt, %ut, %depth, %factor, %ordinary, %m, %tile, %C, %P, %K, %N, %gb, %ub, %count, %input, %scales, %gate, %up, %output, %output) : (index, index, index, index, index, index, index, index, index, index, index, index, index, index, index, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+func.def pure inline @llm.platform.projection.m128_fast_codec(%tag: index) -> (i1) {
+  %tag0 = index.constant 0 : index
+  %is0 = index.cmp eq, %tag, %tag0 : index
+  %tag1 = index.constant 1 : index
+  %is1 = index.cmp eq, %tag, %tag1 : index
+  %tag2 = index.constant 2 : index
+  %is2 = index.cmp eq, %tag, %tag2 : index
+  %tag6 = index.constant 6 : index
+  %is6 = index.cmp eq, %tag, %tag6 : index
+  %tag8 = index.constant 8 : index
+  %is8 = index.cmp eq, %tag, %tag8 : index
+  %tag12 = index.constant 12 : index
+  %is12 = index.cmp eq, %tag, %tag12 : index
+  %tag13 = index.constant 13 : index
+  %is13 = index.cmp eq, %tag, %tag13 : index
+  %tag14 = index.constant 14 : index
+  %is14 = index.cmp eq, %tag, %tag14 : index
+  %tag30 = index.constant 30 : index
+  %is30 = index.cmp eq, %tag, %tag30 : index
+  %known1 = scalar.ori %is0, %is1 : i1
+  %known2 = scalar.ori %known1, %is2 : i1
+  %known6 = scalar.ori %known2, %is6 : i1
+  %known8 = scalar.ori %known6, %is8 : i1
+  %known12 = scalar.ori %known8, %is12 : i1
+  %known13 = scalar.ori %known12, %is13 : i1
+  %known14 = scalar.ori %known13, %is14 : i1
+  %known30 = scalar.ori %known14, %is30 : i1
+  func.return %known30 : i1
+}
+
+func.decl readonly @llm.platform.projection.full_count_rows(%rows: index, %count: buffer) -> (index, index)
+
+template.decl @llm.platform.projection.m256_enabled() -> (i1)
+
+func.decl pure @llm.platform.projection.m256_q4_p256_shape(%K: index, %N: index) -> (i1)
+
+// The wider F16 packet kernel has a measured P512 crossover.
+func.def public pure inline @llm.platform.projection.m256_f16_wide_shape(%rows: index, %k: index, %n: index) -> (i1) {
+  %c512 = index.constant 512 : index
+  %min_k = index.constant 5120 : index
+  %min_n = index.constant 16384 : index
+  %max_width = index.constant 32768 : index
+  %align_k = index.constant 256 : index
+  %align_n = index.constant 128 : index
+  %zero = index.constant 0 : index
+  %rows_ok = index.cmp eq, %rows, %c512 : index
+  %k_min = index.cmp uge, %k, %min_k : index
+  %k_max = index.cmp ule, %k, %max_width : index
+  %k_mod = index.rem %k, %align_k : index
+  %k_aligned = index.cmp eq, %k_mod, %zero : index
+  %k_range = scalar.andi %k_min, %k_max : i1
+  %k_ok = scalar.andi %k_range, %k_aligned : i1
+  %n_min = index.cmp uge, %n, %min_n : index
+  %n_max = index.cmp ule, %n, %max_width : index
+  %n_mod = index.rem %n, %align_n : index
+  %n_aligned = index.cmp eq, %n_mod, %zero : index
+  %n_range = scalar.andi %n_min, %n_max : i1
+  %n_ok = scalar.andi %n_range, %n_aligned : i1
+  %width_ok = scalar.andi %k_ok, %n_ok : i1
+  %eligible = scalar.andi %rows_ok, %width_ok : i1
+  func.return %eligible : i1
+}
+
+// A pair mode binds only the loaders needed by that compiled kernel.
+func.def pure inline @llm.platform.projection.m256_pair_kind(%gate: index, %up: index) -> (index) {
+  %q3 = index.constant 11 : index
+  %q4 = index.constant 12 : index
+  %q5 = index.constant 13 : index
+  %q6 = index.constant 14 : index
+  %iq4_nl = index.constant 20 : index
+  %iq3_s = index.constant 21 : index
+  %iq4_xs = index.constant 23 : index
+  %low = index.min %gate, %up : index
+  %high = index.max %gate, %up : index
+  %low_q3 = index.cmp eq, %low, %q3 : index
+  %low_q4 = index.cmp eq, %low, %q4 : index
+  %low_q5 = index.cmp eq, %low, %q5 : index
+  %low_iq3_s = index.cmp eq, %low, %iq3_s : index
+  %high_q5 = index.cmp eq, %high, %q5 : index
+  %high_q6 = index.cmp eq, %high, %q6 : index
+  %high_iq4_nl = index.cmp eq, %high, %iq4_nl : index
+  %high_iq4_xs = index.cmp eq, %high, %iq4_xs : index
+  %q4_pair = scalar.ori %high_q5, %high_iq4_xs : i1
+  %q4_mixed = scalar.andi %low_q4, %q4_pair : i1
+  %q5_iq4 = scalar.andi %low_q5, %high_iq4_xs : i1
+  %standard = scalar.ori %q4_mixed, %q5_iq4 : i1
+  %q3_iq4 = scalar.andi %low_q3, %high_iq4_xs : i1
+  %q5_q6 = scalar.andi %low_q5, %high_q6 : i1
+  %q5_iq4_nl = scalar.andi %low_q5, %high_iq4_nl : i1
+  %iq3_iq4 = scalar.andi %low_iq3_s, %high_iq4_xs : i1
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %two = index.constant 2 : index
+  %three = index.constant 3 : index
+  %four = index.constant 4 : index
+  %five = index.constant 5 : index
+  %mode5 = scf.select %iq3_iq4, %five, %zero : index
+  %mode4 = scf.select %q5_iq4_nl, %four, %mode5 : index
+  %mode3 = scf.select %q5_q6, %three, %mode4 : index
+  %mode2 = scf.select %q3_iq4, %two, %mode3 : index
+  %mode = scf.select %standard, %one, %mode2 : index
+  func.return %mode : index
+}
+
+template.decl @llm.platform.projection.launch_m256_f16_pair(%kind: index, %launch_rows: index, %rows: index, %K: index, %N: index, %gt: index, %ut: index, %GB: index, %UB: index, %x: buffer, %scales: buffer, %w: view<[%GB]xi8>, %w2: view<[%UB]xi8>, %out: buffer)
+
+template.def<@llm.platform.projection.launch_m256_f16_pair> @llm_platform_launch_m256_f16_pair(%kind: index, %launch_rows: index, %rows: index, %K: index, %N: index, %gt: index, %ut: index, %GB: index, %UB: index, %x: buffer, %scales: buffer, %w: view<[%GB]xi8>, %w2: view<[%UB]xi8>, %out: buffer) where [eq(%kind, 1)] {
+  %gate_stride = template.apply<@ggml.qk.row_bytes>(%gt, %K) : (index, index) -> (offset)
+  %up_stride = template.apply<@ggml.qk.row_bytes>(%ut, %K) : (index, index) -> (offset)
+  kernel.launch @llm.platform.paired_projection.mixed_m256[%launch_rows, %N](%gt, %ut, %gate_stride, %up_stride, %rows, %K, %N, %x, %scales, %w, %w2, %out) : [index, index](index, index, offset, offset, index, index, index, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+  template.return
+}
+
+template.def<@llm.platform.projection.launch_m256_f16_pair> @llm_platform_launch_m256_f16_pair_q3_iq4_xs(%kind: index, %launch_rows: index, %rows: index, %K: index, %N: index, %gt: index, %ut: index, %GB: index, %UB: index, %x: buffer, %scales: buffer, %w: view<[%GB]xi8>, %w2: view<[%UB]xi8>, %out: buffer) where [eq(%kind, 2)] {
+  %gate_stride = template.apply<@ggml.qk.row_bytes>(%gt, %K) : (index, index) -> (offset)
+  %up_stride = template.apply<@ggml.qk.row_bytes>(%ut, %K) : (index, index) -> (offset)
+  kernel.launch @llm.platform.paired_projection.mixed_m256_q3_iq4_xs[%launch_rows, %N](%gt, %ut, %gate_stride, %up_stride, %rows, %K, %N, %x, %scales, %w, %w2, %out) : [index, index](index, index, offset, offset, index, index, index, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+  template.return
+}
+
+template.def<@llm.platform.projection.launch_m256_f16_pair> @llm_platform_launch_m256_f16_pair_q5_q6(%kind: index, %launch_rows: index, %rows: index, %K: index, %N: index, %gt: index, %ut: index, %GB: index, %UB: index, %x: buffer, %scales: buffer, %w: view<[%GB]xi8>, %w2: view<[%UB]xi8>, %out: buffer) where [eq(%kind, 3)] {
+  %gate_stride = template.apply<@ggml.qk.row_bytes>(%gt, %K) : (index, index) -> (offset)
+  %up_stride = template.apply<@ggml.qk.row_bytes>(%ut, %K) : (index, index) -> (offset)
+  kernel.launch @llm.platform.paired_projection.mixed_m256_q5_q6[%launch_rows, %N](%gt, %ut, %gate_stride, %up_stride, %rows, %K, %N, %x, %scales, %w, %w2, %out) : [index, index](index, index, offset, offset, index, index, index, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+  template.return
+}
+
+template.def<@llm.platform.projection.launch_m256_f16_pair> @llm_platform_launch_m256_f16_pair_iq4_nl_q5(%kind: index, %launch_rows: index, %rows: index, %K: index, %N: index, %gt: index, %ut: index, %GB: index, %UB: index, %x: buffer, %scales: buffer, %w: view<[%GB]xi8>, %w2: view<[%UB]xi8>, %out: buffer) where [eq(%kind, 4)] {
+  %gate_stride = template.apply<@ggml.qk.row_bytes>(%gt, %K) : (index, index) -> (offset)
+  %up_stride = template.apply<@ggml.qk.row_bytes>(%ut, %K) : (index, index) -> (offset)
+  kernel.launch @llm.platform.paired_projection.mixed_m256_iq4_nl_q5[%launch_rows, %N](%gt, %ut, %gate_stride, %up_stride, %rows, %K, %N, %x, %scales, %w, %w2, %out) : [index, index](index, index, offset, offset, index, index, index, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+  template.return
+}
+
+template.def<@llm.platform.projection.launch_m256_f16_pair> @llm_platform_launch_m256_f16_pair_iq3_s_iq4_xs(%kind: index, %launch_rows: index, %rows: index, %K: index, %N: index, %gt: index, %ut: index, %GB: index, %UB: index, %x: buffer, %scales: buffer, %w: view<[%GB]xi8>, %w2: view<[%UB]xi8>, %out: buffer) where [eq(%kind, 5)] {
+  %gate_stride = template.apply<@ggml.qk.row_bytes>(%gt, %K) : (index, index) -> (offset)
+  %up_stride = template.apply<@ggml.qk.row_bytes>(%ut, %K) : (index, index) -> (offset)
+  kernel.launch @llm.platform.paired_projection.mixed_m256_iq3_s_iq4_xs[%launch_rows, %N](%gt, %ut, %gate_stride, %up_stride, %rows, %K, %N, %x, %scales, %w, %w2, %out) : [index, index](index, index, offset, offset, index, index, index, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+  template.return
+}
+
+template.decl @llm.platform.paired_projection_store(%C: index, %P: index, %K: index, %N: index, %gt: index, %ut: index, %GB: index, %UB: index, %count: buffer, %input: buffer, %scales: buffer, %gate: view<[%GB]xi8>, %up: view<[%UB]xi8>, %output: buffer)
+
+template.def<@llm.platform.paired_projection_store> @llm_platform_paired_projection_store(%C: index, %P: index, %K: index, %N: index, %gt: index, %ut: index, %GB: index, %UB: index, %count: buffer, %input: buffer, %scales: buffer, %gate: view<[%GB]xi8>, %up: view<[%UB]xi8>, %output: buffer) {
+  %enabled = template.apply<@llm.platform.projection.m256_enabled>() : () -> (i1)
+  %zero = index.constant 0 : index
+  %rows = index.constant 512 : index
+  %q4k = index.constant 12 : index
+  %inner_tile = index.constant 256 : index
+  %outer_tile = index.constant 64 : index
+  %max_width = index.constant 32768 : index
+  %c_ok = index.cmp eq, %C, %rows : index
+  %p_ok = index.cmp eq, %P, %rows : index
+  %g_ok = index.cmp eq, %gt, %q4k : index
+  %u_ok = index.cmp eq, %ut, %q4k : index
+  %k_rem = index.rem %K, %inner_tile : index
+  %n_rem = index.rem %N, %outer_tile : index
+  %k_align = index.cmp eq, %k_rem, %zero : index
+  %n_align = index.cmp eq, %n_rem, %zero : index
+  %k_lo = index.cmp uge, %K, %inner_tile : index
+  %n_lo = index.cmp uge, %N, %outer_tile : index
+  %k_hi = index.cmp ule, %K, %max_width : index
+  %n_hi = index.cmp ule, %N, %max_width : index
+  %k_range = scalar.andi %k_lo, %k_hi : i1
+  %n_range = scalar.andi %n_lo, %n_hi : i1
+  %k_ok = scalar.andi %k_range, %k_align : i1
+  %n_ok = scalar.andi %n_range, %n_align : i1
+  %shape = scalar.andi %k_ok, %n_ok : i1
+  %full = scalar.andi %c_ok, %p_ok : i1
+  %q4_pair = scalar.andi %g_ok, %u_ok : i1
+  %packet = scalar.andi %full, %q4_pair : i1
+  %eligible = scalar.andi %shape, %packet : i1
+  %donor = scalar.andi %enabled, %eligible : i1
+  %packed_kind = func.call pure @llm.platform.projection.m256_pair_kind(%gt, %ut) : (index, index) -> (index)
+  %has_packet = index.cmp ne, %packed_kind, %zero : index
+  %wide = func.call pure @llm.platform.projection.m256_f16_wide_shape(%C, %K, %N) : (index, index, index) -> (i1)
+  %wide_padded = scalar.andi %wide, %p_ok : i1
+  %enabled_shape = scalar.andi %enabled, %wide_padded : i1
+  %mixed = scalar.andi %has_packet, %enabled_shape : i1
+  %use_m256 = scalar.ori %donor, %mixed : i1
+  scf.if %use_m256 {
+    %full_rows, %fallback_rows = func.call readonly @llm.platform.projection.full_count_rows(%P, %count) : (index, buffer) -> (index, index)
+    scf.if %mixed {
+      template.apply<@llm.platform.projection.launch_m256_f16_pair>(%packed_kind, %full_rows, %P, %K, %N, %gt, %ut, %GB, %UB, %input, %scales, %gate, %up, %output) : (index, index, index, index, index, index, index, index, index, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+    } else {
+      kernel.launch @llm.platform.paired_projection.donor_m256[%full_rows, %N](%P, %K, %N, %input, %scales, %gate, %up, %output) : [index, index](index, index, index, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+    }
+    kernel.launch @llm.platform.paired_projection[%gt, %ut, %C, %fallback_rows, %K, %N](%gt, %ut, %C, %P, %K, %N, %count, %input, %scales, %gate, %up, %output) : [index, index, index, index, index, index](index, index, index, index, index, index, buffer, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+  } else {
+    %local = func.call pure @llm.platform.paired_local_m128(%gt, %ut, %C, %P, %K, %N) : (index, index, index, index, index, index) -> (i1)
+    scf.if %local {
+      %m = index.constant 128 : index
+      %tn = index.constant 64 : index
+      kernel.launch @llm.platform.paired_projection.local_m128[%gt, %ut, %m, %tn, %C, %P, %K, %N](%gt, %ut, %m, %tn, %C, %P, %K, %N, %count, %input, %scales, %gate, %up, %output) : [index, index, index, index, index, index, index, index](index, index, index, index, index, index, index, index, buffer, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+    } else {
+      kernel.launch @llm.platform.paired_projection[%gt, %ut, %C, %P, %K, %N](%gt, %ut, %C, %P, %K, %N, %count, %input, %scales, %gate, %up, %output) : [index, index, index, index, index, index](index, index, index, index, index, index, buffer, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+    }
+  }
+  template.return
+}
+
+template.def<@llm.platform.paired_projection_store> priority(20) @llm_platform_paired_projection_store_full_m128(%C: index, %P: index, %K: index, %N: index, %gt: index, %ut: index, %GB: index, %UB: index, %count: buffer, %input: buffer, %scales: buffer, %gate: view<[%GB]xi8>, %up: view<[%UB]xi8>, %output: buffer) where [eq(%C, %P), eq(%P, 256), range(%N, 64, 32768), multiple_of(%N, 64), range(%K, 64, 32768), multiple_of(%K, 64)] {
+  %enabled = template.apply<@llm.platform.projection.m256_enabled>() : () -> (i1)
+  %shape = func.call pure @llm.platform.projection.m256_q4_p256_shape(%K, %N) : (index, index) -> (i1)
+  %q4k = index.constant 12 : index
+  %q4_gate = index.cmp eq, %gt, %q4k : index
+  %q4_up = index.cmp eq, %ut, %q4k : index
+  %q4_pair = scalar.andi %q4_gate, %q4_up : i1
+  %eligible = scalar.andi %shape, %q4_pair : i1
+  %donor = scalar.andi %enabled, %eligible : i1
+  scf.if %donor {
+    %full_rows, %fallback_rows = func.call readonly @llm.platform.projection.full_count_rows(%P, %count) : (index, buffer) -> (index, index)
+    kernel.launch @llm.platform.paired_projection.donor_m256[%full_rows, %N](%P, %K, %N, %input, %scales, %gate, %up, %output) : [index, index](index, index, index, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+    kernel.launch @llm.platform.paired_projection[%gt, %ut, %C, %fallback_rows, %K, %N](%gt, %ut, %C, %P, %K, %N, %count, %input, %scales, %gate, %up, %output) : [index, index, index, index, index, index](index, index, index, index, index, index, buffer, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+  } else {
+    %local = func.call pure @llm.platform.paired_local_m128(%gt, %ut, %C, %P, %K, %N) : (index, index, index, index, index, index) -> (i1)
+    scf.if %local {
+      %m = index.constant 128 : index
+      %tn = index.constant 64 : index
+      kernel.launch @llm.platform.paired_projection.local_m128[%gt, %ut, %m, %tn, %C, %P, %K, %N](%gt, %ut, %m, %tn, %C, %P, %K, %N, %count, %input, %scales, %gate, %up, %output) : [index, index, index, index, index, index, index, index](index, index, index, index, index, index, index, index, buffer, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+    } else {
+      %gate_fast = func.call pure @llm.platform.projection.m128_fast_codec(%gt) : (index) -> (i1)
+      %up_fast = func.call pure @llm.platform.projection.m128_fast_codec(%ut) : (index) -> (i1)
+      %fast = scalar.andi %gate_fast, %up_fast : i1
+      scf.if %fast {
+        %full_rows, %fallback_rows = func.call readonly @llm.platform.projection.full_count_rows(%P, %count) : (index, buffer) -> (index, index)
+        kernel.launch @llm.platform.paired_projection.full_m128[%gt, %ut, %C, %full_rows, %K, %N](%gt, %ut, %C, %P, %K, %N, %count, %input, %scales, %gate, %up, %output) : [index, index, index, index, index, index](index, index, index, index, index, index, buffer, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+        kernel.launch @llm.platform.paired_projection[%gt, %ut, %C, %fallback_rows, %K, %N](%gt, %ut, %C, %P, %K, %N, %count, %input, %scales, %gate, %up, %output) : [index, index, index, index, index, index](index, index, index, index, index, index, buffer, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+      } else {
+        kernel.launch @llm.platform.paired_projection[%gt, %ut, %C, %P, %K, %N](%gt, %ut, %C, %P, %K, %N, %count, %input, %scales, %gate, %up, %output) : [index, index, index, index, index, index](index, index, index, index, index, index, buffer, buffer, buffer, view<[%GB]xi8>, view<[%UB]xi8>, buffer)
+      }
+    }
+  }
+  template.return
+}
+
+// Literal selected-region binding keeps early materialization independent of
+// unresolved experimental tile parameters, with the same scored launch ABI.
+kernel.def target(@llm.platform.target.wave32) @llm.platform.paired_projection.local_m128(%gt: index, %ut: index, %M: index, %TN: index, %C: index, %P: index, %K: index, %N: index) {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  %rt = index.div %P, %M : index
+  %nt = index.div %N, %TN : index
+  kernel.launch.config workgroups(%nt, %rt, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%gt_arg: index, %ut_arg: index, %M_arg: index, %TN_arg: index, %C_arg: index, %P_arg: index, %K_arg: index, %N_arg: index, %count: buffer, %input: buffer, %scales: buffer, %gate: buffer, %up: buffer, %output: buffer) {
+  %gt = index.constant 12 : index
+  %ut = index.constant 12 : index
+  %M = index.constant 128 : index
+  %TN = index.constant 64 : index
+  %C = index.constant 128 : index
+  %P = index.constant 128 : index
+  %K = index.constant 1024 : index
+  %N = index.constant 3072 : index
+  %binding = index.constant 1 : index
+  %epilogue = index.constant 0 : index
+  %reject = index.constant 1 : index
+  %products = index.constant 2 : index
+  %depth = index.constant 1 : index
+  %factor = index.constant 4 : index
+  %ordinary = index.constant 0 : index
+  %gb = template.apply<@ggml.qk.row_bytes>(%gt, %K) : (index, index) -> (offset)
+  %ub = template.apply<@ggml.qk.row_bytes>(%ut, %K) : (index, index) -> (offset)
+  template.apply<@llm.platform.projection.scaled_f16.panel_epilogue_product_store_bound>(%binding, %reject, %epilogue, %products, %gt, %ut, %depth, %factor, %ordinary, %M, %TN, %C, %P, %K, %N, %gb, %ub, %count, %input, %scales, %gate, %up, %output, %output) : (index, index, index, index, index, index, index, index, index, index, index, index, index, index, index, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+// Shared Loom-fun M256 Q4_K schedule from the following program/llm.loom files.
+// Llama-3.1-8B: 3700c5a5b528f61475d123e09176db2db6755ee8.
+// Qwen2.5-1.5B: db22f779bd2eb1dcc5aacceb2ef91e6919ad2fe3.
+// The preparation and consumption already use the donor's scaled F16 inputs
+// and activated F32 outputs. This specialization keeps the donor's staging,
+// two weight streams, WMMA loop and SwiGLU epilogue together.
+target.decl @llm.platform.target.tuned_wave32
+
+func.decl readonly @llm.platform.projection.q4_m256_prefetch(%weight: buffer, %row: offset, %column: index) -> (vector<4xi32>, vector<4xi32>)
+
+func.decl @llm.platform.projection.q4_m256_decode(%column: index, %header: vector<4xi32>, %packed: vector<4xi32>) -> (vector<16xf16>)
+
+template.decl @llm.platform.projection.m256_accumulate_k64(%rhs_height: index, %rhs_c2: index, %rhs_c3: index, %x_stage_view: view<256x72xf16>, %w_wave_view: view<[%rhs_height]x72xf16>, %wave_row: index, %wave_row1: index, %wave_row2: index, %wave_row3: index, %i0r0c0: vector<8xf32>, %i0r0c1: vector<8xf32>, %i0r0c2: vector<8xf32>, %i0r0c3: vector<8xf32>, %i0r1c0: vector<8xf32>, %i0r1c1: vector<8xf32>, %i0r1c2: vector<8xf32>, %i0r1c3: vector<8xf32>, %i0r2c0: vector<8xf32>, %i0r2c1: vector<8xf32>, %i0r2c2: vector<8xf32>, %i0r2c3: vector<8xf32>, %i0r3c0: vector<8xf32>, %i0r3c1: vector<8xf32>, %i0r3c2: vector<8xf32>, %i0r3c3: vector<8xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>)
+
+func.def inline @llm.platform.projection.m256_activation(%gelu: i1, %value: vector<8xf32>) -> (vector<8xf32>) {
+  %out = scf.if %gelu -> (vector<8xf32>) {
+    %square = vector.mulf %value, %value : vector<8xf32>
+    %cube = vector.mulf %square, %value : vector<8xf32>
+    %cubic = vector.splatf 0.044714999999999998 : vector<8xf32>
+    %slope = vector.splatf 1.5957691216057308 : vector<8xf32>
+    %pre = vector.fmaf %cube, %cubic, %value : vector<8xf32>
+    %arg = vector.mulf %pre, %slope : vector<8xf32>
+    %sigmoid = vector.logisticf<afn> %arg : vector<8xf32>
+    %gated = vector.mulf %value, %sigmoid : vector<8xf32>
+    scf.yield %gated : vector<8xf32>
+  } else {
+    %gated = vector.siluf<afn> %value : vector<8xf32>
+    scf.yield %gated : vector<8xf32>
+  }
+  func.return %out : vector<8xf32>
+}
+
+func.def inline @llm.platform.projection.m256_reject(%reject: buffer) {
+  %origin = index.constant 0 : offset
+  %flag = buffer.view %reject[%origin] : buffer -> view<1xi32>
+  %one = scalar.constant 1 : i32
+  %prev = view.atomic.rmw<addi> %one, %flag[0] {ordering = acq_rel, scope = device} : i32, view<1xi32> -> i32
+  func.return
+}
+
+// The full-tile MMA loop is shared by the existing F32 schedule and the
+// checked F16 handoff. Guard the unit-scale band before the down projection.
+func.def inline @llm.platform.projection.m256_load_mixed_f16(%tag: index, %weight: buffer, %origin: offset, %column: index) -> (vector<16xf16>) {
+  %q4 = index.constant 12 : index
+  %q5 = index.constant 13 : index
+  %iq4 = index.constant 23 : index
+  %is_q4 = index.cmp eq, %tag, %q4 : index
+  %result = scf.if %is_q4 -> (vector<16xf16>) {
+    %decoded = template.apply<@ggml.qk.f16_fma16>(%q4, %weight, %origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+    scf.yield %decoded : vector<16xf16>
+  } else {
+    %is_q5 = index.cmp eq, %tag, %q5 : index
+    %rest = scf.if %is_q5 -> (vector<16xf16>) {
+      %decoded = template.apply<@ggml.qk.f16_fma16>(%q5, %weight, %origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+      scf.yield %decoded : vector<16xf16>
+    } else {
+      %decoded = template.apply<@ggml.qk.f16_fma16>(%iq4, %weight, %origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+      scf.yield %decoded : vector<16xf16>
+    }
+    scf.yield %rest : vector<16xf16>
+  }
+  func.return %result : vector<16xf16>
+}
+
+// Keep each fixed codec pair isolated so unused packet loaders are never
+// materialized in its device body.
+template.decl @llm.platform.projection.m256_pair_packet(%kind: index, %tag: index, %weight: buffer, %origin: offset, %column: index) -> (vector<16xf16>)
+
+template.def<@llm.platform.projection.m256_pair_packet> device @llm_platform_m256_pair_packet_standard(%kind: index, %tag: index, %weight: buffer, %origin: offset, %column: index) -> (vector<16xf16>) where [eq(%kind, 1)] {
+  %packet = func.call @llm.platform.projection.m256_load_mixed_f16(%tag, %weight, %origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+  template.return %packet : vector<16xf16>
+}
+
+template.decl @llm.platform.projection.m256_fixed_pair_packet(%first: index, %second: index, %tag: index, %weight: buffer, %origin: offset, %column: index) -> (vector<16xf16>)
+
+template.def<@llm.platform.projection.m256_fixed_pair_packet> device @llm_platform_m256_fixed_pair_packet(%first: index, %second: index, %tag: index, %weight: buffer, %origin: offset, %column: index) -> (vector<16xf16>) {
+  %use_first = index.cmp eq, %tag, %first : index
+  %decoded = scf.if %use_first -> (vector<16xf16>) {
+    %first_packet = template.apply<@ggml.qk.f16_fma16>(%first, %weight, %origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+    scf.yield %first_packet : vector<16xf16>
+  } else {
+    %second_packet = template.apply<@ggml.qk.f16_fma16>(%second, %weight, %origin, %column) : (index, buffer, offset, index) -> (vector<16xf16>)
+    scf.yield %second_packet : vector<16xf16>
+  }
+  template.return %decoded : vector<16xf16>
+}
+
+template.def<@llm.platform.projection.m256_pair_packet> device @llm_platform_m256_pair_packet_q3_iq4_xs(%kind: index, %tag: index, %weight: buffer, %origin: offset, %column: index) -> (vector<16xf16>) where [eq(%kind, 2)] {
+  %first = index.constant 11 : index
+  %second = index.constant 23 : index
+  %packet = template.apply<@llm.platform.projection.m256_fixed_pair_packet>(%first, %second, %tag, %weight, %origin, %column) : (index, index, index, buffer, offset, index) -> (vector<16xf16>)
+  template.return %packet : vector<16xf16>
+}
+
+template.def<@llm.platform.projection.m256_pair_packet> device @llm_platform_m256_pair_packet_q5_q6(%kind: index, %tag: index, %weight: buffer, %origin: offset, %column: index) -> (vector<16xf16>) where [eq(%kind, 3)] {
+  %first = index.constant 13 : index
+  %second = index.constant 14 : index
+  %packet = template.apply<@llm.platform.projection.m256_fixed_pair_packet>(%first, %second, %tag, %weight, %origin, %column) : (index, index, index, buffer, offset, index) -> (vector<16xf16>)
+  template.return %packet : vector<16xf16>
+}
+
+template.def<@llm.platform.projection.m256_pair_packet> device @llm_platform_m256_pair_packet_iq4_nl_q5(%kind: index, %tag: index, %weight: buffer, %origin: offset, %column: index) -> (vector<16xf16>) where [eq(%kind, 4)] {
+  %first = index.constant 20 : index
+  %second = index.constant 13 : index
+  %packet = template.apply<@llm.platform.projection.m256_fixed_pair_packet>(%first, %second, %tag, %weight, %origin, %column) : (index, index, index, buffer, offset, index) -> (vector<16xf16>)
+  template.return %packet : vector<16xf16>
+}
+
+template.def<@llm.platform.projection.m256_pair_packet> device @llm_platform_m256_pair_packet_iq3_s_iq4_xs(%kind: index, %tag: index, %weight: buffer, %origin: offset, %column: index) -> (vector<16xf16>) where [eq(%kind, 5)] {
+  %first = index.constant 21 : index
+  %second = index.constant 23 : index
+  %packet = template.apply<@llm.platform.projection.m256_fixed_pair_packet>(%first, %second, %tag, %weight, %origin, %column) : (index, index, index, buffer, offset, index) -> (vector<16xf16>)
+  template.return %packet : vector<16xf16>
+}
+
+// Preserve the raw Q4 carry. F16 loads share the two packed register
+// groups through the same K64 staging and accumulation loops.
+template.decl @llm.platform.projection.m256_prefetch_pair_weight(%kind: index, %tag: index, %weight: buffer, %row: offset, %column: index) -> (vector<4xi32>, vector<4xi32>)
+
+template.def<@llm.platform.projection.m256_prefetch_pair_weight> device @llm_platform_m256_prefetch_raw_q4(%kind: index, %tag: index, %weight: buffer, %row: offset, %column: index) -> (vector<4xi32>, vector<4xi32>) where [eq(%kind, 0)] {
+  %header, %packed = func.call readonly @llm.platform.projection.q4_m256_prefetch(%weight, %row, %column) : (buffer, offset, index) -> (vector<4xi32>, vector<4xi32>)
+  template.return %header, %packed : vector<4xi32>, vector<4xi32>
+}
+
+template.def<@llm.platform.projection.m256_prefetch_pair_weight> device @llm_platform_m256_prefetch_f16(%kind: index, %tag: index, %weight: buffer, %row: offset, %column: index) -> (vector<4xi32>, vector<4xi32>) where [range(%kind, 1, 5)] {
+  %decoded = template.apply<@llm.platform.projection.m256_pair_packet>(%kind, %tag, %weight, %row, %column) : (index, index, buffer, offset, index) -> (vector<16xf16>)
+  %words = vector.bitcast %decoded : vector<16xf16> to vector<8xi32>
+  %lower = vector.slice %words[0] : vector<8xi32> -> vector<4xi32>
+  %upper = vector.slice %words[4] : vector<8xi32> -> vector<4xi32>
+  template.return %lower, %upper : vector<4xi32>, vector<4xi32>
+}
+
+func.def inline @llm.platform.projection.m256_decode_pair_weight(%mixed: i1, %column: index, %first: vector<4xi32>, %second: vector<4xi32>) -> (vector<16xf16>) {
+  %value = scf.if %mixed -> (vector<16xf16>) {
+    %words = vector.concat<0> %first, %second : vector<4xi32>, vector<4xi32> -> vector<8xi32>
+    %decoded = vector.bitcast %words : vector<8xi32> to vector<16xf16>
+    scf.yield %decoded : vector<16xf16>
+  } else {
+    %decoded = func.call @llm.platform.projection.q4_m256_decode(%column, %first, %second) : (index, vector<4xi32>, vector<4xi32>) -> (vector<16xf16>)
+    scf.yield %decoded : vector<16xf16>
+  }
+  func.return %value : vector<16xf16>
+}
+
+template.decl @llm.platform.projection.m256_body(%kind: index, %gt: index, %ut: index, %gate_stride: offset, %up_stride: offset, %direct: i1, %gelu: i1, %rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer, %factors: buffer, %reject: buffer)
+
+template.def<@llm.platform.projection.m256_body> device @llm_platform_projection_m256_body(%kind: index, %gt: index, %ut: index, %gate_stride: offset, %up_stride: offset, %direct: i1, %gelu: i1, %rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer, %factors: buffer, %reject: buffer) {
+  %ordinary = index.constant 0 : index
+  %mixed = index.cmp ne, %kind, %ordinary : index
+  %rows = index.assume %rows_arg [range(%rows_arg, 256, 8192), multiple_of(%rows_arg, 256)] : index
+  %k = index.assume %k_arg [range(%k_arg, 256, 65536), multiple_of(%k_arg, 256)] : index
+  %n = index.assume %n_arg [range(%n_arg, 64, 262144), multiple_of(%n_arg, 64)] : index
+  %origin = index.constant 0 : offset
+  %two = index.constant 2 : offset
+  %sixteen = index.constant 16 : offset
+  %four = index.constant 4 : offset
+  %block_bytes = index.constant 144 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c16 = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %c64 = index.constant 64 : index
+  %c128 = index.constant 128 : index
+  %c256 = index.constant 256 : index
+  %tn = index.constant 64 : index
+  %c144_off = index.constant 144 : offset
+  %row_tile_count = index.div %rows, %c256 : index
+  %out_tile_count = index.div %n, %tn : index
+  %row_group_id = kernel.workgroup.id<y> : index
+  %out_group_id = kernel.workgroup.id<x> : index
+  %row_group = index.assume %row_group_id [lt(%row_group_id, %row_tile_count)] : index
+  %out_group = index.assume %out_group_id [lt(%out_group_id, %out_tile_count)] : index
+  %workitem_id = kernel.workitem.id<x> : index
+  %workitem = index.assume %workitem_id [range(%workitem_id, 0, 255)] : index
+  %subgroup = kernel.subgroup.id : index
+  %bounded_subgroup = index.assume %subgroup [range(%subgroup, 0, 7)] : index
+  %lane = kernel.subgroup.lane.id : index
+  %lane_row = index.rem %lane, %c16 : index
+  %wave_row_group = index.div %bounded_subgroup, %c2 : index
+  %wave_col_group = index.rem %bounded_subgroup, %c2 : index
+  %wave_row_value = index.mul %wave_row_group, %c64 : index
+  %wave_row = index.assume %wave_row_value [range(%wave_row_value, 0, 192)] : index
+  %wave_row1_c = index.constant 16 : index
+  %wave_row1 = index.add %wave_row, %wave_row1_c : index
+  %wave_row2_c = index.constant 32 : index
+  %wave_row2 = index.add %wave_row, %wave_row2_c : index
+  %wave_row3_c = index.constant 48 : index
+  %wave_row3 = index.add %wave_row, %wave_row3_c : index
+  %wave_cols = index.constant 32 : index
+  %wave_col_value = index.mul %wave_col_group, %wave_cols : index
+  %wave_col = index.assume %wave_col_value [range(%wave_col_value, 0, 32)] : index
+  %row_origin = index.mul %row_group, %c256 : index
+  %out_origin = index.mul %out_group, %tn : index
+  %blocks = index.div %k, %c256 : index
+  %q4_stride = index.scale %blocks, %block_bytes : index, offset -> offset
+  %x_view = buffer.view %x[%origin] : buffer -> view<[%rows]x[%k]xf16>
+  %s_view = buffer.view %scales[%origin] : buffer -> view<[%rows]x2xf32>
+  %skip_tid0 = kernel.workitem.id<x> : index
+  %skip_tid = index.assume %skip_tid0 [range(%skip_tid0, 0, 511)] : index
+  %skip_tm = index.constant 256 : index
+  %skip_in = index.cmp ult, %skip_tid, %skip_tm : index
+  %skip_row = index.add %row_origin, %skip_tid : index
+  %skip_rc = scf.select %skip_in, %skip_row, %row_origin : index
+  %tile_row = index.assume %skip_rc [lt(%skip_rc, %rows)] : index
+  %tile_scale = view.load %s_view[%tile_row, %c0] : view<[%rows]x2xf32> -> f32
+  %tile_abs = scalar.absf %tile_scale : f32
+  %tile_any = kernel.workgroup.reduce<maxnumf> %tile_abs : f32
+  %no_scale = scalar.constant 0.0 : f32
+  %tile_live = scalar.cmpf one, %tile_any, %no_scale : f32
+  scf.if %direct {
+    %first_column = index.cmp eq, %out_group, %c0 : index
+    scf.if %first_column {
+      %out_factors = buffer.view %factors[%origin] : buffer -> view<[%rows]x2xf32>
+      %unit = scalar.constant 1.0 : f32
+      view.store %unit, %out_factors[%tile_row, %c0] : f32, view<[%rows]x2xf32>
+      view.store %unit, %out_factors[%tile_row, %c1] : f32, view<[%rows]x2xf32>
+    }
+  }
+  scf.if %tile_live {
+    %x_bytes = index.constant 36864 : offset
+    %x_stage = buffer.alloca<workgroup> align(16) %x_bytes : buffer
+    %x_stage_view = buffer.view %x_stage[%origin] : buffer -> view<256x72xf16>
+    %w_bytes = index.constant 18432 : offset
+    %w_stage = buffer.alloca<workgroup> align(16) %w_bytes : buffer
+    %w_stage_view = buffer.view %w_stage[%origin] : buffer -> view<128x72xf16>
+    %x_stage_row = index.div %workitem, %c2 : index
+    %x_stage_row1 = index.add %x_stage_row, %c128 : index
+    %x_half = index.rem %workitem, %c2 : index
+    %x_stage_col = index.mul %x_half, %c32 : index
+    %x_row_value = index.add %row_origin, %x_stage_row : index
+    %x_row = index.assume %x_row_value [lt(%x_row_value, %rows)] : index
+    %x_row1_value = index.add %x_row, %c128 : index
+    %x_row1 = index.assume %x_row1_value [lt(%x_row1_value, %rows)] : index
+    %stage_row = index.div %workitem, %c2 : index
+    %stage_ks = index.rem %workitem, %c2 : index
+    %stage_col = index.mul %stage_ks, %c32 : index
+    %stage_col1 = index.add %stage_col, %c16 : index
+    %half_tw = index.constant 64 : index
+    %w_is_up = index.cmp uge, %stage_row, %half_tw : index
+    %w_local_up = index.sub %stage_row, %half_tw : index
+    %w_local = scf.select %w_is_up, %w_local_up, %stage_row : index
+    %w_out_row_value = index.add %out_origin, %w_local : index
+    %wsel = scf.select %w_is_up, %w2, %w : buffer
+    %w_out_row = index.assume %w_out_row_value [lt(%w_out_row_value, %n)] : index
+    %mixed_stride = scf.select %w_is_up, %up_stride, %gate_stride : offset
+    %row_bytes = scf.select %mixed, %mixed_stride, %q4_stride : offset
+    %w_tag = scf.select %w_is_up, %ut, %gt : index
+    %w_row_origin = index.scale %w_out_row, %row_bytes : index, offset -> offset
+    %zero8 = vector.splatf 0.0 : vector<8xf32>
+    %init = vector.fragment<init> %zero8 shape [%c16, %c16] : vector<8xf32>
+    %k_steps = index.div %k, %c64 : index
+    %wb_row = index.add %wave_col, %lane_row : index
+    %wb_off = index.scale %wb_row, %c144_off : index, offset -> offset
+    %rhs_height = index.constant 81 : index
+    %rhs_c3 = index.constant 80 : index
+    %w_wave_view = buffer.view %w_stage[%wb_off] : buffer -> view<81x72xf16>
+    %dqap_header, %dqap_packed = template.apply<@llm.platform.projection.m256_prefetch_pair_weight>(%kind, %w_tag, %wsel, %w_row_origin, %stage_col) : (index, index, buffer, offset, index) -> (vector<4xi32>, vector<4xi32>)
+    %dqbp_header, %dqbp_packed = template.apply<@llm.platform.projection.m256_prefetch_pair_weight>(%kind, %w_tag, %wsel, %w_row_origin, %stage_col1) : (index, index, buffer, offset, index) -> (vector<4xi32>, vector<4xi32>)
+    %x_colp = index.add %c0, %x_stage_col : index
+    %x_rawp = vector.load %x_view[%x_row, %x_colp] : view<[%rows]x[%k]xf16> -> vector<32xf16>
+    %x_rawp1 = vector.load %x_view[%x_row1, %x_colp] : view<[%rows]x[%k]xf16> -> vector<32xf16>
+    %o0r0c0, %o0r0c1, %o0r1c0, %o0r1c1, %o0r2c0, %o0r2c1, %o0r3c0, %o0r3c1, %o1r0c0, %o1r0c1, %o1r1c0, %o1r1c1, %o1r2c0, %o1r2c1, %o1r3c0, %o1r3c1, %unused_0, %unused_1, %unused_2, %unused_3, %unused_4, %unused_5 = scf.for %step = [%c0 to %k_steps step %c1](%i0r0c0 = %init : vector<8xf32>, %i0r0c1 = %init : vector<8xf32>, %i0r1c0 = %init : vector<8xf32>, %i0r1c1 = %init : vector<8xf32>, %i0r2c0 = %init : vector<8xf32>, %i0r2c1 = %init : vector<8xf32>, %i0r3c0 = %init : vector<8xf32>, %i0r3c1 = %init : vector<8xf32>, %i1r0c0 = %init : vector<8xf32>, %i1r0c1 = %init : vector<8xf32>, %i1r1c0 = %init : vector<8xf32>, %i1r1c1 = %init : vector<8xf32>, %i1r2c0 = %init : vector<8xf32>, %i1r2c1 = %init : vector<8xf32>, %i1r3c0 = %init : vector<8xf32>, %i1r3c1 = %init : vector<8xf32>, %cr_dqa_header = %dqap_header : vector<4xi32>, %cr_dqa_packed = %dqap_packed : vector<4xi32>, %cr_dqb_header = %dqbp_header : vector<4xi32>, %cr_dqb_packed = %dqbp_packed : vector<4xi32>, %cr_x = %x_rawp : vector<32xf16>, %cr_x1 = %x_rawp1 : vector<32xf16>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<4xi32>, vector<4xi32>, vector<4xi32>, vector<4xi32>, vector<32xf16>, vector<32xf16>) {
+      %k_origin = index.mul %step, %c64 : index
+      vector.store %cr_x, %x_stage_view[%x_stage_row, %x_stage_col] : vector<32xf16>, view<256x72xf16>
+      vector.store %cr_x1, %x_stage_view[%x_stage_row1, %x_stage_col] : vector<32xf16>, view<256x72xf16>
+      %wcola = index.add %k_origin, %stage_col : index
+      %dqa = func.call @llm.platform.projection.m256_decode_pair_weight(%mixed, %wcola, %cr_dqa_header, %cr_dqa_packed) : (i1, index, vector<4xi32>, vector<4xi32>) -> (vector<16xf16>)
+      vector.store %dqa, %w_stage_view[%stage_row, %stage_col] : vector<16xf16>, view<128x72xf16>
+      %wcolb = index.add %k_origin, %stage_col1 : index
+      %dqb = func.call @llm.platform.projection.m256_decode_pair_weight(%mixed, %wcolb, %cr_dqb_header, %cr_dqb_packed) : (i1, index, vector<4xi32>, vector<4xi32>) -> (vector<16xf16>)
+      vector.store %dqb, %w_stage_view[%stage_row, %stage_col1] : vector<16xf16>, view<128x72xf16>
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+      %k_next_raw = index.add %k_origin, %c64 : index
+      %k_limit = index.sub %k, %c64 : index
+      %k_next = index.min %k_next_raw, %k_limit : index
+      %x_next_step = index.add %step, %c1 : index
+      %wcolan = index.add %k_next, %stage_col : index
+      %dqan_header, %dqan_packed = template.apply<@llm.platform.projection.m256_prefetch_pair_weight>(%kind, %w_tag, %wsel, %w_row_origin, %wcolan) : (index, index, buffer, offset, index) -> (vector<4xi32>, vector<4xi32>)
+      %wcolbn = index.add %k_next, %stage_col1 : index
+      %dqbn_header, %dqbn_packed = template.apply<@llm.platform.projection.m256_prefetch_pair_weight>(%kind, %w_tag, %wsel, %w_row_origin, %wcolbn) : (index, index, buffer, offset, index) -> (vector<4xi32>, vector<4xi32>)
+      %x_more = index.cmp ult, %x_next_step, %k_steps : index
+      %x_rawn, %x_rawn1 = scf.if %x_more -> (vector<32xf16>, vector<32xf16>) {
+        %x_ns = index.assume %x_next_step [lt(%x_next_step, %k_steps)] : index
+        %x_ko = index.mul %x_ns, %c64 : index
+        %x_coln = index.add %x_ko, %x_stage_col : index
+        %xv = vector.load %x_view[%x_row, %x_coln] : view<[%rows]x[%k]xf16> -> vector<32xf16>
+        %xv1 = vector.load %x_view[%x_row1, %x_coln] : view<[%rows]x[%k]xf16> -> vector<32xf16>
+        scf.yield %xv, %xv1 : vector<32xf16>, vector<32xf16>
+      } else {
+        scf.yield %cr_x, %cr_x1 : vector<32xf16>, vector<32xf16>
+      }
+      %m0r0c0_3, %m0r0c1_3, %m1r0c0_3, %m1r0c1_3, %m0r1c0_3, %m0r1c1_3, %m1r1c0_3, %m1r1c1_3, %m0r2c0_3, %m0r2c1_3, %m1r2c0_3, %m1r2c1_3, %m0r3c0_3, %m0r3c1_3, %m1r3c0_3, %m1r3c1_3 = template.apply<@llm.platform.projection.m256_accumulate_k64>(%rhs_height, %c64, %rhs_c3, %x_stage_view, %w_wave_view, %wave_row, %wave_row1, %wave_row2, %wave_row3, %i0r0c0, %i0r0c1, %i1r0c0, %i1r0c1, %i0r1c0, %i0r1c1, %i1r1c0, %i1r1c1, %i0r2c0, %i0r2c1, %i1r2c0, %i1r2c1, %i0r3c0, %i0r3c1, %i1r3c0, %i1r3c1) : (index, index, index, view<256x72xf16>, view<81x72xf16>, index, index, index, index, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>)
+      kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+      scf.yield %m0r0c0_3, %m0r0c1_3, %m0r1c0_3, %m0r1c1_3, %m0r2c0_3, %m0r2c1_3, %m0r3c0_3, %m0r3c1_3, %m1r0c0_3, %m1r0c1_3, %m1r1c0_3, %m1r1c1_3, %m1r2c0_3, %m1r2c1_3, %m1r3c0_3, %m1r3c1_3, %dqan_header, %dqan_packed, %dqbn_header, %dqbn_packed, %x_rawn, %x_rawn1 : vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<4xi32>, vector<4xi32>, vector<4xi32>, vector<4xi32>, vector<32xf16>, vector<32xf16>
+    }
+    %inv_view = buffer.view %x_stage[%origin] : buffer -> view<256x16xf32>
+    %inv_row_value = index.add %row_origin, %workitem : index
+    %inv_row = index.assume %inv_row_value [lt(%inv_row_value, %rows)] : index
+    %inverse = view.load %s_view[%inv_row, %c1] : view<[%rows]x2xf32> -> f32
+    %inverse16 = vector.splat %inverse : vector<16xf32>
+    vector.store %inverse16, %inv_view[%workitem, %c0] : vector<16xf32>, view<256x16xf32>
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    %inv0 = vector.fragment.load<result> %inv_view[%wave_row, %c0] shape [%c16, %c16] : view<256x16xf32> -> vector<8xf32>
+    %inv1 = vector.fragment.load<result> %inv_view[%wave_row1, %c0] shape [%c16, %c16] : view<256x16xf32> -> vector<8xf32>
+    %inv2 = vector.fragment.load<result> %inv_view[%wave_row2, %c0] shape [%c16, %c16] : view<256x16xf32> -> vector<8xf32>
+    %inv3 = vector.fragment.load<result> %inv_view[%wave_row3, %c0] shape [%c16, %c16] : view<256x16xf32> -> vector<8xf32>
+    %y_layout = encoding.layout.strided [%n, %c1] : encoding<layout>
+    %tile_first = index.madd %row_origin, %n, %out_origin : index
+    %oc00_c = index.constant 0 : index
+    %oc00 = index.add %wave_col, %oc00_c : index
+    %g00 = vector.mulf %o0r0c0, %inv0 : vector<8xf32>
+    %u00 = vector.mulf %o1r0c0, %inv0 : vector<8xf32>
+    %sg00 = func.call @llm.platform.projection.m256_activation(%gelu, %g00) : (i1, vector<8xf32>) -> (vector<8xf32>)
+    %v00 = vector.mulf %sg00, %u00 : vector<8xf32>
+    %oc01_c = index.constant 16 : index
+    %oc01 = index.add %wave_col, %oc01_c : index
+    %g01 = vector.mulf %o0r0c1, %inv0 : vector<8xf32>
+    %u01 = vector.mulf %o1r0c1, %inv0 : vector<8xf32>
+    %sg01 = func.call @llm.platform.projection.m256_activation(%gelu, %g01) : (i1, vector<8xf32>) -> (vector<8xf32>)
+    %v01 = vector.mulf %sg01, %u01 : vector<8xf32>
+    %oc10_c = index.constant 0 : index
+    %oc10 = index.add %wave_col, %oc10_c : index
+    %g10 = vector.mulf %o0r1c0, %inv1 : vector<8xf32>
+    %u10 = vector.mulf %o1r1c0, %inv1 : vector<8xf32>
+    %sg10 = func.call @llm.platform.projection.m256_activation(%gelu, %g10) : (i1, vector<8xf32>) -> (vector<8xf32>)
+    %v10 = vector.mulf %sg10, %u10 : vector<8xf32>
+    %oc11_c = index.constant 16 : index
+    %oc11 = index.add %wave_col, %oc11_c : index
+    %g11 = vector.mulf %o0r1c1, %inv1 : vector<8xf32>
+    %u11 = vector.mulf %o1r1c1, %inv1 : vector<8xf32>
+    %sg11 = func.call @llm.platform.projection.m256_activation(%gelu, %g11) : (i1, vector<8xf32>) -> (vector<8xf32>)
+    %v11 = vector.mulf %sg11, %u11 : vector<8xf32>
+    %oc20_c = index.constant 0 : index
+    %oc20 = index.add %wave_col, %oc20_c : index
+    %g20 = vector.mulf %o0r2c0, %inv2 : vector<8xf32>
+    %u20 = vector.mulf %o1r2c0, %inv2 : vector<8xf32>
+    %sg20 = func.call @llm.platform.projection.m256_activation(%gelu, %g20) : (i1, vector<8xf32>) -> (vector<8xf32>)
+    %v20 = vector.mulf %sg20, %u20 : vector<8xf32>
+    %oc21_c = index.constant 16 : index
+    %oc21 = index.add %wave_col, %oc21_c : index
+    %g21 = vector.mulf %o0r2c1, %inv2 : vector<8xf32>
+    %u21 = vector.mulf %o1r2c1, %inv2 : vector<8xf32>
+    %sg21 = func.call @llm.platform.projection.m256_activation(%gelu, %g21) : (i1, vector<8xf32>) -> (vector<8xf32>)
+    %v21 = vector.mulf %sg21, %u21 : vector<8xf32>
+    %oc30_c = index.constant 0 : index
+    %oc30 = index.add %wave_col, %oc30_c : index
+    %g30 = vector.mulf %o0r3c0, %inv3 : vector<8xf32>
+    %u30 = vector.mulf %o1r3c0, %inv3 : vector<8xf32>
+    %sg30 = func.call @llm.platform.projection.m256_activation(%gelu, %g30) : (i1, vector<8xf32>) -> (vector<8xf32>)
+    %v30 = vector.mulf %sg30, %u30 : vector<8xf32>
+    %oc31_c = index.constant 16 : index
+    %oc31 = index.add %wave_col, %oc31_c : index
+    %g31 = vector.mulf %o0r3c1, %inv3 : vector<8xf32>
+    %u31 = vector.mulf %o1r3c1, %inv3 : vector<8xf32>
+    %sg31 = func.call @llm.platform.projection.m256_activation(%gelu, %g31) : (i1, vector<8xf32>) -> (vector<8xf32>)
+    %v31 = vector.mulf %sg31, %u31 : vector<8xf32>
+    scf.if %direct {
+      %tile_offset = index.scale %tile_first, %two : index, offset -> offset
+      %y_view = buffer.view %y[%tile_offset] : buffer -> view<256x64xf16, %y_layout>
+      vector.fragment.store<result> %v00, %y_view[%wave_row, %oc00] shape [%c16, %c16] : vector<8xf32>, view<256x64xf16, %y_layout>
+      vector.fragment.store<result> %v01, %y_view[%wave_row, %oc01] shape [%c16, %c16] : vector<8xf32>, view<256x64xf16, %y_layout>
+      vector.fragment.store<result> %v10, %y_view[%wave_row1, %oc10] shape [%c16, %c16] : vector<8xf32>, view<256x64xf16, %y_layout>
+      vector.fragment.store<result> %v11, %y_view[%wave_row1, %oc11] shape [%c16, %c16] : vector<8xf32>, view<256x64xf16, %y_layout>
+      vector.fragment.store<result> %v20, %y_view[%wave_row2, %oc20] shape [%c16, %c16] : vector<8xf32>, view<256x64xf16, %y_layout>
+      vector.fragment.store<result> %v21, %y_view[%wave_row2, %oc21] shape [%c16, %c16] : vector<8xf32>, view<256x64xf16, %y_layout>
+      vector.fragment.store<result> %v30, %y_view[%wave_row3, %oc30] shape [%c16, %c16] : vector<8xf32>, view<256x64xf16, %y_layout>
+      vector.fragment.store<result> %v31, %y_view[%wave_row3, %oc31] shape [%c16, %c16] : vector<8xf32>, view<256x64xf16, %y_layout>
+      %sign_mask = vector.splati 2147483647 : vector<8xi32>
+      %bits0 = vector.bitcast %v00 : vector<8xf32> to vector<8xi32>
+      %abs0 = vector.andi %bits0, %sign_mask : vector<8xi32>
+      %bits1 = vector.bitcast %v01 : vector<8xf32> to vector<8xi32>
+      %abs1 = vector.andi %bits1, %sign_mask : vector<8xi32>
+      %max1 = vector.maxui %abs0, %abs1 : vector<8xi32>
+      %bits2 = vector.bitcast %v10 : vector<8xf32> to vector<8xi32>
+      %abs2 = vector.andi %bits2, %sign_mask : vector<8xi32>
+      %max2 = vector.maxui %max1, %abs2 : vector<8xi32>
+      %bits3 = vector.bitcast %v11 : vector<8xf32> to vector<8xi32>
+      %abs3 = vector.andi %bits3, %sign_mask : vector<8xi32>
+      %max3 = vector.maxui %max2, %abs3 : vector<8xi32>
+      %bits4 = vector.bitcast %v20 : vector<8xf32> to vector<8xi32>
+      %abs4 = vector.andi %bits4, %sign_mask : vector<8xi32>
+      %max4 = vector.maxui %max3, %abs4 : vector<8xi32>
+      %bits5 = vector.bitcast %v21 : vector<8xf32> to vector<8xi32>
+      %abs5 = vector.andi %bits5, %sign_mask : vector<8xi32>
+      %max5 = vector.maxui %max4, %abs5 : vector<8xi32>
+      %bits6 = vector.bitcast %v30 : vector<8xf32> to vector<8xi32>
+      %abs6 = vector.andi %bits6, %sign_mask : vector<8xi32>
+      %max6 = vector.maxui %max5, %abs6 : vector<8xi32>
+      %bits7 = vector.bitcast %v31 : vector<8xf32> to vector<8xi32>
+      %abs7 = vector.andi %bits7, %sign_mask : vector<8xi32>
+      %max7 = vector.maxui %max6, %abs7 : vector<8xi32>
+      %zero_bits = scalar.constant 0 : i32
+      %limit_bits = scalar.constant 1182793728 : i32
+      %max_bits = vector.reduce<maxui> %max7, %zero_bits : vector<8xi32>, i32
+      %out_of_range = scalar.cmpi uge, %max_bits, %limit_bits : i32
+      %reject_tile = kernel.workgroup.reduce<maxui> %out_of_range : i1
+      %first_lane = index.cmp eq, %workitem, %c0 : index
+      %report = scalar.andi %reject_tile, %first_lane : i1
+      scf.if %report {
+        func.call @llm.platform.projection.m256_reject(%reject) : (buffer)
+      }
+    } else {
+      %tile_offset = index.scale %tile_first, %four : index, offset -> offset
+      %y_view = buffer.view %y[%tile_offset] : buffer -> view<256x64xf32, %y_layout>
+      vector.fragment.store<result> %v00, %y_view[%wave_row, %oc00] shape [%c16, %c16] : vector<8xf32>, view<256x64xf32, %y_layout>
+      vector.fragment.store<result> %v01, %y_view[%wave_row, %oc01] shape [%c16, %c16] : vector<8xf32>, view<256x64xf32, %y_layout>
+      vector.fragment.store<result> %v10, %y_view[%wave_row1, %oc10] shape [%c16, %c16] : vector<8xf32>, view<256x64xf32, %y_layout>
+      vector.fragment.store<result> %v11, %y_view[%wave_row1, %oc11] shape [%c16, %c16] : vector<8xf32>, view<256x64xf32, %y_layout>
+      vector.fragment.store<result> %v20, %y_view[%wave_row2, %oc20] shape [%c16, %c16] : vector<8xf32>, view<256x64xf32, %y_layout>
+      vector.fragment.store<result> %v21, %y_view[%wave_row2, %oc21] shape [%c16, %c16] : vector<8xf32>, view<256x64xf32, %y_layout>
+      vector.fragment.store<result> %v30, %y_view[%wave_row3, %oc30] shape [%c16, %c16] : vector<8xf32>, view<256x64xf32, %y_layout>
+      vector.fragment.store<result> %v31, %y_view[%wave_row3, %oc31] shape [%c16, %c16] : vector<8xf32>, view<256x64xf32, %y_layout>
+    }
+  } else {
+    scf.if %direct {
+      %first_lane = index.cmp eq, %workitem, %c0 : index
+      scf.if %first_lane {
+        func.call @llm.platform.projection.m256_reject(%reject) : (buffer)
+      }
+    }
+  }
+  template.return
+}
+
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.platform.paired_projection.donor_m256(%rows: index, %n: index) {
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %cnt = index.constant 256 : index
+  %tn = index.constant 64 : index
+  %row_tiles = index.div %rows, %c256 : index
+  %out_tiles = index.div %n, %tn : index
+  kernel.launch.config workgroups(%out_tiles, %row_tiles, %c1) workgroup_size(%cnt, %c1, %c1) : index
+} launch(%rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer) {
+  %no = scalar.constant false : i1
+  %single_codec = index.constant 0 : index
+  %tag = index.constant 12 : index
+  %unused_stride = index.constant 0 : offset
+  template.apply<@llm.platform.projection.m256_body>(%single_codec, %tag, %tag, %unused_stride, %unused_stride, %no, %no, %rows_arg, %k_arg, %n_arg, %x, %scales, %w, %w2, %y, %y, %y) : (index, index, index, offset, offset, i1, i1, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.platform.paired_projection.mixed_m256(%rows: index, %n: index) {
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %cnt = index.constant 256 : index
+  %tn = index.constant 64 : index
+  %row_tiles = index.div %rows, %c256 : index
+  %out_tiles = index.div %n, %tn : index
+  kernel.launch.config workgroups(%out_tiles, %row_tiles, %c1) workgroup_size(%cnt, %c1, %c1) : index
+} launch(%gt: index, %ut: index, %gate_stride: offset, %up_stride: offset, %rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer) {
+  %no = scalar.constant false : i1
+  %mixed = index.constant 1 : index
+  template.apply<@llm.platform.projection.m256_body>(%mixed, %gt, %ut, %gate_stride, %up_stride, %no, %no, %rows_arg, %k_arg, %n_arg, %x, %scales, %w, %w2, %y, %y, %y) : (index, index, index, offset, offset, i1, i1, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.platform.paired_projection.mixed_m256_q3_iq4_xs(%rows: index, %n: index) {
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %cnt = index.constant 256 : index
+  %tn = index.constant 64 : index
+  %row_tiles = index.div %rows, %c256 : index
+  %out_tiles = index.div %n, %tn : index
+  kernel.launch.config workgroups(%out_tiles, %row_tiles, %c1) workgroup_size(%cnt, %c1, %c1) : index
+} launch(%gt: index, %ut: index, %gate_stride: offset, %up_stride: offset, %rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer) {
+  %no = scalar.constant false : i1
+  %mixed = index.constant 2 : index
+  template.apply<@llm.platform.projection.m256_body>(%mixed, %gt, %ut, %gate_stride, %up_stride, %no, %no, %rows_arg, %k_arg, %n_arg, %x, %scales, %w, %w2, %y, %y, %y) : (index, index, index, offset, offset, i1, i1, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.platform.paired_projection.mixed_m256_q5_q6(%rows: index, %n: index) {
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %cnt = index.constant 256 : index
+  %tn = index.constant 64 : index
+  %row_tiles = index.div %rows, %c256 : index
+  %out_tiles = index.div %n, %tn : index
+  kernel.launch.config workgroups(%out_tiles, %row_tiles, %c1) workgroup_size(%cnt, %c1, %c1) : index
+} launch(%gt: index, %ut: index, %gate_stride: offset, %up_stride: offset, %rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer) {
+  %no = scalar.constant false : i1
+  %mixed = index.constant 3 : index
+  template.apply<@llm.platform.projection.m256_body>(%mixed, %gt, %ut, %gate_stride, %up_stride, %no, %no, %rows_arg, %k_arg, %n_arg, %x, %scales, %w, %w2, %y, %y, %y) : (index, index, index, offset, offset, i1, i1, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.platform.paired_projection.mixed_m256_iq4_nl_q5(%rows: index, %n: index) {
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %cnt = index.constant 256 : index
+  %tn = index.constant 64 : index
+  %row_tiles = index.div %rows, %c256 : index
+  %out_tiles = index.div %n, %tn : index
+  kernel.launch.config workgroups(%out_tiles, %row_tiles, %c1) workgroup_size(%cnt, %c1, %c1) : index
+} launch(%gt: index, %ut: index, %gate_stride: offset, %up_stride: offset, %rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer) {
+  %no = scalar.constant false : i1
+  %mixed = index.constant 4 : index
+  template.apply<@llm.platform.projection.m256_body>(%mixed, %gt, %ut, %gate_stride, %up_stride, %no, %no, %rows_arg, %k_arg, %n_arg, %x, %scales, %w, %w2, %y, %y, %y) : (index, index, index, offset, offset, i1, i1, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.platform.paired_projection.mixed_m256_iq3_s_iq4_xs(%rows: index, %n: index) {
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %cnt = index.constant 256 : index
+  %tn = index.constant 64 : index
+  %row_tiles = index.div %rows, %c256 : index
+  %out_tiles = index.div %n, %tn : index
+  kernel.launch.config workgroups(%out_tiles, %row_tiles, %c1) workgroup_size(%cnt, %c1, %c1) : index
+} launch(%gt: index, %ut: index, %gate_stride: offset, %up_stride: offset, %rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer) {
+  %no = scalar.constant false : i1
+  %mixed = index.constant 5 : index
+  template.apply<@llm.platform.projection.m256_body>(%mixed, %gt, %ut, %gate_stride, %up_stride, %no, %no, %rows_arg, %k_arg, %n_arg, %x, %scales, %w, %w2, %y, %y, %y) : (index, index, index, offset, offset, i1, i1, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.platform.paired_projection.donor_m256_geglu_f16(%rows: index, %n: index) {
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %cnt = index.constant 256 : index
+  %tn = index.constant 64 : index
+  %row_tiles = index.div %rows, %c256 : index
+  %out_tiles = index.div %n, %tn : index
+  kernel.launch.config workgroups(%out_tiles, %row_tiles, %c1) workgroup_size(%cnt, %c1, %c1) : index
+} launch(%rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer, %factors: buffer, %reject: buffer) {
+  %direct = scalar.constant true : i1
+  %gelu = scalar.constant true : i1
+  %single_codec = index.constant 0 : index
+  %tag = index.constant 12 : index
+  %unused_stride = index.constant 0 : offset
+  template.apply<@llm.platform.projection.m256_body>(%single_codec, %tag, %tag, %unused_stride, %unused_stride, %direct, %gelu, %rows_arg, %k_arg, %n_arg, %x, %scales, %w, %w2, %y, %factors, %reject) : (index, index, index, offset, offset, i1, i1, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.platform.paired_projection.donor_m256_swiglu_f16(%rows: index, %n: index) {
+  %c1 = index.constant 1 : index
+  %c256 = index.constant 256 : index
+  %cnt = index.constant 256 : index
+  %tn = index.constant 64 : index
+  %row_tiles = index.div %rows, %c256 : index
+  %out_tiles = index.div %n, %tn : index
+  kernel.launch.config workgroups(%out_tiles, %row_tiles, %c1) workgroup_size(%cnt, %c1, %c1) : index
+} launch(%rows_arg: index, %k_arg: index, %n_arg: index, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer, %factors: buffer, %reject: buffer) {
+  %direct = scalar.constant true : i1
+  %gelu = scalar.constant false : i1
+  %single_codec = index.constant 0 : index
+  %tag = index.constant 12 : index
+  %unused_stride = index.constant 0 : offset
+  template.apply<@llm.platform.projection.m256_body>(%single_codec, %tag, %tag, %unused_stride, %unused_stride, %direct, %gelu, %rows_arg, %k_arg, %n_arg, %x, %scales, %w, %w2, %y, %factors, %reject) : (index, index, index, offset, offset, i1, i1, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.platform.paired_projection.q5_gated_m128(%rows: index, %columns: index) {
+  %one = index.constant 1 : index
+  %rows_per_tile = index.constant 128 : index
+  %columns_per_tile = index.constant 64 : index
+  %threads = index.constant 256 : index
+  %row_tiles = index.div %rows, %rows_per_tile : index
+  %column_tiles = index.div %columns, %columns_per_tile : index
+  kernel.launch.config workgroups(%column_tiles, %row_tiles, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%rows: index, %k: index, %n: index, %gelu: i1, %count: buffer, %input: buffer, %scales: buffer, %gate: buffer, %up: buffer, %output: buffer) {
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %two = index.constant 2 : index
+  %gelu_f32 = index.constant 3 : index
+  %four = index.constant 4 : index
+  %tag = index.constant 6 : index
+  %rows_per_tile = index.constant 128 : index
+  %columns_per_tile = index.constant 64 : index
+  %row_bytes = template.apply<@ggml.qk.row_bytes>(%tag, %k) : (index, index) -> (offset)
+  scf.if %gelu {
+    template.apply<@llm.platform.projection.scaled_f16.panel_epilogue_product_store_bound>(%zero, %one, %gelu_f32, %two, %tag, %tag, %one, %four, %zero, %rows_per_tile, %columns_per_tile, %rows, %rows, %k, %n, %row_bytes, %row_bytes, %count, %input, %scales, %gate, %up, %output, %scales) : (index, index, index, index, index, index, index, index, index, index, index, index, index, index, index, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  } else {
+    template.apply<@llm.platform.projection.scaled_f16.panel_epilogue_product_store_bound>(%zero, %one, %zero, %two, %tag, %tag, %one, %four, %zero, %rows_per_tile, %columns_per_tile, %rows, %rows, %k, %n, %row_bytes, %row_bytes, %count, %input, %scales, %gate, %up, %output, %scales) : (index, index, index, index, index, index, index, index, index, index, index, index, index, index, index, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  }
+  kernel.return
+}

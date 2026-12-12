@@ -1,0 +1,218 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Shared finite F32 router projection; public operations admit exact profiles.
+// Caller supplies invocation-local logits, active guard and following barrier.
+func.def public inline @llm.routing.project_f32(%tokens: index, %token: index, %experts_arg: index, %width_arg: index, %x: buffer, %w: buffer, %lg: buffer) {
+  %width = index.assume %width_arg [range(%width_arg, 512, 8192), multiple_of(%width_arg, 32)] : index
+  %wave_id = kernel.subgroup.id : index
+  %wave = index.assume %wave_id [range(%wave_id, 0, 7)] : index
+  %lane_id = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane_id [range(%lane_id, 0, 31)] : index
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c32 = index.constant 32 : index
+  %c2 = index.constant 2 : index
+  %c3 = index.constant 3 : index
+  %cHG = index.div %width, %c32 : index
+  %cE = index.assume %experts_arg [range(%experts_arg, 32, 256), multiple_of(%experts_arg, 32)] : index
+  %zero_f = scalar.constant 0.0 : f32
+  %x_view = buffer.view %x[%zero] : buffer -> view<[%tokens]x[%cHG]x32xf32>
+  %w_view = buffer.view %w[%zero] : buffer -> view<[%cE]x[%cHG]x32xf32>
+  %lg_view = buffer.view %lg[%zero] : buffer -> view<[%cE]xf32>
+  %first = index.cmp eq, %lane, %c0 : index
+  %eight = index.constant 8 : index
+  %cEPW = index.div %cE, %eight : index
+  %e0 = index.mul %wave, %cEPW : index
+  %cU = index.constant 4 : index
+  scf.for %j = [%c0 to %cEPW step %cU] {
+    %e_raw = index.add %e0, %j : index
+    %ex0_raw = index.add %e_raw, %c0 : index
+    %ex0 = index.assume %ex0_raw [range(%ex0_raw, 0, 255)] : index
+    %ex1_raw = index.add %e_raw, %c1 : index
+    %ex1 = index.assume %ex1_raw [range(%ex1_raw, 0, 255)] : index
+    %ex2_raw = index.add %e_raw, %c2 : index
+    %ex2 = index.assume %ex2_raw [range(%ex2_raw, 0, 255)] : index
+    %ex3_raw = index.add %e_raw, %c3 : index
+    %ex3 = index.assume %ex3_raw [range(%ex3_raw, 0, 255)] : index
+    %part0, %part1, %part2, %part3 = scf.for %g = [%lane to %cHG step %c32](%acc0 = %zero_f : f32, %acc1 = %zero_f : f32, %acc2 = %zero_f : f32, %acc3 = %zero_f : f32) -> (f32, f32, f32, f32) {
+      %bg = index.assume %g [range(%g, 0, 255), lt(%g, %cHG)] : index
+      %xv = vector.load %x_view[%token, %bg, %c0] : view<[%tokens]x[%cHG]x32xf32> -> vector<32xf32>
+      %wv0 = vector.load %w_view[%ex0, %bg, %c0] : view<[%cE]x[%cHG]x32xf32> -> vector<32xf32>
+      %wv1 = vector.load %w_view[%ex1, %bg, %c0] : view<[%cE]x[%cHG]x32xf32> -> vector<32xf32>
+      %wv2 = vector.load %w_view[%ex2, %bg, %c0] : view<[%cE]x[%cHG]x32xf32> -> vector<32xf32>
+      %wv3 = vector.load %w_view[%ex3, %bg, %c0] : view<[%cE]x[%cHG]x32xf32> -> vector<32xf32>
+      %d0 = vector.dotf<reassoc|contract> %wv0, %xv, %zero_f : vector<32xf32>, vector<32xf32>, f32
+      %nx0 = scalar.addf %acc0, %d0 : f32
+      %d1 = vector.dotf<reassoc|contract> %wv1, %xv, %zero_f : vector<32xf32>, vector<32xf32>, f32
+      %nx1 = scalar.addf %acc1, %d1 : f32
+      %d2 = vector.dotf<reassoc|contract> %wv2, %xv, %zero_f : vector<32xf32>, vector<32xf32>, f32
+      %nx2 = scalar.addf %acc2, %d2 : f32
+      %d3 = vector.dotf<reassoc|contract> %wv3, %xv, %zero_f : vector<32xf32>, vector<32xf32>, f32
+      %nx3 = scalar.addf %acc3, %d3 : f32
+      scf.yield %nx0, %nx1, %nx2, %nx3 : f32, f32, f32, f32
+    }
+    %logit0 = kernel.subgroup.reduce<addf> %part0 : f32
+    %logit1 = kernel.subgroup.reduce<addf> %part1 : f32
+    %logit2 = kernel.subgroup.reduce<addf> %part2 : f32
+    %logit3 = kernel.subgroup.reduce<addf> %part3 : f32
+    scf.if %first {
+      view.store %logit0, %lg_view[%ex0] : f32, view<[%cE]xf32>
+      view.store %logit1, %lg_view[%ex1] : f32, view<[%cE]xf32>
+      view.store %logit2, %lg_view[%ex2] : f32, view<[%cE]xf32>
+      view.store %logit3, %lg_view[%ex3] : f32, view<[%cE]xf32>
+    }
+  }
+  func.return
+}
+
+// Unaligned expert counts use one expert per wave iteration. No padded
+// rows are read from the checkpoint, and the softmax sees the same extent.
+func.def public inline @llm.routing.project_f32_expert_tail(%tokens: index, %token: index, %experts: index, %width_arg: index, %input: buffer, %weights: buffer, %logits: buffer) {
+  %width = index.assume %width_arg [range(%width_arg, 512, 8192), multiple_of(%width_arg, 32)] : index
+  %zero = index.constant 0 : index
+  %origin = index.constant 0 : offset
+  %stride = index.constant 8 : index
+  %warp = index.constant 32 : index
+  %wave = kernel.subgroup.id : index
+  %lane = kernel.subgroup.lane.id : index
+  %leader = index.cmp eq, %lane, %zero : index
+  %groups = index.div %width, %warp : index
+  %x = buffer.view %input[%origin] : buffer -> view<[%tokens]x[%groups]x32xf32>
+  %w = buffer.view %weights[%origin] : buffer -> view<[%experts]x[%groups]x32xf32>
+  %y = buffer.view %logits[%origin] : buffer -> view<[%experts]xf32>
+  %initial = scalar.constant 0.0 : f32
+  scf.for %expert = [%wave to %experts step %stride] {
+    %partial = scf.for %group = [%lane to %groups step %warp](%acc = %initial : f32) -> (f32) {
+      %g = index.assume %group [range(%group, 0, 255), lt(%group, %groups)] : index
+      %xv = vector.load %x[%token, %g, %zero] : view<[%tokens]x[%groups]x32xf32> -> vector<32xf32>
+      %wv = vector.load %w[%expert, %g, %zero] : view<[%experts]x[%groups]x32xf32> -> vector<32xf32>
+      %dot = vector.dotf<reassoc|contract> %xv, %wv, %initial : vector<32xf32>, vector<32xf32>, f32
+      %next = scalar.addf %acc, %dot : f32
+      scf.yield %next : f32
+    }
+    %logit = kernel.subgroup.reduce<addf> %partial : f32
+    scf.if %leader {
+      view.store %logit, %y[%expert] : f32, view<[%experts]xf32>
+    }
+  }
+  func.return
+}
+
+// One wave keeps the normal expert partition and shares each F32 weight
+// fragment between two independent token accumulators.
+func.def public inline @llm.routing.project_f32_pair(%width_arg: index, %experts_arg: index, %token0: index, %token1: index, %input: buffer, %weight: buffer, %logits0: buffer, %logits1: buffer) {
+  %origin = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %c32 = index.constant 32 : index
+  %wave0 = kernel.subgroup.id : index
+  %wave = index.assume %wave0 [range(%wave0, 0, 7)] : index
+  %lane0 = kernel.subgroup.lane.id : index
+  %lane = index.assume %lane0 [range(%lane0, 0, 31)] : index
+  %first = index.cmp eq, %lane, %c0 : index
+  %experts = index.assume %experts_arg [range(%experts_arg, 64, 256), multiple_of(%experts_arg, 64)] : index
+  %waves = index.constant 8 : index
+  %experts_per_wave = index.div %experts, %waves : index
+  %expert_base = index.mul %wave, %experts_per_wave : index
+  %width = index.assume %width_arg [range(%width_arg, 2048, 2304), multiple_of(%width_arg, 256)] : index
+  %fragments = index.div %width, %c32 : index
+  %global = buffer.view %input[%origin] : buffer -> view<512x[%width]xf32>
+  // The four-word pad keeps each vector read aligned while distributing
+  // neighboring lanes' chunks across LDS banks.
+  %bytes_per_fragment = index.constant 288 : offset
+  %bytes = index.scale %fragments, %bytes_per_fragment : index, offset -> offset
+  %local = buffer.alloca<workgroup> align(16) %bytes : buffer
+  %x = buffer.view %local[%origin] : buffer -> view<2x[%fragments]x36xf32>
+  %thread = kernel.workitem.id<x> : index
+  %threads = index.constant 256 : index
+  scf.for %channel = [%thread to %width step %threads] {
+    %v0 = view.load %global[%token0, %channel] : view<512x[%width]xf32> -> f32
+    %v1 = view.load %global[%token1, %channel] : view<512x[%width]xf32> -> f32
+    %chunk = index.div %channel, %c32 : index
+    %element = index.rem %channel, %c32 : index
+    view.store %v0, %x[%c0, %chunk, %element] : f32, view<2x[%fragments]x36xf32>
+    view.store %v1, %x[%c1, %chunk, %element] : f32, view<2x[%fragments]x36xf32>
+  }
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+  %w = buffer.view %weight[%origin] : buffer -> view<[%experts]x[%fragments]x32xf32>
+  %lg0 = buffer.view %logits0[%origin] : buffer -> view<[%experts]xf32>
+  %lg1 = buffer.view %logits1[%origin] : buffer -> view<[%experts]xf32>
+  %zero = scalar.constant 0.0 : f32
+  scf.for %j = [%c0 to %experts_per_wave step %c2] {
+    %e = index.add %expert_base, %j : index
+    %e1 = index.add %e, %c1 : index
+    %partial00, %partial01, %partial10, %partial11 = scf.for %g = [%lane to %fragments step %c32](%a00 = %zero : f32, %a01 = %zero : f32, %a10 = %zero : f32, %a11 = %zero : f32) -> (f32, f32, f32, f32) {
+      %group = index.assume %g [range(%g, 0, 71), lt(%g, %fragments)] : index
+      %x0 = vector.load %x[%c0, %group, %c0] : view<2x[%fragments]x36xf32> -> vector<32xf32>
+      %x1 = vector.load %x[%c1, %group, %c0] : view<2x[%fragments]x36xf32> -> vector<32xf32>
+      %w0 = vector.load %w[%e, %group, %c0] : view<[%experts]x[%fragments]x32xf32> -> vector<32xf32>
+      %d00 = vector.dotf<reassoc|contract> %w0, %x0, %zero : vector<32xf32>, vector<32xf32>, f32
+      %d10 = vector.dotf<reassoc|contract> %w0, %x1, %zero : vector<32xf32>, vector<32xf32>, f32
+      %w1 = vector.load %w[%e1, %group, %c0] : view<[%experts]x[%fragments]x32xf32> -> vector<32xf32>
+      %d01 = vector.dotf<reassoc|contract> %w1, %x0, %zero : vector<32xf32>, vector<32xf32>, f32
+      %d11 = vector.dotf<reassoc|contract> %w1, %x1, %zero : vector<32xf32>, vector<32xf32>, f32
+      %sum00 = scalar.addf %a00, %d00 : f32
+      %sum01 = scalar.addf %a01, %d01 : f32
+      %sum10 = scalar.addf %a10, %d10 : f32
+      %sum11 = scalar.addf %a11, %d11 : f32
+      scf.yield %sum00, %sum01, %sum10, %sum11 : f32, f32, f32, f32
+    }
+    %logit00 = kernel.subgroup.reduce<addf> %partial00 : f32
+    %logit01 = kernel.subgroup.reduce<addf> %partial01 : f32
+    %logit10 = kernel.subgroup.reduce<addf> %partial10 : f32
+    %logit11 = kernel.subgroup.reduce<addf> %partial11 : f32
+    scf.if %first {
+      view.store %logit00, %lg0[%e] : f32, view<[%experts]xf32>
+      view.store %logit01, %lg0[%e1] : f32, view<[%experts]xf32>
+      view.store %logit10, %lg1[%e] : f32, view<[%experts]xf32>
+      view.store %logit11, %lg1[%e1] : f32, view<[%experts]xf32>
+    }
+  }
+  func.return
+}
+
+func.def public inline @llm.routing.clear_pair_token(%token: index, %top: index, %ids: buffer, %weights: buffer) {
+  %origin = index.constant 0 : offset
+  %thread = kernel.workitem.id<x> : index
+  %writer = index.cmp ult, %thread, %top : index
+  scf.if %writer {
+    %slot = index.assume %thread [range(%thread, 0, 7), lt(%thread, %top)] : index
+    %iv = buffer.view %ids[%origin] : buffer -> view<512x[%top]xi32>
+    %wv = buffer.view %weights[%origin] : buffer -> view<512x[%top]xf32>
+    %id = scalar.constant 0 : i32
+    %weight = scalar.constant 0.0 : f32
+    view.store %id, %iv[%token, %slot] : i32, view<512x[%top]xi32>
+    view.store %weight, %wv[%token, %slot] : f32, view<512x[%top]xf32>
+  }
+  func.return
+}
+
+func.decl @llm.experts.active(%rows: index, %multiplier: index, %row: index, %count: buffer) -> (i1)
+
+func.def public inline @llm.routing.prefill_pair_tokens(%count: buffer) -> (index, index, i1, i1) {
+  %one = index.constant 1 : index
+  %two = index.constant 2 : index
+  %tokens = index.constant 512 : index
+  %group0 = kernel.workgroup.id<x> : index
+  %group = index.assume %group0 [range(%group0, 0, 255)] : index
+  %token0 = index.mul %group, %two : index
+  %token1 = index.add %token0, %one : index
+  %active0 = func.call @llm.experts.active(%tokens, %one, %token0, %count) : (index, index, index, buffer) -> (i1)
+  %active1 = func.call @llm.experts.active(%tokens, %one, %token1, %count) : (index, index, index, buffer) -> (i1)
+  func.return %token0, %token1, %active0, %active1 : index, index, i1, i1
+}
+
+// The caller only enters for a live first token. An odd tail uses the
+// original projection and does not load activations for its second token.
+func.def public inline @llm.routing.project_prefill_pair(%width: index, %experts: index, %token0: index, %token1: index, %active1: i1, %input: buffer, %router: buffer, %lg0: buffer, %lg1: buffer) {
+  scf.if %active1 {
+    func.call @llm.routing.project_f32_pair(%width, %experts, %token0, %token1, %input, %router, %lg0, %lg1) : (index, index, index, index, buffer, buffer, buffer, buffer)
+  } else {
+    %tokens = index.constant 512 : index
+    func.call @llm.routing.project_f32(%tokens, %token0, %experts, %width, %input, %router, %lg0) : (index, index, index, index, buffer, buffer, buffer)
+  }
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+  func.return
+}

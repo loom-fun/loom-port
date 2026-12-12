@@ -1,0 +1,47 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+
+load("@hrx_system//build_tools/bazel:cc.bzl", "iree_cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+alias(
+    name = "loom-serve",
+    actual = "@hrx_system//loom/src/loom/tools/loom-serve",
+)
+
+alias(
+    name = "loom-port",
+    actual = "//tools/loom-port",
+)
+
+alias(
+    name = "loom-model-inspect",
+    actual = "//tools/loom-model-inspect",
+)
+
+filegroup(
+    name = "native",
+    srcs = [
+        ":loom-port",
+        ":loom-model-inspect",
+        "//tools/loom-port:asset_bundle",
+    ],
+)
+
+genrule(
+    name = "generate_version_header",
+    srcs = ["version.json"],
+    outs = ["loom_port_version.h"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location //build_tools:release_tools.py) version-header $(location version.json) $@",
+    tools = ["//build_tools:release_tools.py"],
+)
+
+iree_cc_library(
+    name = "version_header",
+    hdrs = [":loom_port_version.h"],
+    visibility = [
+        "//tools/loom-model-inspect:__pkg__",
+        "//tools/loom-port:__pkg__",
+    ],
+)

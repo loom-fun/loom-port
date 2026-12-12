@@ -1,0 +1,18 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Seven-head H64 donor attention; bounded cache for independent fixtures.
+config.def @loom_port.model.layer_count = 1 : index
+
+config.def @loom_port.model.query_heads = 14 : index
+
+config.def @loom_port.model.kv_heads = 2 : index
+
+config.def @loom_port.model.head_size = 64 : index
+
+config.def @loom_port.model.kv_size = 128 : index
+
+config.def @loom_port.attention.cache_capacity = 512 : index
+
+config.def @loom_port.attention.pool_capacity = 512 : index
+
+config.def @loom_port.model.attention_scale = 0.125 : f32

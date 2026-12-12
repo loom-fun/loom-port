@@ -1,0 +1,77 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "iree_cc_library")
+
+# Test-only source sets for the explicitly isolated SDK consumer.
+package(default_visibility = ["//internal_consumer:__pkg__"])
+
+filegroup(
+    name = "render_harness_sources",
+    testonly = True,
+    srcs = [
+        "render_harness.h",
+        "render_harness.cc",
+    ],
+)
+
+filegroup(
+    name = "generated_adapter_test_sources",
+    testonly = True,
+    srcs = ["generated_adapter_test.cc"],
+)
+
+exports_files([
+    "generated_adapter_cases.json",
+    "generated_adapter_consumer.BUILD.bazel",
+])
+
+filegroup(
+    name = "reference_tools",
+    testonly = True,
+    srcs = [
+        "reference.py",
+        "check_reference.py",
+        "reference-requirements.txt",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["reference.py"])
+
+iree_cc_library(
+    name = "selected_policy",
+    testonly = True,
+    hdrs = ["selected_policy.h"],
+    cxxopts = ["-std=c++17"],
+    data = [
+        "//lib/text/testing/fixtures:chat_templates",
+        "//lib/text/common:strings.loom",
+        "//lib/text/common:json.loom",
+        "//lib/text/common:jinja.loom",
+        "//lib/text/common:unicode_case_data.loom",
+        "//lib/text/common:unicode_case.loom",
+        "//lib/text/common:jinja_float.loom",
+        "//lib/text/common:jinja_numeric.loom",
+        "//lib/text/common:unicode_collections.loom",
+        "//lib/text/generated_input:environment.loom",
+        "//lib/text/generated_input:request.loom",
+        "//lib/text/generated_input:host.loom",
+        "//lib/text/output:stream.loom",
+        "//lib/text/output:json_calls.loom",
+        "//lib/text/output:tagged_calls.loom",
+        "//lib/text/output:schema.loom",
+    ],
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/text:__subpackages__",
+        "//lib/serving/testing:__pkg__",
+    ],
+    deps = [
+        "//lib/loom_port:native_linking",
+        "//lib/text/serve:template_analysis",
+        "//lib/loom_port:token_policy",
+        "//lib/jinja:compiler",
+        "//lib/text/serve:request_emitter",
+        "//lib/text/serve:output_emitter",
+    ],
+)

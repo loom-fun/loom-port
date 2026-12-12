@@ -1,0 +1,36 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// The recurrent packet begins with token and span counts.
+func.def public readonly inline @llm.epoch.recurrent_token_count(%epoch: buffer, %capacity: index) -> (index) {
+  %origin = index.constant 0 : offset
+  %view = buffer.view %epoch[%origin] : buffer -> view<3xi32>
+  %word = view.load %view[0] : view<3xi32> -> i32
+  %value = index.cast %word : i32 to index
+  %count = index.assume %value [range(%value, 0, %capacity)] : index
+  func.return %count : index
+}
+
+func.def public readonly inline @llm.epoch.recurrent_span_count(%epoch: buffer) -> (index) {
+  %origin = index.constant 0 : offset
+  %view = buffer.view %epoch[%origin] : buffer -> view<3xi32>
+  %word = view.load %view[1] : view<3xi32> -> i32
+  %value = index.cast %word : i32 to index
+  %count = index.assume %value [range(%value, 0, 2147483647)] : index
+  func.return %count : index
+}
+
+func.def public pure inline @llm.epoch.recurrent_span_workers(%capacity: index) -> (index) {
+  %parallel_spans = index.constant 16 : index
+  %workers = index.min %capacity, %parallel_spans : index
+  func.return %workers : index
+}
+
+func.def public pure inline @llm.epoch.recurrent_token_workers(%capacity: index, %groups_per_token: index, %units: index) -> (index) {
+  %groups_per_unit = index.constant 32 : index
+  %budget = index.mul %units, %groups_per_unit : index
+  %c1 = index.constant 1 : index
+  %available = index.div %budget, %groups_per_token : index
+  %token_budget = index.max %available, %c1 : index
+  %workers = index.min %capacity, %token_budget : index
+  func.return %workers : index
+}

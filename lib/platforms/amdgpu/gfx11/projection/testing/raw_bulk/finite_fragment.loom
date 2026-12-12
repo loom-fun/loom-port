@@ -1,0 +1,40 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+
+// Fixture-local copy of the attention-owned finite admission dependency needed
+// by the shared gfx11 WMMA ABI provider. The raw projection case does not call
+// this helper, but the provider contract remains complete during test linking.
+func.def inline @llm.attention.flash_finite_fragment(%k: vector<16xf16>, %q: vector<16xf16>, %low: vector<16xf16>) -> (i1) {
+  %limit = vector.splatf 65504.0 : vector<16xf16>
+  %true = scalar.constant true : i1
+  %zero = scalar.constant 0 : i32
+  %one = scalar.constant 1 : i32
+  %width = scalar.constant 32 : i32
+  %ka = vector.absf %k : vector<16xf16>
+  %qa = vector.absf %q : vector<16xf16>
+  %la = vector.absf %low : vector<16xf16>
+  %kf = vector.cmpf ole, %ka, %limit : vector<16xf16> -> vector<16xi1>
+  %qf = vector.cmpf ole, %qa, %limit : vector<16xf16> -> vector<16xi1>
+  %lf = vector.cmpf ole, %la, %limit : vector<16xf16> -> vector<16xi1>
+  %kq = vector.andi %kf, %qf : vector<16xi1>
+  %all = vector.andi %kq, %lf : vector<16xi1>
+  %local = vector.reduce<andi> %all, %true : vector<16xi1>, i1
+  %value = scf.select %local, %one, %zero : i32
+  %offset16 = scalar.constant 16 : i32
+  %peer16, %valid16 = kernel.subgroup.shuffle<xor> %value, %offset16, %width : i32, i32, i32
+  %all16 = scalar.andi %value, %peer16 : i32
+  %offset8 = scalar.constant 8 : i32
+  %peer8, %valid8 = kernel.subgroup.shuffle<xor> %all16, %offset8, %width : i32, i32, i32
+  %all8 = scalar.andi %all16, %peer8 : i32
+  %offset4 = scalar.constant 4 : i32
+  %peer4, %valid4 = kernel.subgroup.shuffle<xor> %all8, %offset4, %width : i32, i32, i32
+  %all4 = scalar.andi %all8, %peer4 : i32
+  %offset2 = scalar.constant 2 : i32
+  %peer2, %valid2 = kernel.subgroup.shuffle<xor> %all4, %offset2, %width : i32, i32, i32
+  %all2 = scalar.andi %all4, %peer2 : i32
+  %offset1 = scalar.constant 1 : i32
+  %peer1, %valid1 = kernel.subgroup.shuffle<xor> %all2, %offset1, %width : i32, i32, i32
+  %all1 = scalar.andi %all2, %peer1 : i32
+  %finite = scalar.cmpi ne, %all1, %zero : i32
+  func.return %finite : i1
+}

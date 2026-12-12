@@ -1,0 +1,42 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+config.decl @loom_port.model.rms_epsilon : f32
+
+config.decl @loom_port.model.hidden_size : index
+
+config.decl @loom_port.model.expert_width : index
+
+config.decl @loom_port.model.expert_count : index
+
+config.decl @loom_port.model.experts_per_token : index
+
+func.decl pure @loom_port.config.layer_experts(%layer: index) -> (index, index, index, index, index, index)
+
+kernel.decl @llm.decoder.rmsnorm_active(%rows: index, %width: index) launch(%rows_arg: index, %width_arg: index, %epsilon: f32, %count: buffer, %input: buffer, %gamma: buffer, %output: buffer)
+
+kernel.decl @llm.decoder.residual(%rows: index, %width: index) launch(%width_arg: index, %count: buffer, %source: buffer, %residual: buffer)
+
+template.decl @llm.ffn.direct_routed(%rows: index, %D: index, %F: index, %X: index, %T: index, %gt: index, %ut: index, %dt: index, %gb: index, %ub: index, %db: index, %count: buffer, %input: buffer, %router: view<[%X]x[%D]xf32>, %gate: view<[%gb]xi8>, %up: view<[%ub]xi8>, %down: view<[%db]xi8>, %output: buffer)
+
+command.def @loom_port.decoder.ffn(%layer: index, %phase: index, %rows: index) launch(%parameters: buffer, %residual: buffer, %count: buffer) where [range(%rows, 1, 512), range(%phase, 0, 1)] {
+  %D = config.get @loom_port.model.hidden_size : index
+  %F = config.get @loom_port.model.expert_width : index
+  %X = config.get @loom_port.model.expert_count : index
+  %T = config.get @loom_port.model.experts_per_token : index
+  %epsilon = config.get @loom_port.model.rms_epsilon : f32
+  %word = index.constant 4 : offset
+  %elements = index.mul %rows, %D : index
+  %bytes = index.scale %elements, %word : index, offset -> offset
+  %normalized = buffer.alloca<global> align(256) %bytes : buffer
+  %routed = buffer.alloca<global> align(256) %bytes : buffer
+  %gt, %ut, %dt, %gb, %ub, %db = func.call pure @loom_port.config.layer_experts(%layer) : (index) -> (index, index, index, index, index, index)
+  %gamma = command.parameter %parameters, "blk.{}.ffn_norm.weight"[%layer] : view<[%D]xf32>
+  %router = command.parameter %parameters, "blk.{}.ffn_gate_inp.weight"[%layer] : view<[%X]x[%D]xf32>
+  %gate = command.parameter %parameters, "blk.{}.ffn_gate_exps.weight"[%layer] : view<[%gb]xi8>
+  %up = command.parameter %parameters, "blk.{}.ffn_up_exps.weight"[%layer] : view<[%ub]xi8>
+  %down = command.parameter %parameters, "blk.{}.ffn_down_exps.weight"[%layer] : view<[%db]xi8>
+  kernel.launch @llm.decoder.rmsnorm_active[%rows, %D](%rows, %D, %epsilon, %count, %residual, %gamma, %normalized) : [index, index](index, index, f32, buffer, buffer, view<[%D]xf32>, buffer)
+  template.apply<@llm.ffn.direct_routed>(%rows, %D, %F, %X, %T, %gt, %ut, %dt, %gb, %ub, %db, %count, %normalized, %router, %gate, %up, %down, %routed) : (index, index, index, index, index, index, index, index, index, index, index, buffer, buffer, view<[%X]x[%D]xf32>, view<[%gb]xi8>, view<[%ub]xi8>, view<[%db]xi8>, buffer)
+  kernel.launch @llm.decoder.residual[%rows, %D](%D, %count, %routed, %residual) : [index, index](index, buffer, buffer, buffer)
+  command.return
+}

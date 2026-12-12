@@ -1,0 +1,348 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//loom/build_tools/bazel:defs.bzl", "loom_test")
+load("@hrx_system//loom/target/vm:execution_profiles.bzl", "VM_REFERENCE_PROFILE")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["epoch_publication.loom"])
+
+exports_files(
+    [
+        "checkpoint_config.loom",
+        "embedding_config.loom",
+        "output_config.loom",
+    ],
+    visibility = ["//visibility:private"],
+)
+
+# The same owned numerical files back each maintained test call sequence.
+_NUMERICAL = [
+    "ffn_operations.loom",
+    "epoch_publication.loom",
+    "//lib/kernels/attention:split_context_h128.loom",
+    "//lib/platforms/amdgpu/gfx11:targets.loom",
+    "//lib/programs/decoder:adjacent_provider_sources",
+    "//lib/programs/output:configured_norm.loom",
+    "//lib/programs/output:publication.loom",
+    "//lib/kernels/publication:epoch_two_stops.loom",
+    "//lib/programs/output:last_greedy.loom",
+]
+
+_CASES = {
+    "registered_norm": [],
+    "attention_sequence": ["attention_capacity.loom"],
+    "attention_regions_dense": [],
+    "attention_regions_pooled": [],
+    "attention_output": [],
+    "llama_count": ["count_observe.loom"],
+    "active_rows": [
+        "active_row_seed.loom",
+        "//lib/kernels/embedding:q6k_epoch.loom",
+    ],
+    "head_rows": ["//lib/kernels/embedding:q6k_epoch.loom"],
+    "joined_adapters": ["joined_adapters.loom"],
+}
+
+[loom_merge(
+    name = case + "_" + format,
+    testonly = True,
+    srcs = [case + "_programs.loom"] + helpers + _NUMERICAL,
+    declarations = "//lib/serving:model_config.loom",
+    output_format = format,
+) for case, helpers in _CASES.items() for format in ([
+    "text",
+    "bc",
+] if case in [
+    "head_rows",
+    "joined_adapters",
+] else ["bc"])]
+
+_DIRECT = {
+    "embedding": [
+        "embedding_checks.loom",
+        "//lib/kernels/epoch:count.loom",
+        "//lib/kernels/embedding:q6k_epoch.loom",
+        "//lib/kernels/embedding:epoch_f32_sources",
+        "embedding_config.loom",
+        "checkpoint_config.loom",
+    ],
+    "projection": [
+        "projection_checks.loom",
+        "checkpoint_config.loom",
+        "//lib/kernels/epoch:active_rows.loom",
+        "//lib/kernels/projection:q4k.loom",
+        "//lib/kernels/projection:q4k_compat.loom",
+        "//lib/kernels/projection:q6k.loom",
+        "//lib/kernels/projection:q6k_compat.loom",
+        "//lib/kernels/projection:qk_common.loom",
+        "//lib/kernels/projection:qk_mmvq_compat.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+        "//lib/kernels/quantization:q8_1_x4_mmvq_compat.loom",
+    ],
+}
+
+[loom_merge(
+    name = name + "_module",
+    testonly = True,
+    srcs = sources + ["//lib/platforms/amdgpu/gfx11:targets.loom"],
+    declarations = "//lib/serving:model_config.loom",
+) for name, sources in _DIRECT.items()]
+
+[loom_test(
+    name = name + "_execution_test",
+    srcs = [":" + name + "_module"],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if name == "embedding" else [],
+) for name, sources in _DIRECT.items()]
+
+loom_test(
+    name = "output_execution_test",
+    srcs = [
+        "//lib/programs/output:adjacent_output_fixture",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "output_checks.loom",
+        "epoch_publication.loom",
+        "//lib/kernels/publication:epoch_two_stops.loom",
+        "//lib/kernels/publication:two_stops.loom",
+        "checkpoint_config.loom",
+        "output_config.loom",
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+)
+
+_CHECKS = {
+    "registered_norm": ["registered_norm_checks.loom"],
+    "attention_sequence": ["attention_sequence_checks.loom"],
+    "attention_regions_dense": [
+        "attention_regions_reference.loom",
+        "attention_regions_dense_checks.loom",
+    ],
+    "attention_regions_pooled": [
+        "attention_regions_reference.loom",
+        "attention_regions_pooled_checks.loom",
+    ],
+    "attention_output": ["attention_output_checks.loom"],
+    "llama_count": ["llama_count_checks.loom"],
+    "active_rows": [
+        "active_rows_checks.loom",
+        "projection_checks.loom",
+    ],
+    "head_rows": ["head_rows_checks.loom"],
+    "head_publication": ["head_publication_checks.loom"],
+    "joined_adapters": ["joined_adapters_checks.loom"],
+}
+
+[loom_test(
+    name = case + "_" + format + "_execution_test",
+    srcs = checks + [":" + ("head_rows" if case == "head_publication" else case) + "_" + format],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for case, checks in _CHECKS.items() for format in ([
+    "text",
+    "bc",
+] if case in [
+    "head_rows",
+    "head_publication",
+    "joined_adapters",
+] else ["bc"])]
+
+genrule(
+    name = "token_control_data",
+    testonly = True,
+    outs = ["token_control_data.loom"],
+    cmd = "$(location //lib/loom_port/testing:emit_token_marker) $@",
+    tools = ["//lib/loom_port/testing:emit_token_marker"],
+)
+
+loom_merge(
+    name = "token_control",
+    testonly = True,
+    srcs = [
+        "//lib/architectures/llama:execution",
+        "//lib/serving:request_check.loom",
+        ":token_control_data",
+    ],
+)
+
+loom_test(
+    name = "token_policy_execution_test",
+    srcs = [
+        "token_policy_checks.loom",
+        ":token_control",
+        "//lib/kernels/epoch:count.loom",
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [VM_REFERENCE_PROFILE],
+)
+
+loom_merge(
+    name = "scalar_data_module",
+    testonly = True,
+    srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "scalar_data_checks.loom",
+        "//lib/kernels/attention:adjacent_prepare.loom",
+        "//lib/kernels/attention:adjacent_native.loom",
+        "//lib/kernels/attention:adjacent_rotary.loom",
+        "//lib/kernels/attention:materialized_pv.loom",
+        "//lib/kernels/attention:core.loom",
+        "//lib/kernels/attention:kv_position.loom",
+        "//lib/kernels/elementwise:residual_row.loom",
+    ],
+    declarations = "//lib/serving:model_config.loom",
+)
+
+loom_test(
+    name = "scalar_data_execution_test",
+    srcs = [":scalar_data_module"],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+)
+
+# The same isolated adapter proofs execute from maintained SOURCE and BC.
+genrule(
+    name = "h64_rotary_fixtures",
+    testonly = True,
+    srcs = ["h64_rotary_fixtures.py"],
+    outs = ["h64_rotary_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h64_rotary_fixtures.py) $@",
+)
+
+_PLAIN_PROOFS = {
+    "epoch_embedding": _DIRECT["embedding"],
+    "plain_embedding": [
+        "plain_embedding_checks.loom",
+        "//lib/kernels/embedding:q4k_epoch.loom",
+        "//lib/kernels/embedding:epoch_f32_sources",
+    ],
+    "plain_rotary": [
+        "plain_rotary_checks.loom",
+        "//lib/kernels/attention:adjacent_prepare.loom",
+        "//lib/kernels/attention:adjacent_rotary.loom",
+        "//lib/kernels/attention:kv_position.loom",
+    ],
+    "h64_rotary": [
+        ":h64_rotary_fixtures",
+        "//lib/kernels/attention:adjacent_prepare.loom",
+        "//lib/kernels/attention:adjacent_rotary.loom",
+        "//lib/kernels/attention:kv_position.loom",
+    ],
+}
+
+[loom_merge(
+    name = name + "_" + format,
+    testonly = True,
+    srcs = sources + ["//lib/platforms/amdgpu/gfx11:targets.loom"],
+    declarations = "//lib/serving:model_config.loom",
+    output_format = format,
+) for name, sources in _PLAIN_PROOFS.items() for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = name + "_" + format + "_execution_test",
+    srcs = [":" + name + "_" + format],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for name in _PLAIN_PROOFS for format in [
+    "text",
+    "bc",
+]]
+
+# Actual MiniCPM E1536/Q2048/KV256 contracts, paired provider representations.
+[loom_merge(
+    name = "minicpm_geometry_" + format,
+    testonly = True,
+    srcs = _NUMERICAL + [
+        "minicpm_geometry_programs.loom",
+        "//lib/kernels/attention:descriptor.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_flash_h64_h128.loom",
+        "//lib/platforms/amdgpu/gfx11/matrix:nonnegative_sources",
+        "//lib/programs/attention:adjacent_projection.loom",
+        "//lib/programs/attention:adjacent_rows.loom",
+        "//lib/programs/decoder:adjacent_ffn.loom",
+        "//lib/programs/ffn:ffn.loom",
+        "//lib/programs/ffn:gate_up_sources",
+        "//lib/programs/ffn:matrix_gate_up_sources",
+        "//lib/programs/ffn:matrix_swiglu_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/kernels/elementwise:ffn_launches.loom",
+        "//lib/kernels/elementwise:decoder_residual.loom",
+        "//lib/kernels/epoch:active_rows.loom",
+        "//lib/programs/decoder:attention_prefill_config",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+    ],
+    declarations = "//lib/serving:model_config.loom",
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "minicpm_geometry_" + format + "_execution_test",
+    srcs = [
+        "minicpm_geometry_checks.loom",
+        ":minicpm_geometry_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+# Same logical512 profile, unequal physical capacities and highest physical page.
+[genrule(
+    name = "pool_capacity_%d_fixture" % pool,
+    testonly = True,
+    srcs = [
+        "pool_capacity_fixtures.py",
+        "attention_regions_pooled_programs.loom",
+        "attention_regions_pooled_checks.loom",
+        "attention_regions_reference.loom",
+    ],
+    outs = ["pool_capacity_%d.loom" % pool],
+    cmd = "python3 $(location pool_capacity_fixtures.py) --pool %d --programs $(location attention_regions_pooled_programs.loom) --checks $(location attention_regions_pooled_checks.loom) --reference $(location attention_regions_reference.loom) --output $@" % pool,
+) for pool in [
+    576,
+    768,
+]]
+
+[loom_merge(
+    name = "pool_capacity_%d_%s" % (pool, form),
+    testonly = True,
+    srcs = [":pool_capacity_%d_fixture" % pool] + _NUMERICAL,
+    declarations = "//lib/serving:model_config.loom",
+    output_format = form,
+) for pool in [
+    576,
+    768,
+] for form in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "pool_capacity_%d_%s_execution_test" % (pool, form),
+    srcs = [":pool_capacity_%d_%s" % (pool, form)],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if form == "text" else [],
+) for pool in [
+    576,
+    768,
+] for form in [
+    "text",
+    "bc",
+]]

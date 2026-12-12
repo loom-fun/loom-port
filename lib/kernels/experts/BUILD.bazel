@@ -1,0 +1,72 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "assignment_grouping.loom",
+    "common.loom",
+    "compressed_f16.loom",
+    "compressed_f32.loom",
+    "situ_decode_rows.loom",
+    "formats.loom",
+    "grouped_scaled_f16.loom",
+    "indexed.loom",
+    "mxfp4.loom",
+    "mxfp4_biased.loom",
+    "nvfp4.loom",
+    "pack_split_q8.loom",
+    "swiglu.loom",
+    "situ.loom",
+    "situ_rows.loom",
+])
+
+filegroup(
+    name = "all_sources",
+    srcs = [
+        "common.loom",
+        "formats.loom",
+        "indexed.loom",
+        "pack_split_q8.loom",
+        "swiglu.loom",
+        "//lib/kernels/quantization:split_q8.loom",
+        "//lib/kernels/projection:block32.loom",
+        "//lib/kernels/projection:classic_q4.loom",
+        "//lib/kernels/projection:q5k_codec.loom",
+        "//lib/kernels/projection:qk_common.loom",
+    ],
+)
+
+exports_files(["gemma4_routed.loom"])
+
+exports_files(["bf16_rows.loom"])
+
+filegroup(
+    name = "bf16_row_sources",
+    srcs = [
+        "bf16_rows.loom",
+        "//lib/kernels/projection:bf16_q8.loom",
+    ],
+)
+
+filegroup(
+    name = "bf16_sources",
+    srcs = [
+        "bf16_rows.loom",
+        "bf16_q8_bucket.loom",
+        "common.loom",
+        "formats.loom",
+        "//lib/kernels/projection:bf16_q8.loom",
+        "//lib/kernels/projection:q8_values.loom",
+        "//lib/kernels/projection:block32.loom",
+        "//lib/kernels/projection:q4k.loom",
+        "//lib/kernels/projection:qk_common.loom",
+        "//lib/kernels/projection:q5k_codec.loom",
+    ],
+)
+
+exports_files([
+    "grouped_half.loom",
+    "grouped_half_epilogue.loom",
+])
+
+exports_files(["grouped_selection.loom"])

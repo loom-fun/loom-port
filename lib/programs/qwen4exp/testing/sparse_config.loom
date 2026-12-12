@@ -1,0 +1,9 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+config.def @loom_port.model.hidden_size = 2560 : index
+
+config.def @loom_port.model.query_heads = 24 : index
+
+config.def @loom_port.model.token_capacity = 17 : index
+
+config.def @loom_port.model.context_capacity = 64 : index

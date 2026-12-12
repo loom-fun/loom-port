@@ -1,0 +1,141 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Raw projected heads: no Q/K normalization, bias or factor allocation.
+func.decl @llm.decoder.position(%row: index, %rows: index, %capacity: index, %origin: offset, %epoch: buffer) -> (i1, index)
+
+template.decl @llm.attention.rope_neox_value(%head_size: index, %half: index, %rope_size: index, %log_step: f32, %position: i32, %lane: index, %head: buffer) -> (f32)
+
+kernel.def @llm.attention.prepare_qk_raw_h256(%rows0: index, %heads0: index) {
+  %rows = index.assume %rows0 [range(%rows0, 1, 512)] : index
+  %heads = index.assume %heads0 [range(%heads0, 1, 128)] : index
+  %h = index.constant 256 : index
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%heads, %rows, %one) workgroup_size(%h, %one, %one) : index
+} launch(%logical_capacity: index, %rope_width0: index, %rope_step: f32, %control_origin: offset, %epoch: buffer, %projection: buffer, %output: buffer) {
+  %rows0 = kernel.workgroup.count<y> : index
+  %heads0 = kernel.workgroup.count<x> : index
+  %rows = index.assume %rows0 [range(%rows0, 1, 512)] : index
+  %heads = index.assume %heads0 [range(%heads0, 1, 128)] : index
+  %row0 = kernel.workgroup.id<y> : index
+  %head0 = kernel.workgroup.id<x> : index
+  %lane0 = kernel.workitem.id<x> : index
+  %row = index.assume %row0 [range(%row0, 0, 511), lt(%row0, %rows)] : index
+  %head = index.assume %head0 [range(%head0, 0, 127), lt(%head0, %heads)] : index
+  %lane = index.assume %lane0 [range(%lane0, 0, 255)] : index
+  %h = index.constant 256 : index
+  %rope_width = index.assume %rope_width0 [range(%rope_width0, 2, 256), multiple_of(%rope_width0, 2)] : index
+  %capacity = index.assume %logical_capacity [range(%logical_capacity, 1, 262144)] : index
+  %valid, %position = func.call @llm.decoder.position(%row, %rows, %capacity, %control_origin, %epoch) : (index, index, index, offset, buffer) -> (i1, index)
+  %origin = index.constant 0 : offset
+  %width = index.mul %heads, %h : index
+  %base = index.mul %head, %h : index
+  %element0 = index.add %base, %lane : index
+  %element = index.assume %element0 [range(%element0, 0, 32767), lt(%element0, %width)] : index
+  %out = buffer.view %output[%origin] : buffer -> view<[%rows]x[%width]xf32>
+  scf.if %valid {
+    %input = buffer.view %projection[%origin] : buffer -> view<[%rows]x[%width]xf32>
+    %raw = view.load %input[%row, %element] : view<[%rows]x[%width]xf32> -> f32
+    %scratch_bytes = index.constant 1024 : offset
+    %scratch = buffer.alloca<workgroup> align(16) %scratch_bytes : buffer
+    %staged = buffer.view %scratch[%origin] : buffer -> view<256xf32>
+    view.store %raw, %staged[%lane] : f32, view<256xf32>
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    %two = index.constant 2 : index
+    %half = index.div %rope_width, %two : index
+    %position32 = index.cast %position : index to i32
+    %rotated = template.apply<@llm.attention.rope_neox_value>(%h, %half, %rope_width, %rope_step, %position32, %lane, %scratch) : (index, index, index, f32, i32, index, buffer) -> (f32)
+    view.store %rotated, %out[%row, %element] : f32, view<[%rows]x[%width]xf32>
+  } else {
+    %zero = scalar.constant 0.0 : f32
+    view.store %zero, %out[%row, %element] : f32, view<[%rows]x[%width]xf32>
+  }
+  kernel.return
+}
+
+template.decl @llm.attention.rope_neox_sincos(%pair: index, %step: f32, %position: i32, %factor: f32) -> (f32, f32)
+
+template.decl @llm.attention.rope_neox_rotate(%value: f32, %partner: f32, %sine: f32, %cosine: f32, %low: i1) -> (f32)
+
+// Four heads of the same token share each pair's rotary coefficients.
+kernel.def @llm.attention.prepare_qk_raw_h256_bulk(%grid_rows: index, %grid_heads: index) {
+  %rows = index.assume %grid_rows [range(%grid_rows, 1, 512)] : index
+  %heads = index.assume %grid_heads [range(%grid_heads, 1, 128)] : index
+  %one = index.constant 1 : index
+  %three = index.constant 3 : index
+  %four = index.constant 4 : index
+  %pairs = index.constant 128 : index
+  %rounded = index.add %heads, %three : index
+  %groups = index.div %rounded, %four : index
+  kernel.launch.config workgroups(%groups, %rows, %one) workgroup_size(%pairs, %one, %one) : index
+} launch(%rows0: index, %heads0: index, %logical_capacity: index, %rope_width0: index, %rope_step: f32, %control_origin: offset, %epoch: buffer, %projection: buffer, %output: buffer) {
+  %rows = index.assume %rows0 [range(%rows0, 1, 512)] : index
+  %heads = index.assume %heads0 [range(%heads0, 1, 128)] : index
+  %row0 = kernel.workgroup.id<y> : index
+  %row = index.assume %row0 [range(%row0, 0, 511), lt(%row0, %rows)] : index
+  %group = kernel.workgroup.id<x> : index
+  %lane0 = kernel.workitem.id<x> : index
+  %lane = index.assume %lane0 [range(%lane0, 0, 127)] : index
+  %h = index.constant 256 : index
+  %one = index.constant 1 : index
+  %two = index.constant 2 : index
+  %four = index.constant 4 : index
+  %origin = index.constant 0 : offset
+  %capacity = index.assume %logical_capacity [range(%logical_capacity, 1, 262144)] : index
+  %rope_width = index.assume %rope_width0 [range(%rope_width0, 2, 256), multiple_of(%rope_width0, 2)] : index
+  %half = index.div %rope_width, %two : index
+  %rotate = index.cmp ult, %lane, %half : index
+  %lo0, %hi0 = scf.if %rotate -> (index, index) {
+    %partner = index.add %lane, %half : index
+    scf.yield %lane, %partner : index, index
+  } else {
+    %even = index.mul %lane, %two : index
+    %odd = index.add %even, %one : index
+    scf.yield %even, %odd : index, index
+  }
+  %lo = index.assume %lo0 [range(%lo0, 0, 255)] : index
+  %hi = index.assume %hi0 [range(%hi0, 0, 255)] : index
+  %valid, %position = func.call @llm.decoder.position(%row, %rows, %capacity, %control_origin, %epoch) : (index, index, index, offset, buffer) -> (i1, index)
+  %read_coefficients = scalar.andi %valid, %rotate : i1
+  %zero = scalar.constant 0.0 : f32
+  %unit = scalar.constant 1.0 : f32
+  %sine, %cosine = scf.if %read_coefficients -> (f32, f32) {
+    %position32 = index.cast %position : index to i32
+    %s, %c = template.apply<@llm.attention.rope_neox_sincos>(%lane, %rope_step, %position32, %unit) : (index, f32, i32, f32) -> (f32, f32)
+    scf.yield %s, %c : f32, f32
+  } else {
+    scf.yield %zero, %unit : f32, f32
+  }
+  %first = index.mul %group, %four : index
+  %group_end = index.add %first, %four : index
+  %end = index.min %group_end, %heads : index
+  %width = index.mul %heads, %h : index
+  %input = buffer.view %projection[%origin] : buffer -> view<[%rows]x[%width]xf32>
+  %out = buffer.view %output[%origin] : buffer -> view<[%rows]x[%width]xf32>
+  %low_half = scalar.constant true : i1
+  %high_half = scalar.constant false : i1
+  scf.for %head0 = [%first to %end step %one] {
+    %head = index.assume %head0 [range(%head0, 0, 127), lt(%head0, %heads)] : index
+    %base = index.mul %head, %h : index
+    %left0 = index.add %base, %lo : index
+    %right0 = index.add %base, %hi : index
+    %left = index.assume %left0 [range(%left0, 0, 32767), lt(%left0, %width)] : index
+    %right = index.assume %right0 [range(%right0, 0, 32767), lt(%right0, %width)] : index
+    %a, %b = scf.if %valid -> (f32, f32) {
+      %x = view.load %input[%row, %left] : view<[%rows]x[%width]xf32> -> f32
+      %y = view.load %input[%row, %right] : view<[%rows]x[%width]xf32> -> f32
+      %first_value, %second_value = scf.if %rotate -> (f32, f32) {
+        %x_rotated = template.apply<@llm.attention.rope_neox_rotate>(%x, %y, %sine, %cosine, %low_half) : (f32, f32, f32, f32, i1) -> (f32)
+        %y_rotated = template.apply<@llm.attention.rope_neox_rotate>(%y, %x, %sine, %cosine, %high_half) : (f32, f32, f32, f32, i1) -> (f32)
+        scf.yield %x_rotated, %y_rotated : f32, f32
+      } else {
+        scf.yield %x, %y : f32, f32
+      }
+      scf.yield %first_value, %second_value : f32, f32
+    } else {
+      scf.yield %zero, %zero : f32, f32
+    }
+    view.store %a, %out[%row, %left] : f32, view<[%rows]x[%width]xf32>
+    view.store %b, %out[%row, %right] : f32, view<[%rows]x[%width]xf32>
+  }
+  kernel.return
+}

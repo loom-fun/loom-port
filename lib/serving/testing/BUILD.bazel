@@ -1,0 +1,148 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "iree_cc_library")
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+
+# Exercise the real current typed hook ABI before allocating a model device.
+load("//build_tools:loom_merge.bzl", "loom_merge")
+
+iree_cc_library(
+    name = "ordinary_prepare_harness",
+    testonly = True,
+    srcs = ["ordinary_prepare_harness.cc"],
+    hdrs = ["ordinary_prepare_harness.h"],
+    cxxopts = ["-std=c++17"],
+    visibility = [
+        "//lib/architectures/llama:__pkg__",
+        "//lib/architectures/inkling2_loop:__pkg__",
+        "//lib/architectures/lfm3:__pkg__",
+        "//lib/architectures/lfm2:__pkg__",
+        "//lib/architectures/lfm2moe:__pkg__",
+        "//lib/architectures/spark2_5:__pkg__",
+        "//lib/architectures/gemma3:__pkg__",
+        "//lib/architectures/gemma4:__pkg__",
+        "//lib/architectures/qwen3:__pkg__",
+        "//lib/architectures/qwen2:__pkg__",
+    ],
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:token_policy",
+        "//lib/loom_port/testing:prepare_vm",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/vm",
+        "@googletest//:gtest",
+    ],
+)
+
+[cc_test(
+    name = name,
+    srcs = ["assembly_contract_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/architectures/gemma3:execution",
+        "//lib/architectures/gemma3:prepare_library",
+        "//lib/architectures/llama:execution",
+        "//lib/architectures/llama:prepare_library",
+        "//lib/architectures/qwen35:prepare_library",
+        "//lib/architectures/qwen35:execution",
+        "//lib/text/common:strings.loom",
+        "//lib/text/common:json.loom",
+        "//lib/text/common:jinja.loom",
+        "//lib/text/common:unicode_case_data.loom",
+        "//lib/text/common:unicode_case.loom",
+        "//lib/text/common:jinja_float.loom",
+        "//lib/text/common:jinja_numeric.loom",
+        "//lib/text/common:unicode_collections.loom",
+        "//lib/text/common:identity.loom",
+        "//lib/text/generated_input:environment.loom",
+        "//lib/text/generated_input:request.loom",
+        "//lib/text/generated_input:host.loom",
+        "//lib/text/generated_input:prepare.loom",
+        "//lib/text/output:stream.loom",
+        "//lib/text/output:json_calls.loom",
+        "//lib/text/output:schema.loom",
+        "//lib/text/output:tagged_calls.loom",
+        "//lib/serving:control_interface.loom",
+        "//lib/serving:greedy",
+        "//lib/text/testing/fixtures:chat_templates",
+    ],
+    defines = ["LOOM_PORT_GEMMA_REAL_ASSETS"] if real else [],
+    linkstatic = True,
+    shard_count = 4,
+    tags = ["manual"] if real else [],
+    deps = [
+        "//lib/loom_port:gguf_model_builder",
+        "//lib/loom_port:chat_policy",
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:configuration_fixture",
+        "//lib/loom_port:token_policy",
+        "//lib/loom_port:native_linking",
+        "//lib/jinja/native:template_runner",
+        "//lib/text/testing:selected_policy",
+        "@hrx_system//loom/binding/c:loomc",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for name, real in [
+    ("assembly_contract_test", False),
+    ("assembly_contract_real_assets_test", True),
+]]
+
+# Executed with the pinned SDK native input.require and recording runner.
+exports_files(
+    ["epoch_control_test.cc"],
+    visibility = ["//visibility:public"],
+)
+
+[loom_merge(
+    name = family + "_execution_source",
+    testonly = True,
+    srcs = ["//lib/architectures/" + family + ":execution"],
+    output_format = "text",
+) for family in [
+    "llama",
+    "qwen35",
+    "gemma3",
+    "qwen3",
+]]
+
+cc_test(
+    name = "epoch_control_test",
+    srcs = ["epoch_control_test.cc"],
+    copts = ["-std=c++17"],
+    data = ["//lib/serving:request_check.loom"] + [":" + family + "_execution_source" for family in [
+        "llama",
+        "qwen35",
+        "gemma3",
+        "qwen3",
+    ]] + ["//lib/architectures/" + family + ":execution" for family in [
+        "llama",
+        "qwen35",
+        "gemma3",
+        "qwen3",
+    ]],
+    env = {
+        "LOOM_PORT_EPOCH_HOST_LLAMA_SOURCE": "$(rootpath :llama_execution_source)",
+        "LOOM_PORT_EPOCH_HOST_LLAMA_BC": "$(rootpath //lib/architectures/llama:execution)",
+        "LOOM_PORT_EPOCH_HOST_QWEN_SOURCE": "$(rootpath :qwen35_execution_source)",
+        "LOOM_PORT_EPOCH_HOST_QWEN_BC": "$(rootpath //lib/architectures/qwen35:execution)",
+        "LOOM_PORT_EPOCH_HOST_GEMMA_SOURCE": "$(rootpath :gemma3_execution_source)",
+        "LOOM_PORT_EPOCH_HOST_GEMMA_BC": "$(rootpath //lib/architectures/gemma3:execution)",
+        "LOOM_PORT_EPOCH_HOST_QWEN3_SOURCE": "$(rootpath :qwen3_execution_source)",
+        "LOOM_PORT_EPOCH_HOST_QWEN3_BC": "$(rootpath //lib/architectures/qwen3:execution)",
+    },
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:configuration_fixture",
+        "//lib/loom:native_linking",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/vm",
+        "@hrx_system//loom/src/loom/runtime/program:input",
+        "@hrx_system//loom/src/loom/runtime/program:program",
+        "@hrx_system//runtime/src/iree/base",
+        "@hrx_system//runtime/src/iree/hal/vm:types",
+        "@hrx_system//runtime/src/iree/vm",
+    ],
+)

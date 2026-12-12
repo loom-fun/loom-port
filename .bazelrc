@@ -1,0 +1,54 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+common --enable_bzlmod
+common --enable_platform_specific_config
+common --check_direct_dependencies=error
+common --lockfile_mode=error
+common:lockfile-update --lockfile_mode=update
+
+build --incompatible_strict_action_env
+build --guard_against_concurrent_changes
+build --enable_runfiles
+build --incompatible_default_to_explicit_init_py
+
+# Fixture generators use the standard library. Local validation can override
+# this with an isolated interpreter through validation_env.py.
+build --define=LOOM_PORT_PYTHON=python3
+
+# Bound hardware tests even for direct invocations outside --config=loom-port.
+build --local_resources=gpu=4
+
+# Compiler/runtime support for Loom Port exports and Serve validation.
+build --@hrx_system//runtime/config/hal:drivers=task,amd
+build --@hrx_system//loom/config/arch:enable=amdgpu,vm,x86
+build --@hrx_system//loom/config/emit:enable=elf,vm
+build --@hrx_system//loom/config/execute:enable=iree_hal,iree_vm
+
+common --repo_env=IREE_DEPENDENCY_MODE=pinned
+common --repo_env=IREE_ROCM_DEPENDENCY_MODE=pinned
+common --repo_env=IREE_HAL_AMDGPU_DEVICE_TOOLCHAIN=rocm
+common --repo_env=IREE_ROCM_PATH
+common --repo_env=CC
+common --repo_env=CXX
+
+build:opt --compilation_mode=opt
+build:opt --features=thin_lto
+build:opt --copt=-O3
+build:opt --cxxopt=-O3
+build:opt --host_copt=-O3
+build:opt --host_cxxopt=-O3
+
+test --test_output=errors
+
+# All non-manual local Loom Port tests, including hardware parity witnesses.
+test:loom-port --target_pattern_file=build_tools/loom-port-tests.txt
+test:loom-port --build_tests_only
+test:loom-port --keep_going
+test:loom-port --jobs=HOST_CPUS
+test:loom-port --local_test_jobs=HOST_CPUS*.5
+# Correctness validation does not need per-test ThinLTO linking.
+test:loom-port --compilation_mode=opt
+test:loom-port --features=-thin_lto
+
+try-import %workspace%/.bazelrc.configured
+try-import %workspace%/.bazelrc.local

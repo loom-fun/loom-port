@@ -1,0 +1,47 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Model-specific policy for the shared sink-attention stage.
+kernel.decl @llm.decoder.prepare_qk_bias_yarn_h64(%rows: index, %heads: index) launch(%capacity: index, %step: f32, %factor: f32, %low: f32, %high: f32, %amplitude: f32, %origin: offset, %epoch: buffer, %projection: buffer, %bias: buffer, %output: buffer)
+
+kernel.decl @llm.decoder.publish_kv_h64(%rows: index, %heads: index) launch(%layer: index, %layers: index, %capacity: index, %pool: index, %cache_base: offset, %control_origin: offset, %map_origin: offset, %epoch: buffer, %map: buffer, %key: buffer, %value: buffer, %cache: buffer)
+
+func.decl pure @loom_port.config.layer_window(%layer: index) -> (index)
+
+kernel.decl @llm.decoder.add_bias_active(%rows: index, %width$61: index) launch(%width$62: index, %count: buffer, %bias: buffer, %projection: buffer)
+
+template.decl @llm.attention.decode_sink_rows(%H: index, %rows: index, %qh: index, %kh: index, %capacity: index, %window: index, %pool: index, %scale: f32, %stride: offset, %ko: offset, %vo: offset, %mo: offset, %co: offset, %qo: offset, %oo: offset, %control: buffer, %map: buffer, %query: buffer, %cache: buffer, %sinks: view<[%qh]xf32>, %out: buffer)
+
+template.decl @llm.decoder.sink_attention.prepare_and_publish(%layer: index, %rows: index, %qwidth: index, %kv: index, %qh: index, %kh: index, %layers: index, %capacity: index, %pool: index, %cache_base: offset, %control_origin: offset, %map_origin: offset, %parameters: buffer, %count: buffer, %epoch: buffer, %map: buffer, %q: buffer, %k: buffer, %v: buffer, %query: buffer, %key: buffer, %cache: buffer) -> (index)
+
+template.decl @llm.decoder.sink_attention.attend(%rows: index, %qh: index, %kh: index, %capacity: index, %window: index, %pool: index, %scale: f32, %row_stride: offset, %ko: offset, %vo: offset, %map_origin: offset, %control_origin: offset, %zero: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %sinks: view<[%qh]xf32>, %attended: buffer)
+
+template.decl @llm.decoder.sink_attention.apply_output_bias(%layer: index, %rows: index, %hidden: index, %parameters: buffer, %count: buffer, %projected: buffer)
+
+template.def<@llm.decoder.sink_attention.prepare_and_publish> @gptoss.sink_attention.prepare_and_publish(%layer: index, %rows: index, %qwidth: index, %kv: index, %qh: index, %kh: index, %layers: index, %capacity: index, %pool: index, %cache_base: offset, %control_origin: offset, %map_origin: offset, %parameters: buffer, %count: buffer, %epoch: buffer, %map: buffer, %q: buffer, %k: buffer, %v: buffer, %query: buffer, %key: buffer, %cache: buffer) -> (index) {
+  %step = config.get @loom_port.model.rope_log_step : f32
+  %factor = config.get @loom_port.model.rope_factor : f32
+  %low = config.get @loom_port.model.rope_correction_low : f32
+  %high = config.get @loom_port.model.rope_correction_high : f32
+  %amplitude = config.get @loom_port.model.rope_amplitude : f32
+  %window = func.call pure @loom_port.config.layer_window(%layer) : (index) -> (index)
+  %qbias = command.parameter %parameters, "blk.{}.attn_q.bias"[%layer] : view<[%qwidth]xf32>
+  %kbias = command.parameter %parameters, "blk.{}.attn_k.bias"[%layer] : view<[%kv]xf32>
+  %vbias = command.parameter %parameters, "blk.{}.attn_v.bias"[%layer] : view<[%kv]xf32>
+  kernel.launch @llm.decoder.prepare_qk_bias_yarn_h64[%rows, %qh](%capacity, %step, %factor, %low, %high, %amplitude, %control_origin, %epoch, %q, %qbias, %query) : [index, index](index, f32, f32, f32, f32, f32, offset, buffer, buffer, view<[%qwidth]xf32>, buffer)
+  kernel.launch @llm.decoder.prepare_qk_bias_yarn_h64[%rows, %kh](%capacity, %step, %factor, %low, %high, %amplitude, %control_origin, %epoch, %k, %kbias, %key) : [index, index](index, f32, f32, f32, f32, f32, offset, buffer, buffer, view<[%kv]xf32>, buffer)
+  kernel.launch @llm.decoder.add_bias_active[%rows, %kv](%kv, %count, %vbias, %v) : [index, index](index, buffer, view<[%kv]xf32>, buffer)
+  kernel.launch @llm.decoder.publish_kv_h64[%rows, %kh](%layer, %layers, %capacity, %pool, %cache_base, %control_origin, %map_origin, %epoch, %map, %key, %v, %cache) : [index, index](index, index, index, index, offset, offset, offset, buffer, buffer, buffer, buffer, buffer)
+  template.return %window : index
+}
+
+template.def<@llm.decoder.sink_attention.attend> @gptoss.sink_attention.attend(%rows: index, %qh: index, %kh: index, %capacity: index, %window: index, %pool: index, %scale: f32, %row_stride: offset, %ko: offset, %vo: offset, %map_origin: offset, %control_origin: offset, %zero: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %sinks: view<[%qh]xf32>, %attended: buffer) {
+  %H = index.constant 64 : index
+  template.apply<@llm.attention.decode_sink_rows>(%H, %rows, %qh, %kh, %capacity, %window, %pool, %scale, %row_stride, %ko, %vo, %map_origin, %control_origin, %zero, %zero, %epoch, %map, %query, %cache, %sinks, %attended) : (index, index, index, index, index, index, index, f32, offset, offset, offset, offset, offset, offset, offset, buffer, buffer, buffer, buffer, view<[%qh]xf32>, buffer)
+  template.return
+}
+
+template.def<@llm.decoder.sink_attention.apply_output_bias> @gptoss.sink_attention.apply_output_bias(%layer: index, %rows: index, %hidden: index, %parameters: buffer, %count: buffer, %projected: buffer) {
+  %obias = command.parameter %parameters, "blk.{}.attn_output.bias"[%layer] : view<[%hidden]xf32>
+  kernel.launch @llm.decoder.add_bias_active[%rows, %hidden](%hidden, %count, %obias, %projected) : [index, index](index, buffer, view<[%hidden]xf32>, buffer)
+  template.return
+}

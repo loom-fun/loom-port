@@ -1,49 +1,47 @@
+# Loom Port v0.2.0
+
 ![Loom Port](docs/assets/loom-port.png)
 
-# Loom Port
+Loom Port converts supported local GGUF checkpoints into Loom source, bytecode,
+and model packages for Loom Serve. The v0.2.0 converter and inspector are native
+C++ tools built with Bazel and the pinned HRX compiler.
 
-> **`v0.2.0` Incoming**
->
-> Loom Port is moving to a native C++ and Loom converter for local GGUF models.
-> The Python release remains available from the [v0.1.0 tag](https://github.com/loom-fun/loom-port/tree/v0.1.0)
-> or with `pip install loom-port==0.1.0`.
+The previous Python release is available at the [v0.1.0 tag](https://github.com/loom-fun/loom-port/tree/v0.1.0)
+and through `pip install loom-port==0.1.0`. See the [migration guide](CHANGELOG.md)
+for breaking CLI changes and the upgrade path.
 
-The upcoming release builds `loom-port` and `loom-model-inspect` with Bazel.
-The Linux manylinux wheel will bundle the native tools and their runtime
-resources. Once v0.2.0 is published, install it with `pip install loom-port`.
+## Install and use
 
-## Upcoming CLI
-
-Work from a local GGUF checkpoint. Use `--output` for a single Loom module and
-`--output-dir` with a tokenizer for a Loom Serve package. Use `--check-control`
-to check the model's chat-template control with its tokenizer.
+The Linux x86-64 release wheel bundles both native tools and their Loom assets.
+Once v0.2.0 is published, install it into your Python environment:
 
 ```sh
-loom-port --gguf=model.gguf --output=model.loombc --format=bc --platform=amdgpu:gfx1151
-loom-port --gguf=model.gguf --tokenizer=tokenizer.json --output-dir=model-package
-loom-port --gguf=model.gguf --tokenizer=tokenizer.json --check-control
+pip install loom-port
+loom-port --version
+loom-model-inspect --version
 loom-model-inspect --gguf=model.gguf
+loom-port --gguf=model.gguf --platform=auto --output=model.loombc
+loom-port --gguf=model.gguf --tokenizer=tokenizer.json --output-dir=package
 ```
 
-Single-module export supports bytecode (`--format=bc`) and Loom source
-(`--format=loom`). Use `--platform=auto` for device detection. The positional
-Hugging Face shorthand and the `evaluate`, `serve`, `triage`, and `regress`
-commands are removed, with no compatibility aliases. See the
-[migration guide](CHANGELOG.md).
+`--platform=auto` selects a supported AMD GPU recipe. Use
+`--platform=amdgpu:gfx11-generic` for an explicit offline export or
+`--platform=amdgpu:gfx1151` for Strix Halo. Use `--check-control` with a local
+GGUF and tokenizer to validate its chat template. Checkpoints stay external.
 
-## Model coverage
+See the [GGUF export guide](lib/docs/gguf-export.md), the
+[model inspector guide](tools/loom-model-inspect/README.md), and
+[component coverage](lib/docs/coverage.md).
 
-The Python generator used a 44-model reference corpus and generated
-Q4_K_M ports only. The native converter supersedes the archived `loom-fun`
-packages for current HRX and Loom Serve. It covers 58+ architectures, including
-dense and vision-text backbones, MoE, MLA, and GDN, sliding-window attention,
-ShortConv, and Mamba hybrids. MTP and DFlash speculative decoding
-are opt-in. Supported formats include mixed Q4_K, Q5_K, Q6_K, Q8_0, Q5_0, IQ4_XS,
-MXFP4, Q1_0, BF16, and F16. Strix Halo evaluations measured 1.4×–2.16× prefill
-speedups versus llama.cpp Vulkan on representative dense, hybrid, and MoE
-workloads.
+## Build and test
 
-The native release adds CPU-only Linux CI (`ci.yml`), a TinyStories
-(`karpathy/tinyllamas`) GPU smoke test (`hw-smoke.yml`), manylinux wheel builds
-(`build_python_wheel.yml`), and PyPI Trusted Publishing
-(`release_python_wheel.yml`).
+Use the Bazel version pinned in `.bazelversion`.
+
+```sh
+bazel build -c opt --features=-thin_lto //:native
+bazel test -c opt --features=-thin_lto --test_tag_filters=-gpu,-amdgpu,-manual //...
+```
+
+The [build guide](build_tools/README.md) covers formatting, the standalone suite,
+and the TinyStories hardware smoke test. [Releasing](RELEASING.md) documents
+manylinux wheel verification and PyPI Trusted Publishing.

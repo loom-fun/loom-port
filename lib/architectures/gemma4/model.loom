@@ -1,0 +1,113 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+config.decl @loom_port.serving.token_capacity : index
+
+config.decl @loom_port.model.hidden_size : index
+
+config.decl @loom_port.model.vocabulary_size : index
+
+config.decl @loom_port.model.embedding_tag : index
+
+config.decl @loom_port.model.embedding_weight_bytes : index
+
+config.decl @loom_port.model.embedding_scale : f32
+
+config.decl @loom_port.model.layer_count : index
+
+config.decl @loom_port.attention.cache_capacity : index
+
+kernel.decl @llm.epoch.snapshot_count() launch(%kind: index, %origin: offset, %packet: buffer, %count: buffer)
+
+kernel.decl @loom_port.gemma4.validate_chunk(%C: index, %capacity: index) launch(%C0: index, %capacity0: index, %origin: offset, %count: buffer, %control: buffer, %checked_count: buffer, %checked_control: buffer)
+
+kernel.decl @gemma4_scale_embedding(%C: index, %E: index) launch(%C0: index, %E0: index, %count: buffer, %factor: f32, %residual: buffer)
+
+template.decl @llm.embedding.ordinary_f32(%rows: index, %hidden: index, %vocabulary: index, %tag: index, %weight_bytes: index, %control_origin: offset, %epoch: buffer, %count: buffer, %ids: buffer, %weight: view<[%weight_bytes]xi8>, %output: view<[%rows]x[%hidden]xf32>)
+
+command.decl @loom_port.gemma4.layer_validated(%layer: index, %C: index, %origin: offset) launch(%parameters: buffer, %residual: buffer, %control: buffer, %map: buffer, %cache: buffer, %count: buffer, %ple: buffer)
+
+func.decl pure @llm.rmsnorm.singleton_width_supported(%width: index) -> (i1)
+
+command.decl @loom_port.gemma4.layer_prepared(%layer: index, %C: index, %origin: offset, %use_prepared: i1, %publish_next: i1) launch(%parameters: buffer, %residual: buffer, %control: buffer, %map: buffer, %cache: buffer, %count: buffer, %ple: buffer, %prepared: buffer)
+
+config.decl @llm.platform.projection.gemma4_singleton_gemv : index
+
+config.decl @gemma4.model.layer_input_width : index
+
+command.decl @loom_port.gemma4.ple_prepare(%C: index, %origin: offset) launch(%parameters: buffer, %residual: buffer, %epoch: buffer, %count: buffer, %ids: buffer, %ple: buffer)
+
+command.decl @loom_port.gemma4.head(%C: index) launch(%parameters: buffer, %residual: buffer, %count: buffer, %selected: buffer)
+
+command.def @loom_port.model.execute(%C: index) launch(%parameters: buffer, %residual: buffer, %epoch: buffer, %map: buffer, %cache: buffer, %input_ids: buffer, %selected: buffer) {
+  %E = config.get @loom_port.model.hidden_size : index
+  %V = config.get @loom_port.model.vocabulary_size : index
+  %tag = config.get @loom_port.model.embedding_tag : index
+  %bytes = config.get @loom_port.model.embedding_weight_bytes : index
+  %scale = config.get @loom_port.model.embedding_scale : f32
+  %capacity = config.get @loom_port.attention.cache_capacity : index
+  %layers = config.get @loom_port.model.layer_count : index
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %origin = index.constant 12 : offset
+  %base = index.constant 0 : offset
+  %packet = index.constant 32 : offset
+  %count_bytes = index.constant 12 : offset
+  %count = buffer.alloca<global> align(256) %count_bytes : buffer
+  %cc = buffer.alloca<global> align(256) %count_bytes : buffer
+  %ce = buffer.alloca<global> align(256) %packet : buffer
+  kernel.launch @llm.epoch.snapshot_count(%zero, %origin, %epoch, %count) : (index, offset, buffer, buffer)
+  kernel.launch @loom_port.gemma4.validate_chunk[%C, %capacity](%C, %capacity, %origin, %count, %epoch, %cc, %ce) : [index, index](index, index, offset, buffer, buffer, buffer, buffer)
+  %weight = command.parameter %parameters, "token_embd.weight" : view<[%bytes]xi8>
+  %view = buffer.view %residual[%base] : buffer -> view<[%C]x[%E]xf32>
+  template.apply<@llm.embedding.ordinary_f32>(%C, %E, %V, %tag, %bytes, %origin, %ce, %cc, %input_ids, %weight, %view) : (index, index, index, index, index, offset, buffer, buffer, buffer, view<[%bytes]xi8>, view<[%C]x[%E]xf32>)
+  kernel.launch @gemma4_scale_embedding[%C, %E](%C, %E, %cc, %scale, %residual) : [index, index](index, index, buffer, f32, buffer)
+  %P = config.get @gemma4.model.layer_input_width : index
+  %has_inputs = index.cmp ne, %P, %zero : index
+  %ple = scf.if %has_inputs -> (buffer) {
+    %D = index.mul %layers, %P : index
+    %ne = index.mul %C, %D : index
+    %word = index.constant 4 : offset
+    %nb = index.scale %ne, %word : index, offset -> offset
+    %inputs = buffer.alloca<global> align(256) %nb : buffer
+    command.launch @loom_port.gemma4.ple_prepare[%C, %origin](%parameters, %residual, %ce, %cc, %input_ids, %inputs) : [index, offset](buffer, buffer, buffer, buffer, buffer, buffer)
+    scf.yield %inputs : buffer
+  } else {
+    scf.yield %residual : buffer
+  }
+  %schedule = config.get @llm.platform.projection.gemma4_singleton_gemv : index
+  %singleton = index.cmp eq, %C, %one : index
+  %target_match = index.cmp eq, %schedule, %one : index
+  %width_match = func.call pure @llm.rmsnorm.singleton_width_supported(%E) : (index) -> (i1)
+  %target_rows = scalar.andi %singleton, %target_match : i1
+  %compatible_model = scalar.andi %width_match, %has_inputs : i1
+  %fuse_ple_norm = scalar.andi %target_rows, %compatible_model : i1
+  scf.if %fuse_ple_norm {
+    %word = index.constant 4 : offset
+    %prepared_bytes = index.scale %E, %word : index, offset -> offset
+    %prepared = buffer.alloca<global> align(256) %prepared_bytes : buffer
+    %last = index.sub %layers, %one : index
+    scf.for %layer = [%zero to %layers step %one] unroll {
+      %use_prepared = index.cmp ne, %layer, %zero : index
+      %publish_next = index.cmp ult, %layer, %last : index
+      command.launch @loom_port.gemma4.layer_prepared[%layer, %C, %origin, %use_prepared, %publish_next](%parameters, %residual, %ce, %map, %cache, %cc, %ple, %prepared) : [index, index, offset, i1, i1](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    }
+  } else {
+    scf.for %layer = [%zero to %layers step %one] unroll {
+      command.launch @loom_port.gemma4.layer_validated[%layer, %C, %origin](%parameters, %residual, %ce, %map, %cache, %cc, %ple) : [index, index, offset](buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+    }
+  }
+  command.launch @loom_port.gemma4.head[%C](%parameters, %residual, %cc, %selected) : [index](buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def @loom_port.model.model() launch(%parameters: buffer, %residual: buffer, %epoch: buffer, %map: buffer, %cache: buffer, %input_ids: buffer, %selected: buffer) {
+  %C = config.get @loom_port.serving.token_capacity : index
+  command.launch @loom_port.model.execute[%C](%parameters, %residual, %epoch, %map, %cache, %input_ids, %selected) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def @loom_port.model.decode_model() launch(%parameters: buffer, %residual: buffer, %epoch: buffer, %map: buffer, %cache: buffer, %input_ids: buffer, %selected: buffer) {
+  %C = index.constant 1 : index
+  command.launch @loom_port.model.execute[%C](%parameters, %residual, %epoch, %map, %cache, %input_ids, %selected) : [index](buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}

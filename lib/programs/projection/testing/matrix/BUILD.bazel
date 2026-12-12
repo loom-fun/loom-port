@@ -1,0 +1,1624 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("@hrx_system//loom/build_tools/bazel:defs.bzl", "loom_test")
+load("@hrx_system//loom/target/vm:execution_profiles.bzl", "VM_REFERENCE_PROFILE")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE", "loom_checks", "loom_provider_checks")
+
+package(default_visibility = ["//visibility:private"])
+
+genrule(
+    name = "normalized_products_fixtures",
+    testonly = True,
+    srcs = [
+        "normalized_products_fixtures.py",
+        ":codec_fixture_helpers",
+        ":benchmark_fixture_helpers",
+    ],
+    outs = ["normalized_products_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location normalized_products_fixtures.py) $@",
+)
+
+loom_provider_checks(
+    name = "normalized_products",
+    checks = [":normalized_products_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "normalized_products_provider",
+    provider_srcs = [
+        ":matrix_provider_sources",
+        "//lib/programs/ffn:matrix_products_sources",
+    ],
+)
+
+genrule(
+    name = "q5k_half_fixtures",
+    testonly = True,
+    srcs = [
+        "q5k_half_fixtures.py",
+        "canonical_fixtures.py",
+        "preparation_subjects_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["q5k_half_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location q5k_half_fixtures.py) $@",
+)
+
+loom_checks(
+    name = "q5k_half",
+    checks = [":q5k_half_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+)
+
+[loom_merge(
+    name = "q5k_half_module_" + form,
+    testonly = True,
+    srcs = [
+        ":matrix_provider_" + form,
+        ":q5k_half_fixtures",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+# These families have the same ordered provider closure. Keep the legacy
+# labels and basenames as copies for consumers that resolve their runfiles.
+genrule(
+    name = "wide_q6_config",
+    testonly = True,
+    srcs = ["//lib/programs/projection/testing:fixture_config.py"],
+    outs = ["wide_q6_config.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location //lib/programs/projection/testing:fixture_config.py) $@ --tokens=512",
+)
+
+filegroup(
+    name = "matrix_provider_sources",
+    testonly = True,
+    srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+    visibility = [
+        "//lib/programs/projection/testing/regions:__pkg__",
+    ],
+)
+
+[loom_merge(
+    name = "matrix_provider_" + format,
+    testonly = True,
+    srcs = [":matrix_provider_sources"],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[genrule(
+    name = family + "_provider_" + format,
+    testonly = True,
+    srcs = [":matrix_provider_" + format],
+    outs = [family + "_provider_" + format + extension],
+    cmd = "cp $(location :matrix_provider_" + format + ") $@",
+) for family in [
+    "classic",
+    "iq4_xs",
+    "iq4_nl",
+    "iq3_s",
+    "iq2_s",
+    "q5_1",
+    "q3k",
+    "iq4_xs_tiny",
+    "iq4_nl_tiny",
+    "iq3_s_tiny",
+    "q3k_tiny",
+] for format, extension in [
+    ("text", ".loom"),
+    ("bc", ".loombc"),
+]]
+
+[genrule(
+    name = name + "_fixtures",
+    testonly = True,
+    srcs = [
+        script,
+        "canonical_fixtures.py",
+    ] + (["iq3_s_fixtures.py"] if name in [
+        "q5_1",
+        "iq2_s",
+    ] else []) + [
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = [name + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location " + script + ") " + ("$@" if name == "classic" else "$(location canonical_fixtures.py) full $@"),
+) for name, script in [
+    ("classic", "classic_fixtures.py"),
+    ("iq4_xs", "iq4_xs_fixtures.py"),
+    ("iq4_nl", "iq4_nl_fixtures.py"),
+    ("iq3_s", "iq3_s_fixtures.py"),
+    ("iq2_s", "iq2_s_fixtures.py"),
+    ("q5_1", "q5_1_fixtures.py"),
+    ("q3k", "q3k_fixtures.py"),
+]]
+
+[loom_checks(
+    name = name,
+    checks = [":" + name + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+) for name in [
+    "classic",
+    "iq4_xs",
+    "iq4_nl",
+    "iq3_s",
+    "iq2_s",
+    "q5_1",
+    "q3k",
+]]
+
+genrule(
+    name = "classic_tiny_fixtures",
+    testonly = True,
+    srcs = [
+        "classic_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["classic_tiny_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location classic_fixtures.py) $@ --tiny",
+)
+
+loom_provider_checks(
+    name = "classic_tiny",
+    checks = [":classic_tiny_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "classic_tiny_provider",
+    provider_srcs = [
+        "//lib/kernels/projection:block32_sources",
+        "//lib/kernels/projection:block32_launch.loom",
+        "//lib/kernels/projection:classic_q4.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ],
+    tags = ["manual"],
+)
+
+genrule(
+    name = "iq4_xs_tiny_fixtures",
+    testonly = True,
+    srcs = [
+        "iq4_xs_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["iq4_xs_tiny_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location iq4_xs_fixtures.py) $(location canonical_fixtures.py) tiny $@",
+)
+
+loom_checks(
+    name = "iq4_xs_tiny",
+    checks = [":iq4_xs_tiny_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+    tags = ["manual"],
+)
+
+genrule(
+    name = "fixtures",
+    srcs = [],
+    outs = ["checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@",
+    tools = [
+        "fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+)
+
+filegroup(
+    name = "fixture_provider_sources",
+    srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/programs/ffn:gate_up_sources",
+        "//lib/programs/ffn:matrix_gate_up_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+)
+
+loom_merge(
+    name = "fixture_module",
+    testonly = True,
+    srcs = [
+        ":fixtures",
+        ":fixture_provider_sources",
+    ],
+)
+
+# Both representations exercise the complete shared Q4/Q6 body, including
+# independent default/alternate-control fixtures in the same module.
+[loom_merge(
+    name = "shared_compute_module_" + format,
+    testonly = True,
+    srcs = [
+        ":fixtures",
+        ":fixture_provider_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "shared_compute_" + format + "_test",
+    srcs = [":shared_compute_module_" + format],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "negative_controls_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["negative_controls_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@ --negative-controls",
+)
+
+loom_merge(
+    name = "negative_controls_module",
+    testonly = True,
+    srcs = [
+        ":negative_controls_fixtures",
+        ":fixture_provider_sources",
+    ],
+    output_format = "text",
+)
+
+genrule(
+    name = "preparation_fixtures",
+    srcs = [],
+    outs = ["preparation_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location preparation_fixtures.py) $@",
+    tools = ["preparation_fixtures.py"],
+)
+
+# Host execution of the same linked operation-owned allocation policy in both formats.
+[loom_merge(
+    name = "output_rows_provider_" + format,
+    testonly = True,
+    srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "output_rows_" + format + "_test",
+    srcs = [
+        "output_rows_checks.loom",
+        ":output_rows_provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [VM_REFERENCE_PROFILE],
+) for format in [
+    "text",
+    "bc",
+]]
+
+# Same nonzero logical Q/K/V anchors exercise independent formats/widths and
+# both preparation routes. Each scenario also provides a matched bundle timing.
+genrule(
+    name = "shared_preparation_fixtures",
+    srcs = [],
+    outs = ["shared_preparation_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location shared_preparation_fixtures.py) $@",
+    tools = [
+        "shared_preparation_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+)
+
+[loom_merge(
+    name = "shared_preparation_" + format,
+    testonly = True,
+    srcs = [
+        ":shared_preparation_fixtures",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/programs/ffn:gate_up_sources",
+        "//lib/programs/ffn:matrix_gate_up_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "shared_preparation_" + format + "_test",
+    srcs = [":shared_preparation_" + format],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "canonical_fixtures",
+    testonly = True,
+    srcs = [
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["canonical_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location canonical_fixtures.py) $@",
+)
+
+[loom_merge(
+    name = "canonical_" + format,
+    testonly = True,
+    srcs = [
+        ":canonical_fixtures",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "canonical_" + format + "_test",
+    srcs = [":canonical_" + format],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+# Exercise the shared policy and matrix fallback without FFN providers.
+genrule(
+    name = "policy_qkv_fixtures",
+    testonly = True,
+    srcs = [
+        "policy_qkv_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["policy_qkv_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location policy_qkv_fixtures.py) $(location canonical_fixtures.py) full $@",
+)
+
+[loom_merge(
+    name = "policy_qkv_" + format,
+    testonly = True,
+    srcs = [
+        ":matrix_provider_sources",
+        ":policy_qkv_fixtures",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "policy_qkv_" + format + "_test",
+    srcs = [":policy_qkv_" + format],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+[genrule(
+    name = name + "_tiny_fixtures",
+    testonly = True,
+    srcs = [
+        name + "_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = [name + "_tiny_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location " + name + "_fixtures.py) $(location canonical_fixtures.py) tiny $@",
+) for name in [
+    "iq4_nl",
+    "iq3_s",
+    "q3k",
+]]
+
+[loom_checks(
+    name = name + "_tiny",
+    checks = [":" + name + "_tiny_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+    tags = ["manual"],
+) for name in [
+    "iq4_nl",
+    "iq3_s",
+    "q3k",
+]]
+
+[loom_merge(
+    name = "wide_q6_w1_" + format,
+    testonly = True,
+    srcs = [
+        "wide_q6_w1.loom",
+        ":wide_q6_config",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[genrule(
+    name = "wide_q6_" + mode + "_fixtures",
+    testonly = True,
+    srcs = [
+        "wide_q6_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["wide_q6_" + mode + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location wide_q6_fixtures.py) $(location canonical_fixtures.py) " + mode + " $@",
+) for mode in [
+    "full",
+    "scaled",
+    "compatible",
+    "late",
+]]
+
+[loom_checks(
+    name = "wide_q6_" + mode,
+    checks = [":wide_q6_" + mode + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+) for mode in [
+    "full",
+    "scaled",
+    "compatible",
+    "late",
+]]
+
+# Complete IQ integration coverage. Tiny-only developer targets remain available;
+# these full counterparts already contain the omitted tiny scenario bodies.
+_INTEGRATION_IQ_FAMILIES = [
+    "iq4_nl",
+    "iq3_s",
+    "q3k",
+    "canonical",
+    "shared_preparation",
+    "policy_qkv",
+]
+
+test_suite(
+    name = "integration_iq_full",
+    tests = [":" + family + "_bc_test" for family in _INTEGRATION_IQ_FAMILIES],
+)
+
+filegroup(
+    name = "integration_iq_full_modules",
+    testonly = True,
+    srcs = [
+        ":" + family + "_" + format + "_test_module"
+        for family in _INTEGRATION_IQ_FAMILIES
+        for format in [
+            "text",
+            "bc",
+        ]
+    ],
+)
+
+genrule(
+    name = "q51_iq2s_codec_fixtures",
+    testonly = True,
+    srcs = [
+        "q51_iq2s_codec_fixtures.py",
+        "q5_1_fixtures.py",
+        "iq2_s_fixtures.py",
+        "iq3_s_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["q51_iq2s_codec_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location q51_iq2s_codec_fixtures.py) $(location canonical_fixtures.py) $@",
+)
+
+loom_checks(
+    name = "q51_iq2s_codec",
+    checks = [":q51_iq2s_codec_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+)
+
+exports_files([
+    "canonical_fixtures.py",
+    "q5_1_fixtures.py",
+    "iq3_s_fixtures.py",
+])
+
+exports_files(
+    ["preparation_subjects_fixtures.py"],
+    visibility = [
+        "//lib/kernels/projection/testing/q1:__pkg__",
+        "//lib/kernels/qwen/gdn/testing:__pkg__",
+        "//lib/kernels/qwen/testing/output:__pkg__",
+        "//lib/programs/ffn/testing:__pkg__",
+        "//lib/kernels/attention/testing/h512_tiled:__pkg__",
+    ],
+)
+
+genrule(
+    name = "q6_byte_alignment_fixtures",
+    testonly = True,
+    srcs = [
+        "q6_byte_alignment_fixtures.py",
+        "wide_q6_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["q6_byte_alignment_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location q6_byte_alignment_fixtures.py) $@",
+)
+
+loom_checks(
+    name = "q6_byte_alignment",
+    checks = [":q6_byte_alignment_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+)
+
+genrule(
+    name = "canonical_tail_fixtures",
+    testonly = True,
+    srcs = [
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["canonical_tail_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location canonical_fixtures.py) $@ tails",
+)
+
+[loom_merge(
+    name = "canonical_tail_" + format,
+    testonly = True,
+    srcs = [
+        ":canonical_tail_fixtures",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "canonical_tail_" + format + "_test",
+    srcs = [":canonical_tail_" + format],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+filegroup(
+    name = "wide_q6_fixture_encoder",
+    testonly = True,
+    srcs = ["wide_q6_fixtures.py"],
+    visibility = ["//lib/kernels/decision/testing:__pkg__"],
+)
+
+# Observable current-policy packets/factors, including exact logical tails,
+# nonzero count origins and whole allocation guards. Production providers only.
+genrule(
+    name = "preparation_subjects_fixtures",
+    testonly = True,
+    srcs = [
+        "preparation_subjects_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["preparation_subjects_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location preparation_subjects_fixtures.py) $@",
+)
+
+loom_checks(
+    name = "preparation_subjects",
+    checks = [":preparation_subjects_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+)
+
+loom_provider_checks(
+    name = "preparation",
+    checks = [":preparation_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "preparation_linked_provider",
+    provider_srcs = [
+        "//lib/kernels/projection:scaled_f16.loom",
+        "//lib/kernels/projection:scaled_f16_policy.loom",
+    ],
+)
+
+# Actual one/small-row Q8 products and existing gate/up eligibility, with
+# matched scaled-F16 matrix controls. No production provider arithmetic here.
+genrule(
+    name = "dense_small_row_fixtures",
+    testonly = True,
+    srcs = [
+        "dense_small_row_fixtures.py",
+        "preparation_subjects_fixtures.py",
+        "wide_q6_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["dense_small_row_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location dense_small_row_fixtures.py) $@",
+)
+
+loom_provider_checks(
+    name = "dense_small_row",
+    checks = [":dense_small_row_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "dense_small_row_provider",
+    provider_srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/programs/ffn:gate_up_sources",
+        "//lib/programs/ffn:matrix_gate_up_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+)
+
+genrule(
+    name = "tile_fixtures",
+    testonly = True,
+    srcs = [
+        "tile_fixtures.py",
+        "fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["tile_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location tile_fixtures.py) $@",
+)
+
+loom_checks(
+    name = "tiles",
+    checks = [":tile_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "donor_tile_provider",
+)
+
+[loom_merge(
+    name = "tile_provider_" + format,
+    testonly = True,
+    srcs = [
+        ":matrix_provider_sources",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi.loom",
+        "//lib/platforms/amdgpu/gfx11/projection/testing/raw_bulk:finite_fragment.loom",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+# Exercise the public Q4 M256 selection path instead of its disabled production
+# default. The source rewrite is test-only and the bytecode provider is compiled
+# from that exact rewritten text.
+genrule(
+    name = "donor_tile_provider_text",
+    testonly = True,
+    srcs = [":tile_provider_text"],
+    outs = ["donor_tile_provider_text.loom"],
+    cmd = "set -euo pipefail; source=$(location :tile_provider_text); " +
+          "test \"$$(grep -c 'donor_q4_prefill_shapes = 0' \"$$source\")\" = 1; " +
+          "sed 's/donor_q4_prefill_shapes = 0/donor_q4_prefill_shapes = 1/' \"$$source\" > $@; " +
+          "test \"$$(grep -c 'donor_q4_prefill_shapes = 1' $@)\" = 1; " +
+          "! grep -q 'donor_q4_prefill_shapes = 0' $@",
+)
+
+loom_merge(
+    name = "donor_tile_provider_bc",
+    testonly = True,
+    srcs = [":donor_tile_provider_text"],
+    output_format = "bc",
+)
+
+[loom_merge(
+    name = "tile_module_" + format,
+    testonly = True,
+    srcs = [
+        ":tile_fixtures",
+        ":tile_provider_" + format,
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+# The new policy is explicitly composed; current matrix_provider stays unchanged.
+genrule(
+    name = "raw_f16_fixtures",
+    testonly = True,
+    srcs = [
+        "raw_f16_fixtures.py",
+        "preparation_subjects_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["raw_f16_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location raw_f16_fixtures.py) $@",
+)
+
+loom_provider_checks(
+    name = "raw_f16",
+    checks = [":raw_f16_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "raw_f16_provider",
+    provider_srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/platforms/amdgpu/gfx11/projection:raw_f16_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:raw_f16_matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+)
+
+[loom_merge(
+    name = "raw_f16_module_" + form,
+    testonly = True,
+    srcs = [
+        ":raw_f16_provider_" + form,
+        ":raw_f16_fixtures",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "raw_f16_negative_fixtures",
+    testonly = True,
+    srcs = [
+        "raw_f16_fixtures.py",
+        "preparation_subjects_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["raw_f16_negative_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location raw_f16_fixtures.py) $@ negatives",
+)
+
+[loom_merge(
+    name = "raw_f16_negative_module_" + form,
+    testonly = True,
+    srcs = [
+        ":raw_f16_provider_" + form,
+        ":raw_f16_negative_fixtures",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+[genrule(
+    name = "raw_half_" + mode + "_fixtures",
+    testonly = True,
+    srcs = [
+        "raw_half_fixtures.py",
+        "preparation_subjects_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["raw_half_" + mode + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location raw_half_fixtures.py) $@ " + mode,
+) for mode in [
+    "finite",
+    "codec",
+    "range",
+    "negative",
+]]
+
+[loom_checks(
+    name = "raw_half_" + mode,
+    checks = [":raw_half_" + mode + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "raw_f16_provider",
+) for mode in [
+    "finite",
+    "codec",
+    "range",
+]]
+
+[loom_merge(
+    name = "raw_half_" + mode + "_module_" + form,
+    testonly = True,
+    srcs = [
+        ":raw_f16_provider_" + form,
+        ":raw_half_" + mode + "_fixtures",
+    ],
+    output_format = form,
+) for mode in [
+    "finite",
+    "codec",
+    "range",
+    "negative",
+] for form in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "dense_paired_fixtures",
+    testonly = True,
+    srcs = [
+        "dense_paired_fixtures.py",
+        "fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = ["dense_paired_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location dense_paired_fixtures.py) $(location fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $(location //lib/programs/projection/testing:fixture_config.py) $@",
+)
+
+loom_provider_checks(
+    name = "dense_paired",
+    checks = [":dense_paired_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "dense_paired_provider",
+    provider_srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/programs/ffn:gate_up_sources",
+        "//lib/programs/ffn:matrix_gate_up_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+)
+
+genrule(
+    name = "dense_paired_negative_fixtures",
+    testonly = True,
+    srcs = [
+        "dense_paired_negative.py",
+        "dense_paired_fixtures.py",
+        "fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = ["dense_paired_negative_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location dense_paired_negative.py) $(location dense_paired_fixtures.py) $(location fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $(location //lib/programs/projection/testing:fixture_config.py) $@",
+)
+
+[loom_merge(
+    name = "dense_paired_negative_" + format,
+    testonly = True,
+    srcs = [
+        ":dense_paired_negative_fixtures",
+        ":dense_paired_provider_" + format,
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+filegroup(
+    name = "dense_paired_native_providers",
+    testonly = True,
+    srcs = [
+        ":dense_paired_provider_bc",
+        ":dense_paired_provider_text",
+    ],
+    visibility = ["//lib/programs/ffn/testing:__pkg__"],
+)
+
+# Reusable Q5_0 staging is checked independently of any matrix schedule/model.
+genrule(
+    name = "q5_0_half_fixtures",
+    testonly = True,
+    srcs = [
+        "q5_0_half_fixtures.py",
+        "canonical_fixtures.py",
+        "preparation_subjects_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["q5_0_half_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location q5_0_half_fixtures.py) $@",
+)
+
+loom_provider_checks(
+    name = "q5_0_half",
+    checks = [":q5_0_half_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "q5_0_half_provider",
+    provider_srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/kernels/projection:block32_sources",
+        "//lib/kernels/projection:q5_0_values.loom",
+        "//lib/kernels/projection:q5_0_f16_staging.loom",
+    ],
+)
+
+filegroup(
+    name = "scenario_helpers",
+    testonly = True,
+    srcs = [
+        "preparation_subjects_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    visibility = [
+        "//lib/kernels/decoder/testing:__pkg__",
+        "//lib/programs/ffn/testing/routed:__pkg__",
+        "//lib/kernels/experts/testing:__pkg__",
+        "//lib/programs/output/testing:__pkg__",
+        "//lib/architectures/minicpm3/testing:__pkg__",
+        "//lib/architectures/gemma4/testing:__pkg__",
+    ],
+)
+
+filegroup(
+    name = "composition_oracle_helpers",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "goldens.py",
+        "wide_q6_fixtures.py",
+    ],
+    visibility = [
+        "//lib/architectures/minicpm3/testing:__pkg__",
+        "//lib/architectures/gemma4/testing:__pkg__",
+    ],
+)
+
+genrule(
+    name = "q8_bulk_fixtures",
+    testonly = True,
+    srcs = [
+        "q8_bulk_fixtures.py",
+        "fixtures.py",
+        "canonical_fixtures.py",
+        "policy_qkv_fixtures.py",
+        "preparation_subjects_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["q8_bulk_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location q8_bulk_fixtures.py) $@",
+)
+
+loom_provider_checks(
+    name = "q8_bulk",
+    checks = [":q8_bulk_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "q8_bulk_provider",
+    provider_srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+)
+
+genrule(
+    name = "block32_down_fixtures",
+    testonly = True,
+    srcs = [
+        "block32_down_fixtures.py",
+        "canonical_fixtures.py",
+        "preparation_subjects_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["block32_down_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location block32_down_fixtures.py) $@",
+)
+
+loom_provider_checks(
+    name = "block32_down",
+    checks = [":block32_down_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "block32_down_provider",
+    provider_srcs = [
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:block32_sources",
+        "//lib/programs/ffn:block32_down_sources",
+    ],
+)
+
+# Build portable command products and inspect emitted plans without a GPU.
+cc_test(
+    name = "block32_native_test",
+    size = "medium",
+    srcs = ["block32_native_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        ":block32_down_text_test_module",
+        ":block32_down_bc_test_module",
+        ":paired_codec_tiles_text_test_module",
+        ":paired_codec_tiles_bc_test_module",
+        ":paired_local_tiles_text_test_module",
+        ":paired_local_tiles_bc_test_module",
+        "//lib/programs/projection/testing/regions:paired_qwen3_q4_k_control_full_ffn_candidate_text",
+        "//lib/programs/projection/testing/regions:paired_qwen3_q4_k_control_full_ffn_candidate_bc",
+        "//lib/programs/projection/testing/regions:paired_qwen35_08b_q5_k_xl_full_ffn_candidate_text",
+        "//lib/programs/projection/testing/regions:paired_qwen35_08b_q5_k_xl_full_ffn_candidate_bc",
+        "//lib/programs/projection/testing/regions:local_tiles_llama_q6_down_r128_text",
+        "//lib/programs/projection/testing/regions:local_tiles_llama_q6_down_r128_bc",
+        "//lib/programs/projection/testing/regions:local_tiles_llama_q6_down_r256_text",
+        "//lib/programs/projection/testing/regions:local_tiles_llama_q6_down_r256_bc",
+        "//lib/programs/projection/testing/regions:local_tiles_qwen3_gate_up_r128_text",
+        "//lib/programs/projection/testing/regions:local_tiles_qwen3_gate_up_r128_bc",
+        "//lib/programs/projection/testing/regions:local_tiles_qwen3_gate_up_r256_text",
+        "//lib/programs/projection/testing/regions:local_tiles_qwen3_gate_up_r256_bc",
+    ],
+    linkstatic = True,
+    deps = [
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+        "@hrx_system//loom/binding/c/target/cmd",
+    ],
+)
+
+genrule(
+    name = "residual_fixtures",
+    testonly = True,
+    srcs = [
+        "residual_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["residual_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location residual_fixtures.py) $@",
+)
+
+loom_provider_checks(
+    name = "residual",
+    checks = [":residual_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "residual_provider",
+    provider_srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+        "//lib/kernels/elementwise:residual_row.loom",
+    ],
+)
+
+# Cross-product coverage exercises one format/tile-parameterized kernel, never
+# per-codec copies of a matmul schedule. Format data/oracles remain independent.
+genrule(
+    name = "codec_tile_fixtures",
+    srcs = [],
+    outs = ["codec_tile_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location codec_tile_fixtures.py) $@",
+    tools = [
+        "codec_tile_fixtures.py",
+        ":codec_fixture_helpers",
+    ],
+)
+
+[loom_merge(
+    name = "codec_tiles_" + form,
+    testonly = True,
+    srcs = [
+        ":codec_tile_fixtures",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+        "//lib/kernels/projection:raw_f16_staging.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "codec_tiles_" + form + "_test",
+    size = "medium",
+    srcs = [":codec_tiles_" + form],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if form == "text" else [],
+) for form in [
+    "text",
+    "bc",
+]]
+
+# Fused normalization must preserve the complete original packet, not just dots.
+genrule(
+    name = "normalization_packet_fixtures",
+    testonly = True,
+    srcs = [
+        "normalization_packet_fixtures.py",
+        "preparation_subjects_fixtures.py",
+        "canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["normalization_packet_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location normalization_packet_fixtures.py) $@",
+)
+
+loom_provider_checks(
+    name = "normalization_packet",
+    checks = [":normalization_packet_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "normalization_packet_provider",
+    provider_srcs = [
+        ":matrix_provider_sources",
+        "//lib/kernels/decoder:implementation_sources",
+        "//lib/kernels/projection:rmsnorm_scaled_f16.loom",
+    ],
+)
+
+filegroup(
+    name = "codec_fixture_helpers",
+    srcs = [
+        "goldens.py",
+        "fixtures.py",
+        "codec_tile_fixtures.py",
+        "canonical_fixtures.py",
+        "classic_fixtures.py",
+        "q5_1_fixtures.py",
+        "q3k_fixtures.py",
+        "iq2_s_fixtures.py",
+        "iq3_s_fixtures.py",
+        "iq4_nl_fixtures.py",
+        "iq4_xs_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    visibility = [
+        "//lib/programs/projection/testing/regions:__pkg__",
+    ],
+)
+
+genrule(
+    name = "paired_codec_tile_fixtures",
+    testonly = True,
+    outs = ["paired_codec_tile_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location paired_codec_tile_fixtures.py) $@",
+    tools = [
+        "paired_codec_tile_fixtures.py",
+        ":codec_fixture_helpers",
+    ],
+)
+
+[loom_merge(
+    name = "paired_codec_tiles_" + form,
+    testonly = True,
+    srcs = [
+        ":paired_codec_tile_fixtures",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+        "//lib/kernels/projection:raw_f16_staging.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "paired_codec_tiles_" + form + "_test",
+    size = "medium",
+    srcs = [":paired_codec_tiles_" + form],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if form == "text" else [],
+) for form in [
+    "text",
+    "bc",
+]]
+
+# New local M256/N64 legality is isolated from the retained four-tile inventory.
+genrule(
+    name = "paired_local_tile_fixtures",
+    testonly = True,
+    outs = ["paired_local_tile_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location paired_codec_tile_fixtures.py) $@ --local-256",
+    tools = [
+        "paired_codec_tile_fixtures.py",
+        ":codec_fixture_helpers",
+    ],
+)
+
+[loom_merge(
+    name = "paired_local_tiles_" + form,
+    testonly = True,
+    srcs = [
+        ":paired_local_tile_fixtures",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+        "//lib/kernels/projection:raw_f16_staging.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "paired_local_tiles_" + form + "_test",
+    size = "medium",
+    srcs = [":paired_local_tiles_" + form],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if form == "text" else [],
+) for form in [
+    "text",
+    "bc",
+]]
+
+# Logical193/physical256 includes invalid counts that still fit storage.
+genrule(
+    name = "paired_local_tail_fixtures",
+    testonly = True,
+    outs = ["paired_local_tail_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location paired_codec_tile_fixtures.py) $@ --ordinary-local-256 193",
+    tools = [
+        "paired_codec_tile_fixtures.py",
+        ":codec_fixture_helpers",
+    ],
+)
+
+[loom_merge(
+    name = "paired_local_tail_" + form,
+    testonly = True,
+    srcs = [
+        ":paired_local_tail_fixtures",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+        "//lib/kernels/projection:raw_f16_staging.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "paired_local_tail_" + form + "_test",
+    size = "medium",
+    srcs = [":paired_local_tail_" + form],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if form == "text" else [],
+) for form in [
+    "text",
+    "bc",
+]]
+
+filegroup(
+    name = "benchmark_fixture_helpers",
+    testonly = True,
+    srcs = [
+        "canonical_fixtures.py",
+        "preparation_subjects_fixtures.py",
+    ],
+    visibility = [
+        "//lib/programs/projection/testing/regions:__pkg__",
+    ],
+)
+
+# Sub-K256 rows use exact codec-owned wire strides. K-block codecs remain
+# excluded; Q1_0 is legal only at K128 and the classic/raw codecs at K64.
+[genrule(
+    name = "codec_k" + str(width) + "_fixtures",
+    outs = ["codec_k" + str(width) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location codec_tile_fixtures.py) $@ " + str(width),
+    tools = [
+        "codec_tile_fixtures.py",
+        ":codec_fixture_helpers",
+    ],
+) for width in [
+    64,
+    128,
+    192,
+]]
+
+[loom_checks(
+    name = "codec_k" + str(width),
+    size = "medium",
+    checks = [":codec_k" + str(width) + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+) for width in [
+    64,
+    128,
+    192,
+]]
+
+[genrule(
+    name = "logical_c" + str(capacity) + "_fixtures",
+    outs = ["logical_c" + str(capacity) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location codec_tile_fixtures.py) $@ 256 " + str(capacity),
+    tools = [
+        "codec_tile_fixtures.py",
+        ":codec_fixture_helpers",
+    ],
+) for capacity in [
+    17,
+    129,
+]]
+
+[loom_checks(
+    name = "logical_c" + str(capacity),
+    checks = [":logical_c" + str(capacity) + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+) for capacity in [
+    17,
+    129,
+]]
+
+exports_files(
+    ["codec_tile_fixtures.py"],
+    visibility = [
+        "//lib/programs/projection/testing/regions:__pkg__",
+    ],
+)
+
+genrule(
+    name = "public_codec_fixtures",
+    outs = ["public_codec_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location codec_tile_fixtures.py) $@ 256 0 public",
+    tools = [
+        "codec_tile_fixtures.py",
+        ":codec_fixture_helpers",
+    ],
+)
+
+loom_checks(
+    name = "public_codecs",
+    checks = [":public_codec_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+)
+
+[genrule(
+    name = "paired_logical_c" + str(capacity) + "_fixtures",
+    outs = ["paired_logical_c" + str(capacity) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location paired_codec_tile_fixtures.py) $@ " + str(capacity),
+    tools = [
+        "paired_codec_tile_fixtures.py",
+        ":codec_fixture_helpers",
+    ],
+) for capacity in [
+    17,
+    129,
+]]
+
+[loom_checks(
+    name = "paired_logical_c" + str(capacity),
+    checks = [":paired_logical_c" + str(capacity) + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+) for capacity in [
+    17,
+    129,
+]]
+
+# Prepared bridge and complete public gate/up share the independent role oracle.
+_PUBLIC_PAIR_CASES = [
+    ("public_pair_c17", 17, "prepared"),
+    ("public_pair_c129", 129, "prepared"),
+    ("public_gate_up_c17", 17, "matrix"),
+    ("public_gate_up_c129", 129, "dense"),
+]
+
+[genrule(
+    name = name + "_fixtures",
+    testonly = True,
+    outs = [name + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location paired_codec_tile_fixtures.py) $@ " + str(capacity) + " public " + entrypoint,
+    tools = [
+        "paired_codec_tile_fixtures.py",
+        ":codec_fixture_helpers",
+    ],
+) for name, capacity, entrypoint in _PUBLIC_PAIR_CASES]
+
+[loom_merge(
+    name = "public_pair_provider_" + form,
+    testonly = True,
+    srcs = [
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+        "//lib/programs/ffn:matrix_gate_up_sources",
+        "//lib/programs/ffn:gate_up_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+[loom_checks(
+    name = name,
+    size = "medium",
+    checks = [":" + name + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "public_pair_provider",
+) for name, capacity, entrypoint in _PUBLIC_PAIR_CASES if name != "public_pair_c17"]
+
+# Reuse prepared products across count variants in this bytecode-only pilot.
+# The original fixtures keep individual diagnostic cases and benchmark aliases.
+genrule(
+    name = "public_pair_c17_grouped_fixtures",
+    testonly = True,
+    outs = ["public_pair_c17_grouped_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location paired_codec_tile_fixtures.py) $@ 17 public prepared --group-trials",
+    tools = [
+        "paired_codec_tile_fixtures.py",
+        ":codec_fixture_helpers",
+    ],
+)
+
+[loom_test(
+    name = "public_pair_c17_" + form + "_test",
+    size = "medium",
+    srcs = [
+        ":public_pair_c17_grouped_fixtures" if form == "bc" else ":public_pair_c17_fixtures",
+        ":public_pair_provider_" + form,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if form == "text" else [],
+) for form in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "pair_fixtures",
+    testonly = True,
+    srcs = [
+        "pair_fixtures.py",
+        "canonical_fixtures.py",
+        "codec_tile_fixtures.py",
+        ":codec_fixture_helpers",
+        ":benchmark_fixture_helpers",
+    ],
+    outs = ["pair_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location pair_fixtures.py) $(location canonical_fixtures.py) $(location codec_tile_fixtures.py) $@",
+)
+
+loom_checks(
+    name = "pair",
+    checks = [":pair_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+)
+
+genrule(
+    name = "split_q8_gemv_fixtures",
+    testonly = True,
+    srcs = [
+        "split_q8_gemv_fixtures.py",
+        "codec_tile_fixtures.py",
+        "preparation_subjects_fixtures.py",
+        ":codec_fixture_helpers",
+    ],
+    outs = ["split_q8_gemv_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location split_q8_gemv_fixtures.py) $@",
+)
+
+loom_checks(
+    name = "split_q8_gemv",
+    checks = [":split_q8_gemv_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+)
+
+genrule(
+    name = "split_q8_swiglu_fixtures",
+    testonly = True,
+    srcs = [
+        "split_q8_swiglu_fixtures.py",
+        "split_q8_gemv_fixtures.py",
+        "codec_tile_fixtures.py",
+        "preparation_subjects_fixtures.py",
+        ":codec_fixture_helpers",
+    ],
+    outs = ["split_q8_swiglu_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location split_q8_swiglu_fixtures.py) $@",
+)
+
+loom_checks(
+    name = "split_q8_swiglu",
+    checks = [":split_q8_swiglu_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "matrix_provider",
+)
+
+exports_files(["private_setup.py"])

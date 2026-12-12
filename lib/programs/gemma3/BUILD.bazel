@@ -1,0 +1,26 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "legacy_layer.loom",
+    "layer.loom",
+    "attention.loom",
+    "ffn.loom",
+])
+
+filegroup(
+    name = "implementation_sources",
+    srcs = [
+        "//lib/kernels/attention:softcapped_h256.loom",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/decoder:attention_workspace.loom",
+        "//lib/programs/decoder:scaled_attention_sources",
+        "//lib/programs/output:last_greedy.loom",
+        "//lib/programs/output:configured_norm.loom",
+        "//lib/serving:model_config.loom",
+        "layer.loom",
+        "attention.loom",
+        "ffn.loom",
+    ],
+)

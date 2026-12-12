@@ -33,8 +33,8 @@
   versus llama.cpp Vulkan on representative dense, hybrid, and MoE workloads.
 - The release adds CPU-only Linux CI (`ci.yml`), a TinyStories
   (`karpathy/tinyllamas`) GPU smoke test (`hw-smoke.yml`), manylinux wheel builds
-  (`build_python_wheel.yml`), and PyPI Trusted Publishing
-  (`release_python_wheel.yml`). The legacy report, benchmark, trending, and
+  (`build_python_wheel.yml`), and native wheel publishing through the existing
+  PyPI Trusted Publisher (`pypi.yml`). The legacy report, benchmark, trending, and
   draft-sync workflows are retired.
 
 See the [README](README.md) for the new command examples.

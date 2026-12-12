@@ -1,0 +1,291 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE", "loom_checks", "loom_provider_checks")
+
+package(default_visibility = ["//visibility:public"])
+
+# One test-only capacity authority; these flags preserve deliberate fixture limits.
+[genrule(
+    name = name,
+    testonly = True,
+    srcs = ["fixture_config.py"],
+    outs = ["generated_" + name + ".loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixture_config.py) $@ " + flags,
+) for name, flags in [
+    ("fixture_config", ""),
+    ("ffn_capability_config", "--tokens=512 --outputs=262144 --groups=524288"),
+    ("gemma3_config", "--tokens=512 --outputs=1 --groups=524288 --override=q5_0:8:262144 --override=q8_0:8:262144 --override=q4k:8:262144 --override=q5k:8:262144 --override=q6k:8:262144"),
+    ("routed_rows_config", "--tokens=512 --outputs=1 --groups=8 --override=q4k:4:3 --override=q5k:4:3 --override=q6k:4:3 --override=q8_0:4:3 --override=q5_0:4:3"),
+    ("attention_gate_config", "--tokens=1 --outputs=1 --groups=16 --override=q4k:1:16"),
+    ("attention_gate_matrix_config", "--tokens=1 --outputs=1 --groups=340 --override=q4k:17:16"),
+    ("attention_gate_formats_config", "--tokens=1 --outputs=1 --groups=60 --override=q4k:3:16 --override=q5k:3:16 --override=q6k:3:16 --override=q8_0:3:16 --override=q5_0:3:16"),
+]]
+
+genrule(
+    name = "fixture_formats",
+    testonly = True,
+    srcs = ["fixture_config.py"],
+    outs = ["fixture_formats.txt"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixture_config.py) $@ --formats-only",
+)
+
+genrule(
+    name = "operations_checks",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "fixture_config.py",
+        "//lib/programs/projection:interface.loom",
+    ],
+    outs = ["generated_operations_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $(location //lib/programs/projection:interface.loom) $@",
+)
+
+cc_test(
+    name = "materialization_test",
+    size = "medium",
+    srcs = ["materialization_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/programs/projection:q8_matrix",
+        "//lib/programs/projection:q8_matrix_text",
+        ":fixture_formats",
+        "//lib/kernels/elementwise:decoder_residual.loom",
+        "//lib/kernels/elementwise:residual_row.loom",
+        ":provider_bc",
+        ":provider_text",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+        "//lib/programs/ffn:gate_up",
+        "//lib/programs/ffn:gate_up_text",
+        "//lib/programs/ffn:matrix_gate_up",
+        "//lib/programs/ffn:matrix_gate_up_text",
+        "//lib/programs/projection:interface.loom",
+        "//lib/programs/projection:matrix",
+        "//lib/programs/projection:matrix_text",
+        "//lib/programs/projection:packed",
+        "//lib/programs/projection:packed_text",
+        "//lib/programs/projection:prepared_rows",
+        "//lib/programs/projection:prepared_rows_text",
+    ],
+    linkstatic = True,
+    shard_count = 4,
+    deps = [
+        "//lib/loom_port/testing:prepared_linker_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+# Exercise the same actual operation closure in source and serialized form.
+loom_provider_checks(
+    name = "operations",
+    checks = [":operations_checks"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+    provider_srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/projection:packed_sources",
+    ],
+)
+
+exports_files([
+    "fixtures.py",
+    "fixture_config.py",
+])
+
+# Preserve the existing provider label while generating its sole definition owner.
+alias(
+    name = "fixture_config.loom",
+    testonly = True,
+    actual = ":fixture_config",
+)
+
+loom_checks(
+    name = "gemma3_operations",
+    checks = [
+        "gemma3_checks.loom",
+        ":gemma3_config",
+    ],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+)
+
+loom_provider_checks(
+    name = "f32_rows",
+    checks = ["f32_rows_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "f32_rows_provider",
+    provider_srcs = [
+        "//lib/kernels/projection:f32_rows.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+        "//lib/programs/projection:rows.loom",
+    ],
+)
+
+genrule(
+    name = "f16_rows_fixtures",
+    testonly = True,
+    srcs = ["f16_rows_fixtures.py"],
+    outs = ["f16_rows_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location f16_rows_fixtures.py) $@",
+)
+
+loom_provider_checks(
+    name = "f16_rows",
+    checks = [":f16_rows_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "f16_rows_provider",
+    provider_srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        ":fixture_config",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+)
+
+loom_checks(
+    name = "routed_rows",
+    checks = [
+        "routed_rows_checks.loom",
+        ":routed_rows_config",
+    ],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+)
+
+genrule(
+    name = "q8_head_fixtures",
+    testonly = True,
+    srcs = [
+        "q8_head_fixtures.py",
+        "fixture_config.py",
+    ],
+    outs = ["q8_head_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location q8_head_fixtures.py) $@",
+)
+
+loom_provider_checks(
+    name = "q8_head",
+    checks = [":q8_head_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "q8_head_provider",
+    provider_srcs = [
+        "//lib/kernels/decoder:implementation_sources",
+        "//lib/kernels/selection:greedy_argmax.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/output:last_greedy.loom",
+        "//lib/programs/projection:packed_sources",
+    ],
+)
+
+loom_checks(
+    name = "attention_gate",
+    checks = [
+        "attention_gate_checks.loom",
+        ":attention_gate_config",
+    ],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+)
+
+loom_checks(
+    name = "attention_gate_matrix",
+    checks = [
+        "attention_gate_matrix_checks.loom",
+        ":attention_gate_matrix_config",
+    ],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+)
+
+loom_checks(
+    name = "attention_gate_formats",
+    checks = [
+        "attention_gate_formats_checks.loom",
+        ":attention_gate_formats_config",
+    ],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+)
+
+# Same independent logical/encoded helpers, with bounded R128 row classes and
+# direct old-vs-paired compatible consumers. The original operation cases remain.
+genrule(
+    name = "compatible_gated_checks",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "fixture_config.py",
+        "//lib/programs/projection:interface.loom",
+    ],
+    outs = ["generated_compatible_gated_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $(location //lib/programs/projection:interface.loom) $@ paired",
+)
+
+loom_provider_checks(
+    name = "compatible_gated",
+    checks = [":compatible_gated_checks"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "compatible_gated_provider",
+    provider_srcs = [
+        # The original active-SwiGLU witness imports the complete Llama FFN
+        # fragment, whose residual declarations also need their owned closure.
+        "//lib/kernels/elementwise:ffn_launches.loom",
+        "//lib/kernels/elementwise:residual_row.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/ffn:gate_up_sources",
+        "compatible_gated_comparison.loom",
+    ],
+)
+
+genrule(
+    name = "bf16_rows_fixtures",
+    testonly = True,
+    srcs = [
+        "bf16_rows_fixtures.py",
+        "f16_rows_fixtures.py",
+    ],
+    outs = ["bf16_rows_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location bf16_rows_fixtures.py) $@",
+)
+
+loom_checks(
+    name = "bf16_rows",
+    checks = [":bf16_rows_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "f16_rows_provider",
+)
+
+genrule(
+    name = "f32_matrix_fixtures",
+    testonly = True,
+    srcs = [
+        "f32_matrix_fixtures.py",
+        "f16_rows_fixtures.py",
+    ],
+    outs = ["f32_matrix_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location f32_matrix_fixtures.py) $@",
+)
+
+loom_provider_checks(
+    name = "f32_matrix",
+    checks = [":f32_matrix_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "f32_matrix_provider",
+    provider_srcs = [
+        ":fixture_config",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+)

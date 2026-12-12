@@ -1,0 +1,237 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE", "loom_checks")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "fixtures.py",
+    "h256_fixtures.py",
+    "reference.py",
+])
+
+[genrule(
+    name = "scalar_c" + str(capacity) + "_kh" + str(heads) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "reference.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = [
+        "scalar_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom",
+        "scalar_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom.bounds.json",
+    ],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $(location scalar_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom) " + str(capacity) + " " + str(heads) + " scalar && $(execpath @hrx_system//loom/src/loom/tools/loom-format) --in-place $(location scalar_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom)",
+    tools = ["@hrx_system//loom/src/loom/tools/loom-format"],
+) for capacity in [17] for heads in [1]]
+
+[loom_merge(
+    name = "scalar_provider_" + format,
+    testonly = True,
+    srcs = [
+        "//lib/programs/decoder:padded_attention_sources",
+        "//lib/platforms/amdgpu/gfx11:attention_paged16.loom",
+        "//lib/kernels/attention:decode_state.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h512_implementation",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+loom_checks(
+    name = "scalar_c17_kh1",
+    checks = [":scalar_c17_kh1_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "scalar_provider",
+)
+
+[genrule(
+    name = "tiled_c" + str(capacity) + "_kh" + str(heads) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "reference.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = [
+        "tiled_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom",
+        "tiled_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom.bounds.json",
+    ],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $(location tiled_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom) " + str(capacity) + " " + str(heads) + " tiled && $(execpath @hrx_system//loom/src/loom/tools/loom-format) --in-place $(location tiled_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom)",
+    tools = ["@hrx_system//loom/src/loom/tools/loom-format"],
+) for capacity, heads in [
+    (17, 1),
+    (32, 2),
+]]
+
+[loom_merge(
+    name = "tiled_provider_" + format,
+    testonly = True,
+    srcs = [
+        "//lib/programs/decoder:padded_attention_sources",
+        "//lib/platforms/amdgpu/gfx11:attention_paged16.loom",
+        "//lib/kernels/attention:decode_state.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h512_implementation",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/decoder:scaled_attention.loom",
+        "//lib/kernels/attention:scaled_rows.loom",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+    ],
+    declarations = "//lib/serving:model_config.loom",
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_checks(
+    name = "tiled_c" + str(capacity) + "_kh" + str(heads),
+    checks = [":tiled_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "tiled_provider",
+) for capacity, heads in [
+    (17, 1),
+    (32, 2),
+]]
+
+exports_files(["benchmarks.py"])
+
+genrule(
+    name = "benchmarks_fixture",
+    testonly = True,
+    srcs = [
+        "benchmarks.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = ["benchmarks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location benchmarks.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $@",
+)
+
+loom_checks(
+    name = "benchmark_anchors",
+    checks = [":benchmarks_fixture"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "tiled_provider",
+)
+
+[genrule(
+    name = "selected_c" + str(capacity) + "_kh" + str(heads) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "reference.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = [
+        "selected_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom",
+        "selected_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom.bounds.json",
+    ],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $(location selected_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom) " + str(capacity) + " " + str(heads) + " selected && $(execpath @hrx_system//loom/src/loom/tools/loom-format) --in-place $(location selected_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom)",
+    tools = ["@hrx_system//loom/src/loom/tools/loom-format"],
+) for capacity, heads in [
+    (17, 1),
+    (32, 2),
+]]
+
+[loom_checks(
+    name = "selected_c" + str(capacity) + "_kh" + str(heads),
+    checks = [":selected_c" + str(capacity) + "_kh" + str(heads) + "_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "tiled_provider",
+) for capacity, heads in [
+    (17, 1),
+    (32, 2),
+]]
+
+[genrule(
+    name = "h256_" + profile + "_fixtures",
+    testonly = True,
+    srcs = [
+        "h256_fixtures.py",
+        "reference.py",
+        "//lib/programs/projection/testing/matrix:preparation_subjects_fixtures.py",
+        "//lib/programs/projection/testing/matrix:canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = [
+        "h256_" + profile + "_checks.loom",
+        "h256_" + profile + "_checks.loom.bounds.json",
+    ],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h256_fixtures.py) $(location //lib/programs/projection/testing/matrix:preparation_subjects_fixtures.py) $(location h256_" + profile + "_checks.loom) " + profile + " && $(execpath @hrx_system//loom/src/loom/tools/loom-format) --in-place $(location h256_" + profile + "_checks.loom)",
+    tools = ["@hrx_system//loom/src/loom/tools/loom-format"],
+) for profile in [
+    "primary",
+    "secondary",
+]]
+
+[loom_checks(
+    name = "h256_" + profile,
+    checks = [":h256_" + profile + "_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "tiled_provider",
+) for profile in [
+    "primary",
+    "secondary",
+]]
+
+[genrule(
+    name = "h256_" + profile + "_benchmarks_fixture",
+    testonly = True,
+    srcs = [
+        "h256_fixtures.py",
+        "reference.py",
+        "//lib/programs/projection/testing/matrix:preparation_subjects_fixtures.py",
+        "//lib/programs/projection/testing/matrix:canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = [
+        "h256_" + profile + "_benchmarks.loom",
+        "h256_" + profile + "_benchmarks.loom.bounds.json",
+    ],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h256_fixtures.py) $(location //lib/programs/projection/testing/matrix:preparation_subjects_fixtures.py) $(location h256_" + profile + "_benchmarks.loom) " + profile + " benchmarks && $(execpath @hrx_system//loom/src/loom/tools/loom-format) --in-place $(location h256_" + profile + "_benchmarks.loom)",
+    tools = ["@hrx_system//loom/src/loom/tools/loom-format"],
+) for profile in [
+    "primary",
+    "secondary",
+]]
+
+[loom_checks(
+    name = "h256_" + profile + "_benchmarks",
+    checks = [":h256_" + profile + "_benchmarks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "tiled_provider",
+) for profile in [
+    "primary",
+    "secondary",
+]]
+
+genrule(
+    name = "scaled_fixtures",
+    testonly = True,
+    srcs = [
+        "scaled_fixtures.py",
+        "h256_fixtures.py",
+        "reference.py",
+        "//lib/programs/projection/testing/matrix:preparation_subjects_fixtures.py",
+        "//lib/programs/projection/testing/matrix:canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = [
+        "scaled_checks.loom",
+        "scaled_checks.loom.bounds.json",
+    ],
+    cmd = "$(LOOM_PORT_PYTHON) $(location scaled_fixtures.py) $(location //lib/programs/projection/testing/matrix:preparation_subjects_fixtures.py) $(location scaled_checks.loom) && $(execpath @hrx_system//loom/src/loom/tools/loom-format) --in-place $(location scaled_checks.loom)",
+    tools = ["@hrx_system//loom/src/loom/tools/loom-format"],
+)
+
+loom_checks(
+    name = "scaled",
+    checks = [":scaled_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "tiled_provider",
+)

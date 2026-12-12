@@ -1,0 +1,8 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+command.decl @loom_port.decoder.dense_ffn(%layer: index, %rows: index) launch(%parameters: buffer, %residual: buffer, %count: buffer)
+
+command.def @loom_port.lfm2.ffn(%layer: index, %rows: index) launch(%parameters: buffer, %residual: buffer, %count: buffer) where [range(%rows, 1, 512)] {
+  command.launch @loom_port.decoder.dense_ffn[%layer, %rows](%parameters, %residual, %count) : [index, index](buffer, buffer, buffer)
+  command.return
+}

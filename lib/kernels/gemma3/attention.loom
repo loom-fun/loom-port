@@ -1,0 +1,145 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Gemma packet adaptation; arithmetic remains in shared row operations.
+func.decl pure @loom_port.config.layer_window(%layer: index) -> (index, index)
+
+template.decl @llm.attention.head_rms_value(%raw: f32, %head_divisor: f32, %epsilon: f32, %lane: index, %head_size: index, %norm_weight: buffer) -> (f32)
+
+template.decl @llm.attention.rope_neox_factor_value(%head_size: index, %rope_half: index, %rope_size: index, %log_frequency_step: f32, %position: i32, %lane: index, %factor: f32, %head_data: buffer) -> (f32)
+
+// Compact numerical rows use absolute descriptor positions, independent of input B.
+func.decl @llm.decoder.position_policy(%strict_count: i1, %row: index, %rows: index, %capacity: index, %origin: offset, %epoch: buffer) -> (i1, index)
+
+template.decl @llm.decoder.publish_kv_rows(%h: index, %rows0: index, %strict_count: i1, %heads0: index, %row0: index, %head0: index, %lane0: index, %layer0: index, %layers: index, %logical_capacity: index, %pool_capacity: index, %cache_base: offset, %control_origin: offset, %map_origin: offset, %epoch: buffer, %map: buffer, %key: buffer, %value: buffer, %cache: buffer)
+
+kernel.def @gemma3_prepare_qk(%rows0: index, %heads0: index) {
+  %rows = index.assume %rows0 [range(%rows0, 1, 512)] : index
+  %heads = index.assume %heads0 [range(%heads0, 1, 32)] : index
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%heads, %rows, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%layer0: index, %control_origin: offset, %epoch: buffer, %projection: buffer, %gamma: buffer, %output: buffer) {
+  %layer_count = config.get @loom_port.model.layer_count : index
+  %layer = index.assume %layer0 [range(%layer0, 0, 63), lt(%layer0, %layer_count)] : index
+  %head = kernel.workgroup.id<x> : index
+  %row = kernel.workgroup.id<y> : index
+  %heads = kernel.workgroup.count<x> : index
+  %rows = kernel.workgroup.count<y> : index
+  %lane = kernel.workitem.id<x> : index
+  %capacity = config.get @loom_port.attention.cache_capacity : index
+  %strict_count = scalar.constant false : i1
+  %valid, %position = func.call @llm.decoder.position_policy(%strict_count, %row, %rows, %capacity, %control_origin, %epoch) : (i1, index, index, index, offset, buffer) -> (i1, index)
+  scf.if %valid {
+    %h = index.constant 256 : index
+    %half = index.constant 128 : index
+    %origin = index.constant 0 : offset
+    %width = index.mul %heads, %h : index
+    %head_base = index.mul %head, %h : index
+    %element = index.add %head_base, %lane : index
+    %input = buffer.view %projection[%origin] : buffer -> view<[%rows]x[%width]xf32>
+    %out = buffer.view %output[%origin] : buffer -> view<[%rows]x[%width]xf32>
+    %raw = view.load %input[%row, %element] : view<[%rows]x[%width]xf32> -> f32
+    %divisor = scalar.constant 256.0 : f32
+    %epsilon = config.get @loom_port.model.rms_epsilon : f32
+    %normal = template.apply<@llm.attention.head_rms_value>(%raw, %divisor, %epsilon, %lane, %h, %gamma) : (f32, f32, f32, index, index, buffer) -> (f32)
+    %bytes = index.constant 1024 : offset
+    %scratch = buffer.alloca<workgroup> align(16) %bytes : buffer
+    %view = buffer.view %scratch[%origin] : buffer -> view<256xf32>
+    view.store %normal, %view[%lane] : f32, view<256xf32>
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    %window, %local = func.call pure @loom_port.config.layer_window(%layer) : (index) -> (index, index)
+    %zero = index.constant 0 : index
+    %is_local = index.cmp ne, %local, %zero : index
+    %local_step = config.get @loom_port.model.rope_log_step_local : f32
+    %global_step = config.get @loom_port.model.rope_log_step_global : f32
+    %step = scf.select %is_local, %local_step, %global_step : f32
+    %unit_factor = scalar.constant 1.0 : f32
+    %global_factor = config.get @loom_port.model.rope_factor_global : f32
+    %factor = scf.select %is_local, %unit_factor, %global_factor : f32
+    %position32 = index.cast %position : index to i32
+    %rotated = template.apply<@llm.attention.rope_neox_factor_value>(%h, %half, %h, %step, %position32, %lane, %factor, %scratch) : (index, index, index, f32, i32, index, f32, buffer) -> (f32)
+    view.store %rotated, %out[%row, %element] : f32, view<[%rows]x[%width]xf32>
+  }
+  kernel.return
+}
+
+template.decl @llm.attention.rope_neox_sincos(%pair: index, %step: f32, %position: i32, %factor: f32) -> (f32, f32)
+
+template.decl @llm.attention.rope_neox_rotate(%raw: f32, %partner: f32, %sine: f32, %cosine: f32, %lower: i1) -> (f32)
+
+kernel.def @llm.gemma.prepare_plain_qk(%rows0: index, %heads0: index) {
+  %rows = index.assume %rows0 [range(%rows0, 1, 512)] : index
+  %heads = index.assume %heads0 [range(%heads0, 1, 32)] : index
+  %one = index.constant 1 : index
+  %threads = config.get @loom_port.model.head_size : index
+  kernel.launch.config workgroups(%heads, %rows, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%scale: f32, %layer0: index, %control_origin: offset, %epoch: buffer, %projection: buffer, %output: buffer) {
+  %h = config.get @loom_port.model.head_size : index
+  %layer_count = config.get @loom_port.model.layer_count : index
+  %layer = index.assume %layer0 [range(%layer0, 0, 63), lt(%layer0, %layer_count)] : index
+  %head = kernel.workgroup.id<x> : index
+  %row = kernel.workgroup.id<y> : index
+  %heads = kernel.workgroup.count<x> : index
+  %rows = kernel.workgroup.count<y> : index
+  %lane0 = kernel.workitem.id<x> : index
+  %lane = index.assume %lane0 [range(%lane0, 0, 255), lt(%lane0, %h)] : index
+  %capacity = config.get @loom_port.attention.cache_capacity : index
+  %strict_count = scalar.constant false : i1
+  %valid, %position = func.call @llm.decoder.position_policy(%strict_count, %row, %rows, %capacity, %control_origin, %epoch) : (i1, index, index, index, offset, buffer) -> (i1, index)
+  scf.if %valid {
+    %two = index.constant 2 : index
+    %half = index.div %h, %two : index
+    %origin = index.constant 0 : offset
+    %width = index.mul %heads, %h : index
+    %head_base = index.mul %head, %h : index
+    %element = index.add %head_base, %lane : index
+    %input = buffer.view %projection[%origin] : buffer -> view<[%rows]x[%width]xf32>
+    %out = buffer.view %output[%origin] : buffer -> view<[%rows]x[%width]xf32>
+    %raw = view.load %input[%row, %element] : view<[%rows]x[%width]xf32> -> f32
+    %window, %local = func.call pure @loom_port.config.layer_window(%layer) : (index) -> (index, index)
+    %zero = index.constant 0 : index
+    %is_local = index.cmp ne, %local, %zero : index
+    %local_step = config.get @loom_port.model.rope_log_step_local : f32
+    %global_step = config.get @loom_port.model.rope_log_step_global : f32
+    %step = scf.select %is_local, %local_step, %global_step : f32
+    %unit_factor = scalar.constant 1.0 : f32
+    %global_factor = config.get @loom_port.model.rope_factor_global : f32
+    %factor = scf.select %is_local, %unit_factor, %global_factor : f32
+    %position32 = index.cast %position : index to i32
+    %lower = index.cmp ult, %lane, %half : index
+    %subtract = index.sub %lane, %half : index
+    %pair = scf.select %lower, %lane, %subtract : index
+    %upper = index.add %pair, %half : index
+    %partner_lane = scf.select %lower, %upper, %pair : index
+    %bounded_partner = index.assume %partner_lane [range(%partner_lane, 0, 255), lt(%partner_lane, %h)] : index
+    %partner_element = index.add %head_base, %bounded_partner : index
+    %partner = view.load %input[%row, %partner_element] : view<[%rows]x[%width]xf32> -> f32
+    %sine, %cosine = template.apply<@llm.attention.rope_neox_sincos>(%pair, %step, %position32, %factor) : (index, f32, i32, f32) -> (f32, f32)
+    %rotated = template.apply<@llm.attention.rope_neox_rotate>(%raw, %partner, %sine, %cosine, %lower) : (f32, f32, f32, f32, i1) -> (f32)
+    %scaled = scalar.mulf %rotated, %scale : f32
+    view.store %scaled, %out[%row, %element] : f32, view<[%rows]x[%width]xf32>
+  }
+  kernel.return
+}
+
+// Bind model geometry before JIT lowering; row writing remains in the shared body.
+kernel.def @gemma3_publish_kv(%rows0: index) {
+  %rows = index.assume %rows0 [range(%rows0, 1, 512)] : index
+  %heads = config.get @loom_port.model.kv_heads : index
+  %one = index.constant 1 : index
+  %threads = config.get @loom_port.model.head_size : index
+  kernel.launch.config workgroups(%heads, %rows, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%layer0: index, %cache_base: offset, %control_origin: offset, %map_origin: offset, %epoch: buffer, %map: buffer, %key: buffer, %value: buffer, %cache: buffer) {
+  %h = config.get @loom_port.model.head_size : index
+  %heads = config.get @loom_port.model.kv_heads : index
+  %layers = config.get @loom_port.model.layer_count : index
+  %capacity = config.get @loom_port.attention.cache_capacity : index
+  %pool = config.get @loom_port.attention.pool_capacity : index
+  %rows = kernel.workgroup.count<y> : index
+  %row = kernel.workgroup.id<y> : index
+  %head = kernel.workgroup.id<x> : index
+  %lane = kernel.workitem.id<x> : index
+  %strict_count = scalar.constant false : i1
+  template.apply<@llm.decoder.publish_kv_rows>(%h, %rows, %strict_count, %heads, %row, %head, %lane, %layer0, %layers, %capacity, %pool, %cache_base, %control_origin, %map_origin, %epoch, %map, %key, %value, %cache) : (index, index, i1, index, index, index, index, index, index, index, index, offset, offset, offset, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}

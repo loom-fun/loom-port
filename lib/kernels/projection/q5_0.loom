@@ -1,0 +1,152 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Q5_0 launcher shares the owned Q8_0 schedule and signed block32 contraction.
+
+// Contracts GGML Q5_0 weight rows directly with the Q8_1 x4 activation
+// layout used by the other native GGUF projection kernels. One 22-byte Q5_0
+// block represents 32 signed values as an F16 scale followed by high bits and packed signed five-bit codes.
+//
+// The shared block32 row body owns contraction. One subgroup owns one output row. Eight adjacent lanes consume one Q5_0
+// block through native signed dot4 packets, while the active target subgroup
+// size determines how many blocks advance together. The same source therefore
+// uses four-block wave32 and eight-block wave64 schedules without cloning the
+// kernel or naming an architecture in the model program.
+
+config.decl @ggml.linear_q5_0_q8_1_x4.token_capacity : %value: index where [range(%value, 1, 2048)]
+
+config.decl @ggml.linear_q5_0_q8_1_x4.output_capacity : %value: index where [range(%value, 1, 262144)]
+
+target.decl @llm.platform.target.wave32
+
+func.decl pure @ggml_block32_q8_1_x4_output_tiles(%output_size: index, %subgroup_size: index) -> (index)
+
+func.decl @ggml_block32_q8_1_x4_project(%weight_tag: index, %weight_row_bytes: offset, %token_capacity: index, %output_capacity: index, %token_count: index, %input_size: index, %output_size: index, %q8_input: buffer, %weight: buffer, %output: buffer)
+
+kernel.def target(@llm.platform.target.wave32) export("ggml_linear_q5_0_q8_1_x4") @ggml_linear_q5_0_q8_1_x4(%token_count: index, %input_size: index, %output_size: index) {
+  %bounded_token_count = index.assume %token_count [range(%token_count, 1, 2048)] : index
+  %c1 = index.constant 1 : index
+  %workgroup_size = index.constant 256 : index
+  %subgroup_size = target.subgroup.size : index
+  %output_tiles = func.call pure @ggml_block32_q8_1_x4_output_tiles(%output_size, %subgroup_size) : (index, index) -> (index)
+  kernel.launch.config workgroups(%output_tiles, %bounded_token_count, %c1) workgroup_size(%workgroup_size, %c1, %c1) : index
+} launch(%token_count: index, %input_size: index, %output_size: index, %q8_input: buffer, %weight: buffer, %output: buffer) {
+  %token_capacity = config.get @ggml.linear_q5_0_q8_1_x4.token_capacity : index
+  %output_capacity = config.get @ggml.linear_q5_0_q8_1_x4.output_capacity : index
+  %bounded_input_size = index.assume %input_size [range(%input_size, 128, 32768), multiple_of(%input_size, 32)] : index
+  %tag = index.constant 6 : index
+  %block_size = index.constant 32 : index
+  %block_bytes = index.constant 22 : offset
+  %blocks = index.div %bounded_input_size, %block_size : index
+  %weight_row_bytes = index.scale %blocks, %block_bytes : index, offset -> offset
+  func.call @ggml_block32_q8_1_x4_project(%tag, %weight_row_bytes, %token_capacity, %output_capacity, %token_count, %bounded_input_size, %output_size, %q8_input, %weight, %output) : (index, offset, index, index, index, index, index, buffer, buffer, buffer)
+  kernel.return
+}
+
+func.decl pure @ggml.q8_1_x4.groups_per_row(%width: index) -> (index)
+
+template.decl @ggml.block32.word(%tag: index, %weight: buffer, %row_origin: offset, %block: index, %word: index) -> (vector<4xi8>, f32, f32)
+
+template.decl @ggml.q8_1_x4.word(%q8_input: buffer, %row_byte_base: offset, %q8_block: index, %word_in_block: index) -> (vector<4xi8>, f32)
+
+// Each wave decodes its Q5_0 weight word once for the activation row cohort.
+template.decl @llm.projection.q5_0_row_cohort(%row_tile: index, %token_count: index, %input_size: index, %output_size: index, %input: buffer, %weight: buffer, %output: buffer)
+
+template.def<@llm.projection.q5_0_row_cohort> device @llm_q5_0_row_cohort(%row_tile: index, %token_count: index, %input_size: index, %output_size: index, %input: buffer, %weight: buffer, %output: buffer) {
+  %tokens = index.assume %token_count [range(%token_count, 128, 2048), multiple_of(%token_count, %row_tile)] : index
+  %k = index.assume %input_size [range(%input_size, 128, 32768), multiple_of(%input_size, 128)] : index
+  %n = index.assume %output_size [range(%output_size, 256, 262144), multiple_of(%output_size, 8)] : index
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %eight = index.constant 8 : index
+  %c32 = index.constant 32 : index
+  %tag = index.constant 6 : index
+  %q5_bytes = index.constant 22 : offset
+  %q8_bytes = index.constant 144 : offset
+  %origin = index.constant 0 : offset
+  %izero = vector.splati 0 : vector<1xi32>
+  %fzero = vector.splatf 0.0 : vector<[%row_tile]xf32>
+  %x, %w, %y = buffer.assume.noalias %input, %weight, %output : buffer, buffer, buffer
+  %lane = kernel.subgroup.lane.id : index
+  %wave = kernel.subgroup.id : index
+  %group_x = kernel.workgroup.id<x> : index
+  %group_y = kernel.workgroup.id<y> : index
+  %threads = index.constant 256 : index
+  %subgroup_size = target.subgroup.size : index
+  %waves = index.div %threads, %subgroup_size : index
+  %blocks_per_wave = index.div %subgroup_size, %eight : index
+  %column0 = index.madd %group_x, %waves, %wave : index
+  %column = index.assume %column0 [lt(%column0, %n)] : index
+  %row_base = index.mul %group_y, %row_tile : index
+  %block_slot0 = index.div %lane, %eight : index
+  %block_slot = index.assume %block_slot0 [range(%block_slot0, 0, 3)] : index
+  %word0 = index.rem %lane, %eight : index
+  %word = index.assume %word0 [range(%word0, 0, 7)] : index
+  %block_count = index.div %k, %c32 : index
+  %group_count = func.call pure @ggml.q8_1_x4.groups_per_row(%k) : (index) -> (index)
+  %weight_step = index.scale %block_count, %q5_bytes : index, offset -> offset
+  %input_step = index.scale %group_count, %q8_bytes : index, offset -> offset
+  %weight_row = index.scale %column, %weight_step : index, offset -> offset
+  %sums = scf.for %base = [%zero to %block_count step %blocks_per_wave](%acc = %fzero : vector<[%row_tile]xf32>) -> (vector<[%row_tile]xf32>) {
+    %block0 = index.add %base, %block_slot : index
+    %block = index.assume %block0 [range(%block0, 0, 1023), lt(%block0, %block_count)] : index
+    %weight_values, %weight_scale, %unused_minimum = template.apply<@ggml.block32.word>(%tag, %w, %weight_row, %block, %word) : (index, buffer, offset, index, index) -> (vector<4xi8>, f32, f32)
+    %next = scf.for %slot = [%zero to %row_tile step %one](%partial = %acc : vector<[%row_tile]xf32>) -> (vector<[%row_tile]xf32>) unroll schedule(linear) {
+      %token0 = index.add %row_base, %slot : index
+      %token = index.assume %token0 [lt(%token0, %tokens)] : index
+      %input_row = index.scale %token, %input_step : index, offset -> offset
+      %input_values, %input_scale = template.apply<@ggml.q8_1_x4.word>(%x, %input_row, %block, %word) : (buffer, offset, index, index) -> (vector<4xi8>, f32)
+      %dot = vector.dot4i<s8s8> %weight_values, %input_values, %izero : vector<4xi8>, vector<4xi8>, vector<1xi32>
+      %dot_i32 = vector.extract %dot[0] : vector<1xi32> -> i32
+      %dot_f32 = scalar.sitofp %dot_i32 : i32 to f32
+      %scale = scalar.mulf<reassoc|nnan|ninf|nsz> %weight_scale, %input_scale : f32
+      %scaled = scalar.mulf<reassoc|nnan|ninf|nsz> %dot_f32, %scale : f32
+      %old = vector.extract %partial[%slot] : vector<[%row_tile]xf32> -> f32
+      %sum = scalar.addf<reassoc|nnan|ninf|nsz> %old, %scaled : f32
+      %updated = vector.insert %sum into %partial[%slot] : f32, vector<[%row_tile]xf32>
+      scf.yield %updated : vector<[%row_tile]xf32>
+    }
+    scf.yield %next : vector<[%row_tile]xf32>
+  }
+  %is_first = index.cmp eq, %lane, %zero : index
+  %out = buffer.view %y[%origin] : buffer -> view<[%tokens]x[%n]xf32>
+  scf.for %slot = [%zero to %row_tile step %one] unroll schedule(linear) {
+    %token0 = index.add %row_base, %slot : index
+    %token = index.assume %token0 [lt(%token0, %tokens)] : index
+    %partial = vector.extract %sums[%slot] : vector<[%row_tile]xf32> -> f32
+    %sum = kernel.subgroup.reduce<addf> %partial : f32
+    scf.if %is_first {
+      view.store %sum, %out[%token, %column] : f32, view<[%tokens]x[%n]xf32>
+    }
+  }
+  template.return
+}
+
+kernel.def target(@llm.platform.target.wave32) export("llm.projection.q5_0_rows4") @llm.projection.q5_0_rows4(%tokens: index, %width: index, %columns: index) {
+  %one = index.constant 1 : index
+  %row_tile = index.constant 4 : index
+  %threads = index.constant 256 : index
+  %rows = index.div %tokens, %row_tile : index
+  %subgroup_size = target.subgroup.size : index
+  %waves = index.div %threads, %subgroup_size : index
+  %channels = index.div %columns, %waves : index
+  kernel.launch.config workgroups(%channels, %rows, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%token_count: index, %input_size: index, %output_size: index, %input: buffer, %weight: buffer, %output: buffer) {
+  %row_tile = index.constant 4 : index
+  template.apply<@llm.projection.q5_0_row_cohort>(%row_tile, %token_count, %input_size, %output_size, %input, %weight, %output) : (index, index, index, index, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.wave32) export("llm.projection.q5_0_rows16") @llm.projection.q5_0_rows16(%tokens: index, %width: index, %columns: index) {
+  %one = index.constant 1 : index
+  %row_tile = index.constant 16 : index
+  %threads = index.constant 256 : index
+  %rows = index.div %tokens, %row_tile : index
+  %subgroup_size = target.subgroup.size : index
+  %waves = index.div %threads, %subgroup_size : index
+  %channels = index.div %columns, %waves : index
+  kernel.launch.config workgroups(%channels, %rows, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%token_count: index, %input_size: index, %output_size: index, %input: buffer, %weight: buffer, %output: buffer) {
+  %row_tile = index.constant 16 : index
+  template.apply<@llm.projection.q5_0_row_cohort>(%row_tile, %token_count, %input_size, %output_size, %input, %weight, %output) : (index, index, index, index, buffer, buffer, buffer)
+  kernel.return
+}

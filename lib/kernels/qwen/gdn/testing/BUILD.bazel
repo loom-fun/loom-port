@@ -1,0 +1,190 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//loom/build_tools/bazel:defs.bzl", "loom_test")
+load("@hrx_system//loom/build_tools/bazel:loom_library.bzl", "loom_library")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE", "loom_provider_checks")
+
+genrule(
+    name = "gdn64_fixtures",
+    srcs = [
+        "gdn48_config.loom",
+        "gdn48_checks.loom",
+        "partial_6144_checks.loom",
+    ],
+    outs = [
+        "gdn64_config.loom",
+        "gdn64_checks.loom",
+        "partial_8192_checks.loom",
+    ],
+    cmd = "$(LOOM_PORT_PYTHON) $(location profile_fixture.py) $(location gdn48_config.loom) $(location gdn64_config.loom) $(location gdn48_checks.loom) $(location gdn64_checks.loom) $(location partial_6144_checks.loom) $(location partial_8192_checks.loom)",
+    tools = ["profile_fixture.py"],
+)
+
+[loom_test(
+    name = name,
+    srcs = [
+        ":gdn64_config.loom",
+        source,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    deps = [
+        "//lib/kernels/qwen/gdn:core",
+        "//lib/kernels/qwen:spans",
+    ],
+) for name, source in [
+    ("gdn64_execution_test", ":gdn64_checks.loom"),
+    ("partial_8192_execution_test", ":partial_8192_checks.loom"),
+]]
+
+loom_library(
+    name = "profile",
+    srcs = ["gdn_config.loom"],
+)
+
+loom_test(
+    name = "gdn_core_execution_test",
+    srcs = ["core_checks.loom"],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    deps = [
+        "//lib/kernels/qwen/gdn:core",
+        "//lib/kernels/qwen:spans",
+        ":profile",
+    ],
+)
+
+loom_library(
+    name = "profile27",
+    srcs = ["gdn48_config.loom"],
+)
+
+loom_test(
+    name = "gdn48_execution_test",
+    srcs = ["gdn48_checks.loom"],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    deps = [
+        "//lib/kernels/qwen/gdn:core",
+        "//lib/kernels/qwen:spans",
+        ":profile27",
+    ],
+)
+
+loom_test(
+    name = "speculation_execution_test",
+    srcs = ["speculation_checks.loom"],
+    args = ["--sanitizer=access"],
+    benchmark_smoke = False,
+    config = {
+        "qwen.model.gdn_qkv_row_bytes": "40960",
+        "qwen38.packet_capacity": "128",
+    },
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    deps = [
+        "//lib/kernels/qwen/gdn:core",
+        "//lib/kernels/qwen/gdn:speculative",
+        ":profile27",
+    ],
+)
+
+loom_test(
+    name = "clear_2048_execution_test",
+    srcs = ["clear_2048_checks.loom"],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    deps = [
+        "//lib/kernels/qwen/gdn:core",
+        ":profile",
+    ],
+)
+
+loom_test(
+    name = "partial_2048_execution_test",
+    srcs = ["partial_2048_checks.loom"],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    deps = [
+        "//lib/kernels/qwen/gdn:core",
+        "//lib/kernels/qwen:spans",
+        ":profile",
+    ],
+)
+
+loom_test(
+    name = "clear_6144_execution_test",
+    srcs = ["clear_6144_checks.loom"],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    deps = [
+        "//lib/kernels/qwen/gdn:core",
+        ":profile27",
+    ],
+)
+
+loom_test(
+    name = "partial_6144_execution_test",
+    srcs = ["partial_6144_checks.loom"],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    deps = [
+        "//lib/kernels/qwen/gdn:core",
+        "//lib/kernels/qwen:spans",
+        ":profile27",
+    ],
+)
+
+loom_test(
+    name = "scalar_execution_test",
+    srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "scalar_checks.loom",
+        "//lib/kernels/qwen:common/layer_prefill.loom",
+        "//lib/kernels/qwen:common/layer_decode.loom",
+        "//lib/kernels/normalization:rmsnorm_row.loom",
+        "//lib/kernels/elementwise:residual_row.loom",
+        "//lib/kernels/elementwise:swiglu_row.loom",
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    deps = [
+        "//lib/kernels/qwen/gdn:core",
+        "//lib/kernels/qwen:spans",
+        ":profile",
+    ],
+)
+
+[genrule(
+    name = "packet_" + str(heads) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "packet_fixtures.py",
+        "//lib/programs/projection/testing/matrix:canonical_fixtures.py",
+        "//lib/programs/projection/testing/matrix:preparation_subjects_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["packet_" + str(heads) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location packet_fixtures.py) $(location //lib/programs/projection/testing/matrix:canonical_fixtures.py) " + str(heads) + " $@",
+) for heads in [
+    16,
+    48,
+    64,
+]]
+
+[loom_provider_checks(
+    name = "packet_" + str(heads),
+    checks = [":packet_" + str(heads) + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "packet_" + str(heads) + "_provider",
+    provider_srcs = [
+        "//lib/kernels/qwen/gdn:common.loom",
+        "//lib/kernels/qwen/gdn:prefill.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+        "//lib/kernels/quantization:q8_1_x4_canonical.loom",
+        "gdn_config.loom" if heads == 16 else ("gdn48_config.loom" if heads == 48 else ":gdn64_config.loom"),
+    ],
+) for heads in [
+    16,
+    48,
+    64,
+]]

@@ -1,0 +1,117 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("//build_tools:loom_merge.bzl", "loom_merge")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "matrix.loom",
+    "block32_f16.loom",
+    "config.loom",
+    "m256.loom",
+    "q4k.loom",
+    "q5k.loom",
+    "q6k_decode_t16.loom",
+    "scaled_f16.loom",
+    "scaled_f16_contract.loom",
+    "scaled_f16_tiles.loom",
+    "split_q8_decode_rows.loom",
+    "q4k_q8_pair.loom",
+    "q8.loom",
+    "q6k.loom",
+    "gated_q4k.loom",
+    "paired_scaled_f16.loom",
+])
+
+# Projection storage geometry is supplied by the operation selection closure.
+# The grouped expert provider owns its separate packed geometry table.
+filegroup(
+    name = "sources",
+    srcs = [
+        ":block32_sources",
+        "matrix.loom",
+        "regular.loom",
+        "post_add_packet.loom",
+        "raw_bulk.loom",
+        "split_q8_swiglu_tuned.loom",
+        "paired.loom",
+        "config.loom",
+        "m256.loom",
+        "q4k.loom",
+        "q5k.loom",
+        "q8.loom",
+        "q8_integer_m256.loom",
+        "integer_k32_accumulate_f32.loom",
+        "exact_q4k_packed.loom",
+        "scaled_f16.loom",
+        "scaled_f16_contract.loom",
+        "//lib/kernels/projection:storage_f16.loom",
+        "scaled_f16_tiles.loom",
+        "q6k.loom",
+        "q6k_decode_t16.loom",
+        "split_q8_decode_rows.loom",
+        "gated_q4k.loom",
+        "paired_scaled_f16.loom",
+        "//lib/platforms/amdgpu/gfx11/experts:grouped_generic_sources",
+        "//lib/platforms/amdgpu/gfx11/matrix:panel_sources",
+        "//lib/platforms/amdgpu/gfx11/matrix:paired_sources",
+    ],
+)
+
+loom_merge(
+    name = "implementation",
+    srcs = [":sources"],
+    inline_callables = True,
+)
+
+loom_merge(
+    name = "implementation_text",
+    testonly = True,
+    srcs = [":sources"],
+    inline_callables = True,
+    output_format = "text",
+)
+
+filegroup(
+    name = "q8_sources",
+    srcs = [
+        "q8.loom",
+        "scaled_f16.loom",
+        "scaled_f16_contract.loom",
+        "//lib/kernels/projection:storage_f16.loom",
+        "//lib/platforms/amdgpu/gfx11/matrix:panel_sources",
+    ],
+)
+
+loom_merge(
+    name = "q8_implementation",
+    srcs = [":q8_sources"],
+)
+
+loom_merge(
+    name = "direct_f32_implementation",
+    srcs = [
+        "direct_f32.loom",
+        "f32_bulk_rows.loom",
+        "//lib/kernels/projection:direct_f32.loom",
+    ],
+)
+
+# Explicit raw policy consumers compose this alongside the shared sources.
+filegroup(
+    name = "raw_f16_sources",
+    srcs = ["raw_f16.loom"],
+)
+
+# Finite block32 consumers supply their codecs through operation-owned sources.
+filegroup(
+    name = "block32_sources",
+    srcs = [
+        "block32_f16.loom",
+        "//lib/kernels/projection:block32_raw.loom",
+        "scaled_f16.loom",
+        "scaled_f16_contract.loom",
+        "//lib/kernels/projection:storage_f16.loom",
+        "//lib/platforms/amdgpu/gfx11/matrix:panel_sources",
+    ],
+)

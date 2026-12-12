@@ -1,0 +1,1626 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//loom/build_tools/bazel:defs.bzl", "loom_test")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE", "loom_checks", "loom_provider_checks")
+
+package(default_visibility = ["//visibility:public"])
+
+genrule(
+    name = "reference_data",
+    srcs = ["reference.py"],
+    outs = ["reference_data.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location reference.py) $@",
+)
+
+[loom_merge(
+    name = "rows_provider_" + format,
+    testonly = True,
+    srcs = [
+        "rows_programs.loom",
+        ":reference_data",
+        "//lib/kernels/decoder:implementation_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "rows_" + format + "_test",
+    srcs = [
+        "rows_checks.loom",
+        ":rows_provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "attention_reference_data",
+    srcs = [
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["attention_reference_data.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location attention_reference.py) $@",
+)
+
+[loom_merge(
+    name = "attention_provider_" + format,
+    testonly = True,
+    srcs = [
+        "attention_programs.loom",
+        ":attention_reference_data",
+        "//lib/kernels/decoder:implementation_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "attention_" + format + "_test",
+    srcs = [
+        "attention_checks.loom",
+        ":attention_provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_merge(
+    name = "embedding_provider_" + format,
+    testonly = True,
+    srcs = [
+        "embedding_programs.loom",
+        "//lib/kernels/embedding:ordinary_f32_sources",
+        "//lib/kernels/decoder:implementation_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "embedding_" + format + "_test",
+    srcs = [
+        "embedding_checks.loom",
+        ":embedding_provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "qkv_bias_fixtures",
+    srcs = ["qkv_bias_fixtures.py"],
+    outs = ["qkv_bias_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location qkv_bias_fixtures.py) $@",
+)
+
+[loom_merge(
+    name = "qkv_bias_provider_" + format,
+    testonly = True,
+    srcs = ["//lib/kernels/decoder:implementation_sources"],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "qkv_bias_" + format + "_test",
+    srcs = [
+        ":qkv_bias_fixtures",
+        ":qkv_bias_provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "h64_reference_data",
+    srcs = [
+        "h64_reference.py",
+        "reference.py",
+    ],
+    outs = ["h64_reference_data.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h64_reference.py) $@",
+)
+
+[loom_merge(
+    name = "h64_provider_" + format,
+    testonly = True,
+    srcs = [
+        "h64_programs.loom",
+        ":h64_reference_data",
+        "//lib/kernels/decoder:implementation_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "h64_" + format + "_test",
+    srcs = [
+        "h64_checks.loom",
+        ":h64_provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+# Curated Smol S1 operation proof, independent of the Smol family/runtime state.
+[genrule(
+    name = "plain_qk_" + mode + "_fixtures",
+    srcs = ["plain_qk_fixtures.py"],
+    outs = ["plain_qk_" + mode + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location plain_qk_fixtures.py) " + mode + " $@",
+) for mode in [
+    "rotate",
+    "bypass",
+    "invalid",
+    "cache",
+    "adjacent_rotate",
+    "adjacent_bypass",
+    "adjacent_invalid",
+    "adjacent_cache",
+]]
+
+[loom_merge(
+    name = "plain_qk_provider_" + format,
+    testonly = True,
+    srcs = ["//lib/kernels/decoder:implementation_sources"],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "plain_qk_" + mode + "_" + format + "_test",
+    srcs = [
+        ":plain_qk_" + mode + "_fixtures",
+        ":plain_qk_provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for mode in [
+    "rotate",
+    "bypass",
+    "invalid",
+    "cache",
+    "adjacent_rotate",
+    "adjacent_bypass",
+    "adjacent_invalid",
+    "adjacent_cache",
+] for format in [
+    "text",
+    "bc",
+]]
+
+[genrule(
+    name = ("late_" if context == 4096 else "") + "text_mrope_" + profile + "_c" + str(capacity) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "text_mrope_fixtures.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+        "//lib/kernels/attention/testing/h512:fixtures.py",
+    ],
+    outs = [("late_" if context == 4096 else "") + "text_mrope_" + profile + "_c" + str(capacity) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location text_mrope_fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $(location //lib/kernels/attention/testing/h512:fixtures.py) $@ " + profile + " " + str(capacity) + " " + str(context),
+) for profile in [
+    "qwen2",
+    "qwen3",
+] for capacity in [
+    1,
+    17,
+] for context in [
+    256,
+    4096,
+]]
+
+[loom_merge(
+    name = "text_mrope_provider_" + format,
+    testonly = True,
+    srcs = ["//lib/kernels/decoder:implementation_sources"],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_checks(
+    name = ("late_" if context == 4096 else "") + "text_mrope_" + profile + "_c" + str(capacity),
+    checks = [":" + ("late_" if context == 4096 else "") + "text_mrope_" + profile + "_c" + str(capacity) + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "text_mrope_provider",
+) for profile in [
+    "qwen2",
+    "qwen3",
+] for capacity in [
+    1,
+    17,
+] for context in [
+    256,
+    4096,
+]]
+
+# Explicit H128/GQA2 candidate; no production composition selects it.
+genrule(
+    name = "h128_wave32_fixtures",
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_wave32_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) $@",
+)
+
+[loom_merge(
+    name = prefix + "h128_wave32_module_" + form,
+    testonly = True,
+    srcs = [
+        ":" + prefix + "h128_wave32_fixtures",
+        "//lib/programs/decoder:attention_gqa2.loom",
+        "//lib/programs/attention:decode_scalar.loom",
+        "//lib/kernels/attention:split_context_h128.loom",
+        "//lib/kernels/decoder:implementation_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h128_rows.loom",
+    ],
+    output_format = form,
+) for prefix in [
+    "",
+    "gpu_",
+    "setup_bridge_",
+] for form in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "h128_wave32_" + form + "_test",
+    srcs = [":gpu_h128_wave32_module_" + form],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if form == "text" else [],
+) for form in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "qk_shared_fixtures",
+    srcs = [
+        "qk_shared_fixtures.py",
+        "reference.py",
+    ],
+    outs = ["qk_shared_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location qk_shared_fixtures.py) $@",
+)
+
+[loom_merge(
+    name = "qk_shared_provider_" + format,
+    testonly = True,
+    srcs = ["//lib/kernels/decoder:implementation_sources"],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "qk_shared_" + format + "_test",
+    srcs = [
+        ":qk_shared_fixtures",
+        ":qk_shared_provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+# Host-generated ordinary frequencies versus the original device recipe.
+genrule(
+    name = "rotary_frequency_fixtures",
+    testonly = True,
+    outs = ["rotary_frequency_checks.loom"],
+    cmd = "$(location //lib/loom_port:rotary_frequency_fixtures) $@",
+    tools = ["//lib/loom_port:rotary_frequency_fixtures"],
+)
+
+[loom_merge(
+    name = "rotary_frequency_" + format,
+    testonly = True,
+    srcs = [
+        ":rotary_frequency_fixtures",
+        "//lib/kernels/decoder:implementation_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "rotary_frequency_" + format + "_test",
+    srcs = [":rotary_frequency_" + format],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+# First donor-derived six-head common-body checkpoint; no production route yet.
+genrule(
+    name = "h128_gqa6_first_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa6_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa6-first $@",
+)
+
+[loom_merge(
+    name = "h128_gqa6_provider_" + form,
+    testonly = True,
+    srcs = [
+        "//lib/kernels/decoder:implementation_sources",
+        "//lib/kernels/attention:descriptor.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/platforms/amdgpu/gfx11:attention_h128_implementation" + ("_text" if form == "text" else ""),
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+loom_checks(
+    name = "h128_gqa6_first",
+    checks = [":gpu_h128_gqa6_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+# Non-half Q exercises every private residual plane at the ordinary 1e-5 bound.
+genrule(
+    name = "h128_gqa6_residual_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa6_residual_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa6-residual $@",
+)
+
+loom_checks(
+    name = "h128_gqa6_residual",
+    checks = [":gpu_h128_gqa6_residual_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+# Complete ordinary selection/native-exclusion/WMMA/fallback evaluator boundary.
+genrule(
+    name = "h128_gqa6_region_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa6_region_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa6-region $@",
+)
+
+loom_checks(
+    name = "h128_gqa6_region",
+    checks = [":gpu_h128_gqa6_region_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+# Public operation modules match the established benchmark alias boundary.
+[loom_merge(
+    name = "h128_gqa6_region_module_" + form,
+    testonly = True,
+    srcs = [
+        ":h128_gqa6_region_fixtures",
+        ":h128_gqa6_provider_" + form,
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+# Two-head sharing reuses the same precise provider and independent oracle.
+[genrule(
+    name = "h128_gqa2_" + mode + "_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa2_" + mode + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa2-" + mode + " $@",
+) for mode in [
+    "first",
+    "residual",
+]]
+
+[loom_checks(
+    name = "h128_gqa2_" + mode,
+    checks = [":gpu_h128_gqa2_" + mode + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+) for mode in [
+    "first",
+    "residual",
+]]
+
+# Complete G2 evaluator preserves the production paired fallback.
+genrule(
+    name = "h128_gqa2_region_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa2_region_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa2-region $@",
+)
+
+loom_checks(
+    name = "h128_gqa2_region",
+    checks = [":gpu_h128_gqa2_region_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+[loom_merge(
+    name = "h128_gqa2_region_module_" + form,
+    testonly = True,
+    srcs = [
+        ":h128_gqa2_region_fixtures",
+        ":h128_gqa6_provider_" + form,
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+# H64/GQA7 shares the precise grouped body, with independent all-channel and
+# seven-plane residual checks before production caller selection is extended.
+[genrule(
+    name = "h64_gqa7_" + kind + "_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h64_gqa7_" + kind + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --h64-gqa7-" + kind + " $@",
+) for kind in [
+    "first",
+    "residual",
+    "region",
+]]
+
+[loom_checks(
+    name = "h64_gqa7_" + kind,
+    checks = [":gpu_h64_gqa7_" + kind + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+) for kind in [
+    "first",
+    "residual",
+    "region",
+]]
+
+[loom_merge(
+    name = "h64_gqa7_region_module_" + form,
+    testonly = True,
+    srcs = [
+        ":h64_gqa7_region_fixtures",
+        ":h128_gqa6_provider_" + form,
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+# First whole G4 evaluator uses the existing independent dense/residual oracle.
+[genrule(
+    name = "h128_gqa4_" + kind + "_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa4_" + kind + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa4-" + kind + " $@",
+) for kind in [
+    "first",
+    "residual",
+]]
+
+[loom_checks(
+    name = "h128_gqa4_" + kind,
+    checks = [":gpu_h128_gqa4_" + kind + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+) for kind in [
+    "first",
+    "residual",
+]]
+
+# First complete global head-sigmoid operation, before production admission.
+genrule(
+    name = "head_sigmoid_first_fixtures",
+    testonly = True,
+    srcs = [
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["head_sigmoid_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location head_sigmoid_fixtures.py) $@",
+)
+
+[loom_merge(
+    name = "head_sigmoid_provider_" + form,
+    testonly = True,
+    srcs = [
+        ":h128_gqa6_provider_" + form,
+        "//lib/kernels/attention:factored_rows_sources",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+loom_checks(
+    name = "head_sigmoid_first",
+    checks = [":head_sigmoid_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "head_sigmoid_provider",
+)
+
+genrule(
+    name = "head_sigmoid_guards_fixtures",
+    testonly = True,
+    srcs = [
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["head_sigmoid_guards_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location head_sigmoid_fixtures.py) --guards $@",
+)
+
+loom_checks(
+    name = "head_sigmoid_guards",
+    checks = [":head_sigmoid_guards_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "head_sigmoid_provider",
+)
+
+genrule(
+    name = "head_sigmoid_selected_fixtures",
+    testonly = True,
+    srcs = [
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["head_sigmoid_selected_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location head_sigmoid_fixtures.py) --selected $@",
+)
+
+[loom_merge(
+    name = "head_sigmoid_selected_provider_" + form,
+    testonly = True,
+    srcs = [
+        ":head_sigmoid_provider_" + form,
+        "//lib/programs/attention:decode_gated_scalar.loom",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+loom_checks(
+    name = "head_sigmoid_selected",
+    checks = [":head_sigmoid_selected_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "head_sigmoid_selected_provider",
+)
+
+# Structural complete G4 evaluator and unchanged paired/scalar fallbacks.
+genrule(
+    name = "h128_gqa4_region_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa4_region_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa4-region $@",
+)
+
+loom_checks(
+    name = "h128_gqa4_region",
+    checks = [":gpu_h128_gqa4_region_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+[loom_merge(
+    name = "h128_gqa4_region_module_" + form,
+    testonly = True,
+    srcs = [
+        ":h128_gqa4_region_fixtures",
+        ":h128_gqa6_provider_" + form,
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "qk_rope_store_fixtures",
+    srcs = ["qk_rope_store_fixtures.py"],
+    outs = ["qk_rope_store_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location qk_rope_store_fixtures.py) $@",
+)
+
+[loom_merge(
+    name = "qk_rope_store_provider_" + form,
+    testonly = True,
+    srcs = [
+        "//lib/kernels/decoder:implementation_sources",
+        "//lib/kernels/attention:proportional_rotary.loom",
+        "//lib/kernels/attention:qk_rope_store.loom",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "qk_rope_store_" + form + "_test",
+    srcs = [
+        ":qk_rope_store_fixtures",
+        ":qk_rope_store_provider_" + form,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if form == "text" else [],
+) for form in [
+    "text",
+    "bc",
+]]
+
+# One donor-window case before production adapter/state qualification.
+genrule(
+    name = "head_sigmoid_window_first_fixtures",
+    testonly = True,
+    srcs = [
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["head_sigmoid_window_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location head_sigmoid_fixtures.py) --window-first $@",
+)
+
+loom_checks(
+    name = "head_sigmoid_window_first",
+    checks = [":head_sigmoid_window_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "head_sigmoid_provider",
+)
+
+# Fixed window boundaries/invalid packets and actual conservative route.
+[genrule(
+    name = "head_sigmoid_window_" + mode + "_fixtures",
+    testonly = True,
+    srcs = [
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["head_sigmoid_window_" + mode + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location head_sigmoid_fixtures.py) --window-guards " + ("--selected " if mode == "selected" else "") + "$@",
+) for mode in [
+    "guards",
+    "selected",
+]]
+
+[loom_checks(
+    name = "head_sigmoid_window_" + mode,
+    checks = [":head_sigmoid_window_" + mode + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "head_sigmoid_selected_provider" if mode == "selected" else "head_sigmoid_provider",
+) for mode in [
+    "guards",
+    "selected",
+]]
+
+# One wider-context direct operation before structural caller admission.
+genrule(
+    name = "h128_gqa6_expanded_first_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa6_expanded_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa6-expanded-first $@",
+)
+
+loom_checks(
+    name = "h128_gqa6_expanded_first",
+    checks = [":gpu_h128_gqa6_expanded_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+# First complete H64/four-head precise prefill operation, before caller adoption.
+genrule(
+    name = "h64_gqa4_first_fixtures",
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h64_gqa4_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --h64-gqa4-first $@",
+)
+
+loom_checks(
+    name = "h64_gqa4_first",
+    checks = [":gpu_h64_gqa4_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+genrule(
+    name = "h64_gqa4_region_fixtures",
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h64_gqa4_region_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --h64-gqa4-region $@",
+)
+
+loom_checks(
+    name = "h64_gqa4_region",
+    checks = [":gpu_h64_gqa4_region_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+# First complete H128/eight-head precise prefill operation, before caller adoption.
+genrule(
+    name = "h128_gqa8_first_fixtures",
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa8_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa8-first $@",
+)
+
+loom_checks(
+    name = "h128_gqa8_first",
+    checks = [":gpu_h128_gqa8_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+# Structural ordinary G8 prefill and unchanged native fallbacks.
+genrule(
+    name = "h128_gqa8_region_fixtures",
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa8_region_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa8-region $@",
+)
+
+loom_checks(
+    name = "h128_gqa8_region",
+    checks = [":gpu_h128_gqa8_region_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+# Actual nongated Mellum scalar control and one shared G8 window operation.
+[loom_merge(
+    name = "mellum_window_provider_" + form,
+    testonly = True,
+    srcs = [
+        ":h128_gqa6_provider_" + form,
+        "//lib/kernels/attention:factored_rows.loom",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "mellum_window_first_fixtures",
+    testonly = True,
+    srcs = [
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["mellum_window_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location head_sigmoid_fixtures.py) --mellum-window-first $@",
+)
+
+loom_checks(
+    name = "mellum_window_first",
+    checks = [":mellum_window_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "mellum_window_provider",
+)
+
+genrule(
+    name = "mellum_window_zero_fixtures",
+    testonly = True,
+    srcs = [
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["mellum_window_zero_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location head_sigmoid_fixtures.py) --mellum-window-zero $@",
+)
+
+loom_checks(
+    name = "mellum_window_zero",
+    checks = [":mellum_window_zero_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "mellum_window_provider",
+)
+
+[loom_merge(
+    name = "mellum_window_selected_provider_" + form,
+    testonly = True,
+    srcs = [
+        ":mellum_window_provider_" + form,
+        "//lib/programs/attention:decode_gated_scalar.loom",
+        "//lib/programs/attention:decode_window_scalar.loom",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+[genrule(
+    name = "mellum_" + kind + "_selected_fixtures",
+    testonly = True,
+    srcs = [
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["mellum_" + kind + "_selected_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location head_sigmoid_fixtures.py) --mellum-" + kind + "-selected $@",
+) for kind in [
+    "window",
+    "global",
+]]
+
+[loom_checks(
+    name = "mellum_" + kind + "_selected",
+    checks = [":mellum_" + kind + "_selected_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "mellum_window_selected_provider",
+) for kind in [
+    "window",
+    "global",
+]]
+
+# Actual Laguna native head-logit policy and one shared softplus/window operation.
+[loom_merge(
+    name = "laguna_window_provider_" + form,
+    testonly = True,
+    srcs = [
+        ":h128_gqa6_provider_" + form,
+        "//lib/kernels/attention:factored_rows.loom",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "laguna_window_first_fixtures",
+    testonly = True,
+    srcs = [
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["laguna_window_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location head_sigmoid_fixtures.py) --laguna-window-first $@",
+)
+
+loom_checks(
+    name = "laguna_window_first",
+    checks = [":laguna_window_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "laguna_window_provider",
+    # Retained stronger post-gate stress contract is an explicit failed diagnostic.
+    tags = ["manual"],
+)
+
+# Versioned stage witnesses and analytically propagated complete-operation bound.
+[loom_merge(
+    name = "laguna_composition_provider_" + form,
+    testonly = True,
+    srcs = [
+        ":laguna_window_provider_" + form,
+        "//lib/kernels/attention:decode_gate.loom",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "laguna_window_composition_fixtures",
+    testonly = True,
+    srcs = [
+        "laguna_composition_fixtures.py",
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["laguna_window_composition_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location laguna_composition_fixtures.py) $@",
+)
+
+loom_checks(
+    name = "laguna_window_composition",
+    checks = [":laguna_window_composition_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "laguna_composition_provider",
+)
+
+# Actual Q48/K8 global-zero-window Laguna component.
+genrule(
+    name = "laguna_global_composition_fixtures",
+    testonly = True,
+    srcs = [
+        "laguna_composition_fixtures.py",
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["laguna_global_composition_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location laguna_composition_fixtures.py) --global-first $@",
+)
+
+loom_checks(
+    name = "laguna_global_composition",
+    checks = [":laguna_global_composition_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "laguna_composition_provider",
+)
+
+# Actual native zero-grid closure and poisoned no-work check.
+genrule(
+    name = "laguna_native_zero_fixtures",
+    testonly = True,
+    srcs = [
+        "laguna_composition_fixtures.py",
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["laguna_native_zero_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location laguna_composition_fixtures.py) --zero-grid $@",
+)
+
+loom_checks(
+    name = "laguna_native_zero",
+    checks = [":laguna_native_zero_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "laguna_window_provider",
+)
+
+[loom_merge(
+    name = "laguna_selected_provider_" + form,
+    testonly = True,
+    srcs = [
+        ":laguna_composition_provider_" + form,
+        "//lib/programs/attention:decode_gated_scalar.loom",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+[genrule(
+    name = "laguna_" + mode + "_selected_fixtures",
+    testonly = True,
+    srcs = [
+        "laguna_composition_fixtures.py",
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["laguna_" + mode + "_selected_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location laguna_composition_fixtures.py) --selected-" + mode + " $@",
+) for mode in [
+    "window",
+    "global",
+    "narrow",
+]]
+
+[loom_checks(
+    name = "laguna_" + mode + "_selected",
+    checks = [":laguna_" + mode + "_selected_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "laguna_selected_provider",
+) for mode in [
+    "window",
+    "global",
+    "narrow",
+]]
+
+# First donor-backed H128/seven-head case before ordinary caller expansion.
+genrule(
+    name = "h128_gqa7_first_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa7_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --h128-gqa7-first $@",
+)
+
+loom_checks(
+    name = "h128_gqa7_first",
+    checks = [":gpu_h128_gqa7_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+# Finite G7 production-call/count/storage boundaries.
+genrule(
+    name = "h128_gqa7_region_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa7_region_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --h128-gqa7-region $@",
+)
+
+loom_checks(
+    name = "h128_gqa7_region",
+    checks = [":gpu_h128_gqa7_region_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+[loom_merge(
+    name = "h128_gqa7_region_module_" + form,
+    testonly = True,
+    srcs = [
+        ":h128_gqa7_region_fixtures",
+        ":h128_gqa6_provider_" + form,
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+# One wave covers the donor's complete H128 staging slots in two uniform rounds.
+genrule(
+    name = "h128_gqa1_first_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa1_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa1-first $@",
+)
+
+loom_checks(
+    name = "h128_gqa1_first",
+    checks = [":gpu_h128_gqa1_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+# Custom forwarding needs the actual scalar default for short/other-group cases.
+[loom_merge(
+    name = "h128_gqa1_region_provider_" + form,
+    testonly = True,
+    srcs = [
+        ":h128_gqa6_provider_" + form,
+        "//lib/programs/attention:decode_scalar.loom",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+# Complete G1 ordinary and custom-forwarded selection, including native fallbacks.
+genrule(
+    name = "h128_gqa1_region_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa1_region_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa1-region $@",
+)
+
+loom_checks(
+    name = "h128_gqa1_region",
+    checks = [":gpu_h128_gqa1_region_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa1_region_provider",
+)
+
+[loom_merge(
+    name = "h128_gqa1_region_module_" + form,
+    testonly = True,
+    srcs = [
+        ":h128_gqa1_region_fixtures",
+        ":h128_gqa1_region_provider_" + form,
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+# Existing three-head body, independent full-width Phi-geometry preparation.
+genrule(
+    name = "h128_gqa3_first_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa3_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa3-first $@",
+)
+
+loom_checks(
+    name = "h128_gqa3_first",
+    checks = [":gpu_h128_gqa3_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+# Existing three-head body, independent full-width Phi-geometry preparation.
+genrule(
+    name = "h128_gqa3_region_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa3_region_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa3-region $@",
+)
+
+loom_checks(
+    name = "h128_gqa3_region",
+    checks = [":gpu_h128_gqa3_region_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+[loom_merge(
+    name = "h128_gqa3_region_module_" + form,
+    testonly = True,
+    srcs = [
+        ":h128_gqa3_region_fixtures",
+        ":h128_gqa6_provider_" + form,
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+# Muse logical G16 head partition, existing independent full-width F64 oracle.
+genrule(
+    name = "h128_gqa16_first_fixtures",
+    testonly = True,
+    srcs = [
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["h128_gqa16_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location h128_wave32_fixtures.py) --gqa16-first $@",
+)
+
+loom_checks(
+    name = "h128_gqa16_first",
+    checks = [":gpu_h128_gqa16_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "h128_gqa6_provider",
+)
+
+[loom_merge(
+    name = "muse_element_provider_" + form,
+    testonly = True,
+    srcs = [
+        ":h128_gqa6_provider_" + form,
+        "//lib/kernels/attention:factored_rows.loom",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "muse_element_first_fixtures",
+    testonly = True,
+    srcs = [
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["muse_element_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location head_sigmoid_fixtures.py) --muse-element-first $@",
+)
+
+loom_checks(
+    name = "muse_element_first",
+    checks = [":muse_element_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "muse_element_provider",
+)
+
+[loom_merge(
+    name = "muse_element_selected_provider_" + form,
+    testonly = True,
+    srcs = [
+        ":muse_element_provider_" + form,
+        "//lib/programs/attention:decode_gated_scalar.loom",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+[genrule(
+    name = "muse_element_" + mode + "_fixtures",
+    testonly = True,
+    srcs = [
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["muse_element_" + mode + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location head_sigmoid_fixtures.py) --muse-element-" + mode + " $@",
+) for mode in [
+    "selected",
+    "window",
+    "zero",
+    "fresh",
+]]
+
+[loom_checks(
+    name = "muse_element_" + mode,
+    checks = [":muse_element_" + mode + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "muse_element_selected_provider" if mode != "zero" else "muse_element_provider",
+) for mode in [
+    "selected",
+    "window",
+    "zero",
+    "fresh",
+]]
+
+# A reusable complete-region definition; normal correctness is the selected case
+# above, and publication does not launch a timing campaign.
+genrule(
+    name = "muse_element_benchmark_fixtures",
+    testonly = True,
+    srcs = [
+        "head_sigmoid_fixtures.py",
+        "h128_wave32_fixtures.py",
+        "attention_reference.py",
+        "reference.py",
+    ],
+    outs = ["muse_element_benchmark_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location head_sigmoid_fixtures.py) --muse-element-benchmark $@",
+)
+
+[loom_merge(
+    name = "muse_element_region_module_" + form,
+    testonly = True,
+    srcs = [
+        ":muse_element_benchmark_fixtures",
+        ":muse_element_selected_provider_" + form,
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+# Dense denominator-only learned-sink prefill, maintained F64 reference/emitter.
+genrule(
+    name = "h128_sink_prefill_first_fixtures",
+    testonly = True,
+    srcs = [
+        "sink_prefill_fixtures.py",
+        "//lib/kernels/attention/testing/split_context:fixtures.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = ["h128_sink_prefill_first_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location sink_prefill_fixtures.py) $(location //lib/kernels/attention/testing/split_context:fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $@",
+)
+
+[loom_merge(
+    name = "sink_prefill_provider_" + form,
+    testonly = True,
+    srcs = [
+        ":h128_gqa6_provider_" + form,
+        "//lib/programs/attention:prefill_sink.loom",
+        "//lib/kernels/attention:sinks.loom",
+        "//lib/programs/attention:decode_sink_scalar.loom",
+        "//lib/kernels/attention:padded_rows.loom",
+        "//lib/kernels/attention:proportional_rotary.loom",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+loom_checks(
+    name = "h128_sink_prefill_first",
+    checks = [":h128_sink_prefill_first_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "sink_prefill_provider",
+)
+
+# Focused new H64 geometry and the two actual local-window partial-row paths.
+[genrule(
+    name = "sink_prefill_" + case + "_fixtures",
+    testonly = True,
+    srcs = [
+        "sink_prefill_fixtures.py",
+        "//lib/kernels/attention/testing/split_context:fixtures.py",
+        "//lib/programs/ffn/testing/routed:real_weight_generator",
+    ],
+    outs = ["sink_prefill_" + case + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location sink_prefill_fixtures.py) $(location //lib/kernels/attention/testing/split_context:fixtures.py) $(locations //lib/programs/ffn/testing/routed:real_weight_generator) $@ " + case,
+) for case in [
+    "h64",
+    "h128_window_partial",
+    "h64_window_partial",
+    "zero",
+    "short",
+    "zero_grid",
+]]
+
+[loom_checks(
+    name = "sink_prefill_" + case,
+    checks = [":sink_prefill_" + case + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "sink_prefill_provider",
+) for case in [
+    "h64",
+    "h128_window_partial",
+    "h64_window_partial",
+    "zero",
+    "short",
+    "zero_grid",
+]]
+
+# Reuse the exact complete-region cases, without a separate runner or timing.
+[loom_merge(
+    name = "sink_prefill_" + case + "_region_module_" + form,
+    testonly = True,
+    srcs = [
+        fixture,
+        ":sink_prefill_provider_" + form,
+    ],
+    output_format = form,
+) for case, fixture in [
+    ("h128", ":h128_sink_prefill_first_fixtures"),
+    ("h64", ":sink_prefill_h64_fixtures"),
+] for form in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "post_add_norm_scaled_f16_fixtures",
+    testonly = True,
+    srcs = [
+        "post_add_norm_scaled_f16_fixtures.py",
+        "//lib/programs/projection/testing/matrix:scenario_helpers",
+    ],
+    outs = ["post_add_norm_scaled_f16_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location post_add_norm_scaled_f16_fixtures.py) $(locations //lib/programs/projection/testing/matrix:scenario_helpers) $@",
+)
+
+loom_provider_checks(
+    name = "post_add_norm_scaled_f16",
+    checks = [":post_add_norm_scaled_f16_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "post_add_norm_scaled_f16_provider",
+    provider_srcs = [
+        "//lib/kernels/decoder:implementation_sources",
+        "//lib/kernels/projection:post_add_norm_scaled_f16.loom",
+        "//lib/kernels/projection:scaled_f16.loom",
+        "//lib/kernels/projection:scaled_f16_policy.loom",
+    ],
+)
+
+# Cached CPU fixtures remain the benchmark inputs and independent references.
+_GPU_PREFILL_CASES = {
+    "h128_wave32": ("h128_wave32_checks.loom", None),
+    "h128_gqa6_first": ("h128_gqa6_first_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa6_residual": ("h128_gqa6_residual_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa6_region": ("h128_gqa6_region_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa2_first": ("h128_gqa2_first_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa2_residual": ("h128_gqa2_residual_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa2_region": ("h128_gqa2_region_checks.loom", "h128_gqa6_provider"),
+    "h64_gqa7_first": ("h64_gqa7_first_checks.loom", "h128_gqa6_provider"),
+    "h64_gqa7_residual": ("h64_gqa7_residual_checks.loom", "h128_gqa6_provider"),
+    "h64_gqa7_region": ("h64_gqa7_region_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa4_first": ("h128_gqa4_first_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa4_residual": ("h128_gqa4_residual_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa4_region": ("h128_gqa4_region_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa6_expanded_first": ("h128_gqa6_expanded_first_checks.loom", "h128_gqa6_provider"),
+    "h64_gqa4_first": ("h64_gqa4_first_checks.loom", "h128_gqa6_provider"),
+    "h64_gqa4_region": ("h64_gqa4_region_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa8_first": ("h128_gqa8_first_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa8_region": ("h128_gqa8_region_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa7_first": ("h128_gqa7_first_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa7_region": ("h128_gqa7_region_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa1_first": ("h128_gqa1_first_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa1_region": ("h128_gqa1_region_checks.loom", "h128_gqa1_region_provider"),
+    "h128_gqa3_first": ("h128_gqa3_first_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa3_region": ("h128_gqa3_region_checks.loom", "h128_gqa6_provider"),
+    "h128_gqa16_first": ("h128_gqa16_first_checks.loom", "h128_gqa6_provider"),
+}
+
+[genrule(
+    name = prefix + name + "_fixtures",
+    testonly = True,
+    srcs = [
+        ":" + data[0],
+        "prefill_gpu_setup.py",
+        "attention_reference.py",
+        "reference.py",
+        "//lib/kernels/attention/testing/split_context:gpu_setup.py",
+    ],
+    outs = [prefix + data[0]],
+    cmd = "$(LOOM_PORT_PYTHON) $(location prefill_gpu_setup.py) $(location :" + data[0] + ") $@" + (" --setup-bridge" if prefix == "setup_bridge_" else ""),
+) for name, data in _GPU_PREFILL_CASES.items() for prefix in [
+    "gpu_",
+    "setup_bridge_",
+]]
+
+[loom_checks(
+    name = "setup_bridge_" + name,
+    checks = [":setup_bridge_" + name + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = data[1],
+    tags = [] if name == "h64_gqa4_region" else ["manual"],
+) for name, data in _GPU_PREFILL_CASES.items() if data[1] != None]
+
+[loom_test(
+    name = "setup_bridge_h128_wave32_" + form + "_test",
+    srcs = [":setup_bridge_h128_wave32_module_" + form],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if form == "text" else [],
+) for form in [
+    "text",
+    "bc",
+]]

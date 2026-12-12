@@ -1,0 +1,61 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// The decoder layer owns its snapshot and scratch; residual and this layer's
+// cache planes are the only caller-owned mutable values.
+kernel.decl @llama32_rmsnorm_active_f32(%rows$1: index) launch(%rows$2: index, %begin: index, %origin: offset, %count: buffer, %input: buffer, %gamma: buffer, %output: buffer)
+
+kernel.decl @llm.rmsnorm.pack_q8_1_x4_singleton(%width: index) launch(%width_arg: index, %epsilon: f32, %count: buffer, %input: buffer, %gamma: buffer, %output: buffer)
+
+func.decl pure @llm.projection.matrix_shared_input_tag(%tag: index) -> (i1)
+
+func.decl pure @loom_port.config.layer_attention(%layer: index) -> (index, index, index, index, index, index, index, index)
+
+command.decl @loom_port.llama.attention_body(%layer: index, %phase: index, %rows: index, %control_origin: offset, %continuation: i1, %packed_input: i1) launch(%parameters: buffer, %normalized: buffer, %residual: buffer, %count: buffer, %control: buffer, %map: buffer, %cache: buffer)
+
+template.decl @llm.decoder.attention_input(%layer: index, %rows: index, %hidden: index, %epsilon: f32, %count: buffer, %residual: buffer, %gamma: view<[%hidden]xf32>) -> (i1, buffer)
+
+template.def<@llm.decoder.attention_input> priority(10) @llm_decoder_adjacent_attention_input(%layer: index, %rows: index, %hidden: index, %epsilon: f32, %count: buffer, %residual: buffer, %gamma: view<[%hidden]xf32>) -> (i1, buffer) {
+  %zero = index.constant 0 : index
+  %origin = index.constant 0 : offset
+  %one = index.constant 1 : index
+  %single = index.cmp eq, %rows, %one : index
+  %block = index.constant 256 : index
+  %maximum = index.constant 8192 : index
+  %remainder = index.rem %hidden, %block : index
+  %aligned = index.cmp eq, %remainder, %zero : index
+  %within = index.cmp ule, %hidden, %maximum : index
+  %width_ok = scalar.andi %aligned, %within : i1
+  %q_tag, %k_tag, %v_tag, %o_tag, %q_bytes, %k_bytes, %v_bytes, %o_bytes = func.call pure @loom_port.config.layer_attention(%layer) : (index) -> (index, index, index, index, index, index, index, index)
+  %q_ok = func.call pure @llm.projection.matrix_shared_input_tag(%q_tag) : (index) -> (i1)
+  %k_ok = func.call pure @llm.projection.matrix_shared_input_tag(%k_tag) : (index) -> (i1)
+  %v_ok = func.call pure @llm.projection.matrix_shared_input_tag(%v_tag) : (index) -> (i1)
+  %qk = scalar.andi %q_ok, %k_ok : i1
+  %formats = scalar.andi %qk, %v_ok : i1
+  %shape = scalar.andi %single, %width_ok : i1
+  %packed_input = scalar.andi %shape, %formats : i1
+  %input = scf.if %packed_input -> (buffer) {
+    %packet_width = index.constant 128 : index
+    %packet_bytes = index.constant 144 : offset
+    %groups = index.div %hidden, %packet_width : index
+    %bytes = index.scale %groups, %packet_bytes : index, offset -> offset
+    %packed = buffer.alloca<global> align(256) %bytes : buffer
+    kernel.launch @llm.rmsnorm.pack_q8_1_x4_singleton[%hidden](%hidden, %epsilon, %count, %residual, %gamma, %packed) : [index](index, f32, buffer, buffer, view<[%hidden]xf32>, buffer)
+    scf.yield %packed : buffer
+  } else {
+    %four = index.constant 4 : offset
+    %elements = index.mul %rows, %hidden : index
+    %bytes = index.scale %elements, %four : index, offset -> offset
+    %normalized = buffer.alloca<global> align(256) %bytes : buffer
+    kernel.launch @llama32_rmsnorm_active_f32[%rows](%rows, %zero, %origin, %count, %residual, %gamma, %normalized) : [index](index, index, offset, buffer, buffer, view<[%hidden]xf32>, buffer)
+    scf.yield %normalized : buffer
+  }
+  template.return %packed_input, %input : i1, buffer
+}
+
+template.decl @llm.decoder.attention_ffn_input(%layer: index, %phase: index, %rows: index, %control_origin: offset, %packed_input: i1, %parameters: buffer, %input: buffer, %residual: buffer, %count: buffer, %control: buffer, %map: buffer, %cache: buffer)
+
+template.def<@llm.decoder.attention_ffn_input> priority(10) @llm_decoder_adjacent_attention_ffn_input(%layer: index, %phase: index, %rows: index, %control_origin: offset, %packed_input: i1, %parameters: buffer, %input: buffer, %residual: buffer, %count: buffer, %control: buffer, %map: buffer, %cache: buffer) {
+  %yes = scalar.constant true : i1
+  command.launch @loom_port.llama.attention_body[%layer, %phase, %rows, %control_origin, %yes, %packed_input](%parameters, %input, %residual, %count, %control, %map, %cache) : [index, index, index, offset, i1, i1](buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}

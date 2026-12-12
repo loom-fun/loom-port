@@ -1,0 +1,270 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Curated from the legacy pipeline; independently maintained by Loom Port.
+// Exact Llama 3.2 3B attention preparation over the existing native storage ABI.
+// Prefill/span controls begin {active_count,absolute_base}; isolated decode uses
+// word0 as its absolute position and one token. control_kind=0 is prefill/span,
+// control_kind=1 is decode. The third native word is never model recurrence.
+// Caller-owned projection/query rows, cache planes and maps remain disjoint.
+func.decl @llm_rotary_span_position(%token_capacity: index, %token: index, %position_limit: index, %active_i32: i32, %base_i32: i32) -> (i1, index)
+
+// Existing config-free 64-token native page-map contract from spans.loom.
+func.decl @qwen38_kv_position(%logical_capacity: index, %map: buffer, %map_origin: offset, %position: index, %pool_capacity: index) -> (index)
+
+template.decl @llm.rotary.query_row(%head_width: index, %row_count: index, %heads: index, %token: index, %head: index, %lane: index, %position: index, %theta_scale: f32, %projection_origin: offset, %query_origin: offset, %factors: buffer, %projection: buffer, %query: buffer)
+
+template.decl @llm.rotary.kv_row(%head_width: index, %row_count: index, %heads: index, %physical_capacity: index, %token: index, %head: index, %lane: index, %logical_position: index, %physical_position: index, %theta_scale: f32, %projection_origin: offset, %key_origin: offset, %value_origin: offset, %factors: buffer, %key: buffer, %value: buffer, %cache: buffer)
+
+target.decl @llm.platform.target.wave32
+
+// Native/span packet adaptation is model-owned; numerical cores see scalars.
+// token_begin selects packed projection/query rows. Reject a malformed active
+// prefix before any projection/factor/cache read or output write.
+func.def public inline @llama32_rotary_position(%token_capacity: index, %token: index, %position_limit: index, %token_begin: index, %control_kind: index, %control_origin: offset, %control: buffer) -> (i1, index, i32) {
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %max_tokens = index.constant 512 : index
+  %decode = index.cmp eq, %control_kind, %one : index
+  %words = buffer.view %control[%control_origin] : buffer -> view<3xi32>
+  %count = scf.if %decode -> (i32) {
+    %one_i32 = scalar.constant 1 : i32
+    scf.yield %one_i32 : i32
+  } else {
+    %count = view.load %words[0] : view<3xi32> -> i32
+    scf.yield %count : i32
+  }
+  %position_word = scf.select %decode, %zero, %one : index
+  %base = view.load %words[%position_word] : view<3xi32> -> i32
+  %begin_valid = index.cmp ult, %token_begin, %max_tokens : index
+  %valid, %position = scf.if %begin_valid -> (i1, index) {
+    %remaining = index.sub %max_tokens, %token_begin : index
+    %remaining_i32 = index.cast %remaining : index to i32
+    %rows_fit = scalar.cmpi sle, %count, %remaining_i32 : i32
+    %ok, %position = func.call @llm_rotary_span_position(%token_capacity, %token, %position_limit, %count, %base) : (index, index, index, i32, i32) -> (i1, index)
+    %valid = scalar.andi %rows_fit, %ok : i1
+    scf.yield %valid, %position : i1, index
+  } else {
+    %no = scalar.constant false : i1
+    scf.yield %no, %zero : i1, index
+  }
+  func.return %valid, %position, %count : i1, index, i32
+}
+
+kernel.def target(@llm.platform.target.wave32) @llama32_rotary_query(%token_capacity0: index) {
+  %tokens = index.assume %token_capacity0 [range(%token_capacity0, 1, 512)] : index
+  %heads = config.get @loom_port.model.query_heads : index
+  %width = config.get @loom_port.model.head_size : index
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%heads, %tokens, %one) workgroup_size(%width, %one, %one) : index
+} launch(%control_kind: index, %control_origin: offset, %token_begin: index, %control: buffer, %factors: buffer, %projection: buffer, %query: buffer) {
+  %logical_capacity = config.get @loom_port.attention.cache_capacity : index
+  %tokens = kernel.workgroup.count<y> : index
+  %token = kernel.workgroup.id<y> : index
+  %head = kernel.workgroup.id<x> : index
+  %lane = kernel.workitem.id<x> : index
+  %heads = config.get @loom_port.model.query_heads : index
+  %valid, %position, %active_i32 = func.call @llama32_rotary_position(%tokens, %token, %logical_capacity, %token_begin, %control_kind, %control_origin, %control) : (index, index, index, index, index, offset, buffer) -> (i1, index, i32)
+  scf.if %valid {
+    %active0 = index.cast %active_i32 : i32 to index
+    %active = index.assume %active0 [range(%active0, 1, 512)] : index
+    %active_token = index.assume %token [lt(%token, %active)] : index
+    // Generated on the host from the checkpoint's base and rotary width.
+    %theta_scale = config.get @loom_port.model.rotary_step : f32
+    %head_width = config.get @loom_port.model.head_size : index
+    %word_bytes = index.constant 4 : index
+    %row_elements = index.mul %heads, %head_width : index
+    %row_byte_count = index.mul %row_elements, %word_bytes : index
+    %row_bytes = index.cast %row_byte_count : index to offset
+    %projection_origin = index.scale %token_begin, %row_bytes : index, offset -> offset
+    template.apply<@llm.rotary.query_row>(%head_width, %active, %heads, %active_token, %head, %lane, %position, %theta_scale, %projection_origin, %projection_origin, %factors, %projection, %query) : (index, index, index, index, index, index, index, f32, offset, offset, buffer, buffer, buffer)
+  }
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @llama32_publish_kv(%token_capacity0: index) {
+  %tokens = index.assume %token_capacity0 [range(%token_capacity0, 1, 512)] : index
+  %heads = config.get @loom_port.model.kv_heads : index
+  %width = config.get @loom_port.model.head_size : index
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%heads, %tokens, %one) workgroup_size(%width, %one, %one) : index
+} launch(%layer0: index, %cache_base: offset, %control_kind: index, %control_origin: offset, %token_begin: index, %map_origin: offset, %control: buffer, %map: buffer, %factors: buffer, %key: buffer, %value: buffer, %cache: buffer) {
+  %logical_capacity = config.get @loom_port.attention.cache_capacity : index
+  %pool_capacity = config.get @loom_port.attention.pool_capacity : index
+  %capacity = index.assume %logical_capacity [range(%logical_capacity, 1, 131072)] : index
+  %tokens = kernel.workgroup.count<y> : index
+  %token = kernel.workgroup.id<y> : index
+  %head = kernel.workgroup.id<x> : index
+  %lane = kernel.workitem.id<x> : index
+  %heads = config.get @loom_port.model.kv_heads : index
+  %valid, %position, %active_i32 = func.call @llama32_rotary_position(%tokens, %token, %logical_capacity, %token_begin, %control_kind, %control_origin, %control) : (index, index, index, index, index, offset, buffer) -> (i1, index, i32)
+  scf.if %valid {
+    %active0 = index.cast %active_i32 : i32 to index
+    %active = index.assume %active0 [range(%active0, 1, 512)] : index
+    %active_token = index.assume %token [lt(%token, %active)] : index
+    %layer_count = config.get @loom_port.model.layer_count : index
+    %layer = index.assume %layer0 [lt(%layer0, %layer_count)] : index
+    %zero = index.constant 0 : index
+    %one = index.constant 1 : index
+    %two = index.constant 2 : index
+    %pooled = index.cmp ne, %pool_capacity, %zero : index
+    %physical_capacity = scf.select %pooled, %pool_capacity, %capacity : index
+    %kv_size = config.get @loom_port.model.kv_size : index
+    %plane_token_byte_count = index.mul %kv_size, %two : index
+    %plane_token_bytes = index.cast %plane_token_byte_count : index to offset
+    %plane_stride = index.scale %physical_capacity, %plane_token_bytes : index, offset -> offset
+    %key_plane = index.mul %layer, %two : index
+    %value_plane = index.add %key_plane, %one : index
+    %key_add = index.scale %key_plane, %plane_stride : index, offset -> offset
+    %value_add = index.scale %value_plane, %plane_stride : index, offset -> offset
+    %key_origin = index.add %cache_base, %key_add : offset
+    %value_origin = index.add %cache_base, %value_add : offset
+    %logical_position = index.assume %position [range(%position, 0, 131071), lt(%position, %capacity)] : index
+    %physical_position = func.call @qwen38_kv_position(%capacity, %map, %map_origin, %logical_position, %pool_capacity) : (index, buffer, offset, index, index) -> (index)
+    %head_width = config.get @loom_port.model.head_size : index
+    %theta_scale = config.get @loom_port.model.rotary_step : f32
+    %word_bytes = index.constant 4 : index
+    %row_byte_count = index.mul %kv_size, %word_bytes : index
+    %row_bytes = index.cast %row_byte_count : index to offset
+    %projection_origin = index.scale %token_begin, %row_bytes : index, offset -> offset
+    %physical_valid = index.cmp ult, %physical_position, %physical_capacity : index
+    scf.if %physical_valid {
+      template.apply<@llm.rotary.kv_row>(%head_width, %active, %heads, %physical_capacity, %active_token, %head, %lane, %logical_position, %physical_position, %theta_scale, %projection_origin, %key_origin, %value_origin, %factors, %key, %value, %cache) : (index, index, index, index, index, index, index, index, index, f32, offset, offset, offset, buffer, buffer, buffer, buffer)
+    }
+  }
+  kernel.return
+}
+
+template.decl @llm.rotary.adjacent_theta(%pair: index, %position: index, %theta_scale: f32) -> (f32)
+
+template.decl @llm.rotary.adjacent_phase_sincos(%theta: f32, %factor: f32) -> (f32, f32)
+
+template.decl @llm.rotary.adjacent_pair(%even: f32, %odd: f32, %sine: f32, %cosine: f32) -> (f32, f32)
+
+template.def<@llm.rotary.adjacent_pair> device @llm_rotary_adjacent_pair(%even: f32, %odd: f32, %sine: f32, %cosine: f32) -> (f32, f32) {
+  %ec = scalar.mulf %even, %cosine : f32
+  %os = scalar.mulf %odd, %sine : f32
+  %low = scalar.subf %ec, %os : f32
+  %es = scalar.mulf %even, %sine : f32
+  %oc = scalar.mulf %odd, %cosine : f32
+  %high = scalar.addf %es, %oc : f32
+  template.return %low, %high : f32, f32
+}
+
+template.decl @llm.rotary.adjacent_pairs4(%values: vector<4xf32>, %sin0: f32, %cos0: f32, %sin1: f32, %cos1: f32) -> (vector<4xf32>)
+
+template.def<@llm.rotary.adjacent_pairs4> device @llm_rotary_adjacent_pairs4(%values: vector<4xf32>, %sin0: f32, %cos0: f32, %sin1: f32, %cos1: f32) -> (vector<4xf32>) {
+  %even0 = vector.extract %values[0] : vector<4xf32> -> f32
+  %odd0 = vector.extract %values[1] : vector<4xf32> -> f32
+  %even1 = vector.extract %values[2] : vector<4xf32> -> f32
+  %odd1 = vector.extract %values[3] : vector<4xf32> -> f32
+  %low0, %high0 = template.apply<@llm.rotary.adjacent_pair>(%even0, %odd0, %sin0, %cos0) : (f32, f32, f32, f32) -> (f32, f32)
+  %low1, %high1 = template.apply<@llm.rotary.adjacent_pair>(%even1, %odd1, %sin1, %cos1) : (f32, f32, f32, f32) -> (f32, f32)
+  %initial = vector.splat %low0 : vector<4xf32>
+  %first_pair = vector.insert %high0 into %initial[1] : f32, vector<4xf32>
+  %with_low = vector.insert %low1 into %first_pair[2] : f32, vector<4xf32>
+  %rotated = vector.insert %high1 into %with_low[3] : f32, vector<4xf32>
+  template.return %rotated : vector<4xf32>
+}
+
+// The Loom-fun Llama 3.1 schedule gives one workgroup to each token and
+// strides the 40 Q/KV heads across eight waves. Retain the checkpoint factors,
+// adjacent rotation, and Loom Port's separate query and mapped K/V destinations.
+kernel.def target(@llm.platform.target.wave32) @llama32_rotary_publish_kv(%row_capacity: index) {
+  %one = index.constant 1 : index
+  %tokens = index.assume %row_capacity [range(%row_capacity, 1, 512)] : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%one, %tokens, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%direct_value: index, %layer: index, %cache_base: offset, %control_origin: offset, %map_origin: offset, %control: buffer, %map: buffer, %factors: buffer, %q: buffer, %k: buffer, %v: buffer, %query: buffer, %cache: buffer) {
+  %tokens = kernel.workgroup.count<y> : index
+  %logical_capacity = config.get @loom_port.attention.cache_capacity : index
+  %pool_capacity = config.get @loom_port.attention.pool_capacity : index
+  %capacity = index.assume %logical_capacity [range(%logical_capacity, 1, 131072)] : index
+  %zero = index.constant 0 : index
+  %token = kernel.workgroup.id<y> : index
+  %valid, %position, %active = func.call @llama32_rotary_position(%tokens, %token, %capacity, %zero, %zero, %control_origin, %control) : (index, index, index, index, index, offset, buffer) -> (i1, index, i32)
+  scf.if %valid {
+    %row = index.assume %token [lt(%token, %tokens)] : index
+    %one = index.constant 1 : index
+    %two = index.constant 2 : index
+    %four = index.constant 4 : index
+    %eight = index.constant 8 : index
+    %query_heads = index.constant 32 : index
+    %heads = index.constant 40 : index
+    %origin = index.constant 0 : offset
+    %pooled = index.cmp ne, %pool_capacity, %zero : index
+    %physical_capacity = scf.select %pooled, %pool_capacity, %capacity : index
+    %row_bytes = index.constant 2048 : offset
+    %plane_stride = index.scale %physical_capacity, %row_bytes : index, offset -> offset
+    %wave = kernel.subgroup.id : index
+    %lane = kernel.subgroup.lane.id : index
+    %pair0 = index.mul %lane, %two : index
+    %pair1 = index.add %pair0, %one : index
+    %column = index.mul %lane, %four : index
+    %step = config.get @loom_port.model.rotary_step : f32
+    %theta0 = template.apply<@llm.rotary.adjacent_theta>(%pair0, %position, %step) : (index, index, f32) -> (f32)
+    %theta1 = scalar.mulf %theta0, %step : f32
+    %factor_view = buffer.view %factors[%origin] : buffer -> view<64xf32>
+    %factor0 = view.load %factor_view[%pair0] : view<64xf32> -> f32
+    %factor1 = view.load %factor_view[%pair1] : view<64xf32> -> f32
+    %sin0, %cos0 = template.apply<@llm.rotary.adjacent_phase_sincos>(%theta0, %factor0) : (f32, f32) -> (f32, f32)
+    %sin1, %cos1 = template.apply<@llm.rotary.adjacent_phase_sincos>(%theta1, %factor1) : (f32, f32) -> (f32, f32)
+    %logical = index.assume %position [range(%position, 0, 131071), lt(%position, %capacity)] : index
+    %physical = func.call @qwen38_kv_position(%capacity, %map, %map_origin, %logical, %pool_capacity) : (index, buffer, offset, index, index) -> (index)
+    %physical_valid = index.cmp ult, %physical, %physical_capacity : index
+    %kp = index.mul %layer, %two : index
+    %k_add = index.scale %kp, %plane_stride : index, offset -> offset
+    %ko = index.add %cache_base, %k_add : offset
+    %vo = index.add %ko, %plane_stride : offset
+    %q_view = buffer.view %q[%origin] : buffer -> view<[%tokens]x32x128xf32>
+    %query_view = buffer.view %query[%origin] : buffer -> view<[%tokens]x32x128xf32>
+    %k_view = buffer.view %k[%origin] : buffer -> view<[%tokens]x8x128xf32>
+    %v_view = buffer.view %v[%origin] : buffer -> view<[%tokens]x8x128xf32>
+    %key_cache = buffer.view %cache[%ko] : buffer -> view<[%physical_capacity]x8x128xf16>
+    %value_cache = buffer.view %cache[%vo] : buffer -> view<[%physical_capacity]x8x128xf16>
+    %complete_rows = scalar.constant 512 : i32
+    %complete = scalar.cmpi eq, %active, %complete_rows : i32
+    %starts_at_zero = index.cmp eq, %token, %position : index
+    %fresh = scalar.andi %complete, %starts_at_zero : i1
+    %value_direct = index.cmp ne, %direct_value, %zero : index
+    %value_ready = scalar.andi %fresh, %value_direct : i1
+    %false = scalar.constant false : i1
+    %publish_value = scalar.cmpi eq, %value_ready, %false : i1
+    scf.for %head = [%wave to %heads step %eight] {
+      %is_query = index.cmp ult, %head, %query_heads : index
+      scf.if %is_query {
+        %projected = vector.load %q_view[%row, %head, %column] : view<[%tokens]x32x128xf32> -> vector<4xf32>
+        %rotated = template.apply<@llm.rotary.adjacent_pairs4>(%projected, %sin0, %cos0, %sin1, %cos1) : (vector<4xf32>, f32, f32, f32, f32) -> (vector<4xf32>)
+        vector.store %rotated, %query_view[%row, %head, %column] : vector<4xf32>, view<[%tokens]x32x128xf32>
+      } else {
+        scf.if %physical_valid {
+          %kh = index.sub %head, %query_heads : index
+          %projected = vector.load %k_view[%row, %kh, %column] : view<[%tokens]x8x128xf32> -> vector<4xf32>
+          %rotated = template.apply<@llm.rotary.adjacent_pairs4>(%projected, %sin0, %cos0, %sin1, %cos1) : (vector<4xf32>, f32, f32, f32, f32) -> (vector<4xf32>)
+          %keys = vector.fptrunc %rotated : vector<4xf32> to vector<4xf16>
+          vector.store %keys, %key_cache[%physical, %kh, %column] : vector<4xf16>, view<[%physical_capacity]x8x128xf16>
+          scf.if %publish_value {
+            %raw = vector.load %v_view[%row, %kh, %column] : view<[%tokens]x8x128xf32> -> vector<4xf32>
+            %values = vector.fptrunc %raw : vector<4xf32> to vector<4xf16>
+            vector.store %values, %value_cache[%physical, %kh, %column] : vector<4xf16>, view<[%physical_capacity]x8x128xf16>
+          }
+        }
+      }
+    }
+  }
+  kernel.return
+}
+
+// Existing prepare stage configs supply logical/pool capacities.
+// Native origin word2 supplies cache_base. Dense planes use logical capacity;
+// pooled planes use physical pool capacity and the existing row map. The map
+// owns valid block IDs and unique active physical slots. No bookkeeping slot
+// or architectural recurrence is read. Logical positions always own RoPE.
+command.def public @llama32_prepare_attention(%layer0: index, %token_capacity: index, %control_origin: offset, %token_begin: index, %cache_base: offset, %map_origin: offset, %control_kind: index) launch(%parameters: buffer, %control: buffer, %map: buffer, %query_projection: buffer, %key_projection: buffer, %value_projection: buffer, %query: buffer, %cache: buffer) where [range(%token_capacity, 1, 512), range(%control_kind, 0, 1)] {
+  %head_width = config.get @loom_port.model.head_size : index
+  %two = index.constant 2 : index
+  %factor_count = index.div %head_width, %two : index
+  %factors = command.parameter %parameters, "rope_freqs.weight" : view<[%factor_count]xf32>
+  kernel.launch @llama32_rotary_query[%token_capacity](%control_kind, %control_origin, %token_begin, %control, %factors, %query_projection, %query) : [index](index, offset, index, buffer, view<[%factor_count]xf32>, buffer, buffer)
+  kernel.launch @llama32_publish_kv[%token_capacity](%layer0, %cache_base, %control_kind, %control_origin, %token_begin, %map_origin, %control, %map, %factors, %key_projection, %value_projection, %cache) : [index](index, offset, index, offset, index, offset, buffer, buffer, view<[%factor_count]xf32>, buffer, buffer, buffer)
+  command.return
+}

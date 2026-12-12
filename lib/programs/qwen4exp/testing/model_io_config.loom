@@ -1,0 +1,11 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+config.def @qwen4exp.model.ssm_value_heads = 48 : index
+
+config.def @loom_port.model.hidden_size = 2560 : index
+
+config.def @qwen4exp.model.hyperconnection_rank = 320 : index
+
+config.def @loom_port.model.token_capacity = 17 : index
+
+config.def @loom_port.model.vocabulary_size = 257 : index

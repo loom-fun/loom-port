@@ -1,0 +1,187 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+template.decl @llm.ffn.matrix_swiglu_input(%input_kind: index, %input: buffer, %input_scales: buffer, %rows: index, %hidden: index, %ffn: index, %epsilon: f32, %gt: index, %ut: index, %dt: index, %gb: index, %ub: index, %db: index, %residual: buffer, %count: buffer, %gamma: view<[%hidden]xf32>, %gate: view<[%gb]xi8>, %up: view<[%ub]xi8>, %down: view<[%db]xi8>)
+
+func.decl pure @loom_port.config.layer_ffn(%layer: index) -> (index, index, index, index, index, index, index)
+
+template.decl @llm.decoder.pre_ffn_gamma(%layer: index, %hidden: index, %parameters: buffer) -> (view<[%hidden]xf32>)
+
+template.def<@llm.decoder.pre_ffn_gamma> @llm_decoder_pre_ffn_gamma(%layer: index, %hidden: index, %parameters: buffer) -> (view<[%hidden]xf32>) {
+  %gamma = command.parameter %parameters, "blk.{}.ffn_norm.weight"[%layer] : view<[%hidden]xf32>
+  template.return %gamma : view<[%hidden]xf32>
+}
+
+command.def @loom_port.decoder.ffn(%layer: index, %phase: index, %rows: index) launch(%parameters: buffer, %residual: buffer, %count: buffer) where [range(%rows, 1, 512), range(%phase, 0, 1)] {
+  %legacy = index.constant 0 : index
+  command.launch @loom_port.decoder.ffn_input[%layer, %phase, %rows, %legacy](%parameters, %residual, %count, %residual, %residual) : [index, index, index, index](buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def @loom_port.decoder.ffn_input(%layer: index, %phase: index, %rows: index, %input_kind: index) launch(%parameters: buffer, %residual: buffer, %count: buffer, %input: buffer, %scales: buffer) where [range(%rows, 1, 512), range(%phase, 0, 1)] {
+  %hidden = config.get @loom_port.model.hidden_size : index
+  %epsilon = config.get @loom_port.model.rms_epsilon : f32
+  %ffn, %gt, %ut, %dt, %gb, %ub, %db = func.call pure @loom_port.config.layer_ffn(%layer) : (index) -> (index, index, index, index, index, index, index)
+  %gamma = template.apply<@llm.decoder.pre_ffn_gamma>(%layer, %hidden, %parameters) : (index, index, buffer) -> (view<[%hidden]xf32>)
+  %gate = command.parameter %parameters, "blk.{}.ffn_gate.weight"[%layer] : view<[%gb]xi8>
+  %up = command.parameter %parameters, "blk.{}.ffn_up.weight"[%layer] : view<[%ub]xi8>
+  %down = command.parameter %parameters, "blk.{}.ffn_down.weight"[%layer] : view<[%db]xi8>
+  template.apply<@llm.ffn.matrix_swiglu_input>(%input_kind, %input, %scales, %rows, %hidden, %ffn, %epsilon, %gt, %ut, %dt, %gb, %ub, %db, %residual, %count, %gamma, %gate, %up, %down) : (index, buffer, buffer, index, index, index, f32, index, index, index, index, index, index, buffer, buffer, view<[%hidden]xf32>, view<[%gb]xi8>, view<[%ub]xi8>, view<[%db]xi8>)
+  command.return
+}
+
+config.decl @llm.platform.normalization.post_add : index
+
+func.decl pure @llm.platform.projection.split_q8_pair_eligible(%C: index, %K: index, %N: index, %gt: index, %ut: index) -> (i1)
+
+kernel.decl @llm.rmsnorm.decoder_split_q8(%width: index) launch(%width_arg: index, %epsilon: f32, %count: buffer, %residual: buffer, %gamma: buffer, %packed: buffer)
+
+func.decl pure @llm.projection.matrix_output_rows(%rows: index) -> (index)
+
+func.decl pure @llm.projection.post_add_packet_eligible(%width: index, %rows: index) -> (i1)
+
+func.decl pure @llm.projection.rmsnorm_packet_eligible(%width: index) -> (i1)
+
+func.decl pure @llm.projection.regular_pair_eligible(%C: index, %K: index, %N: index, %gt: index, %ut: index) -> (i1)
+
+func.decl pure @loom_port.config.layer_attention(%layer: index) -> (index, index, index, index, index, index, index, index)
+
+func.decl pure @llm.projection.singleton_qkv_split_eligible(%rows: index, %hidden: index, %qwidth: index, %kv: index, %qt: index, %kt: index, %vt: index, %qb: index, %kb: index, %vb: index) -> (i1)
+
+template.decl @llm.decoder.split_q8_input(%hidden: index, %epsilon: f32, %count: buffer, %residual: buffer, %gamma: view<[%hidden]xf32>) -> (buffer)
+
+template.def<@llm.decoder.split_q8_input> @llm_decoder_split_q8_input(%hidden: index, %epsilon: f32, %count: buffer, %residual: buffer, %gamma: view<[%hidden]xf32>) -> (buffer) {
+  %group_width = index.constant 32 : index
+  %record_bytes = index.constant 40 : offset
+  %groups = index.div %hidden, %group_width : index
+  %bytes = index.scale %groups, %record_bytes : index, offset -> offset
+  %storage = buffer.alloca<global> align(256) %bytes : buffer
+  kernel.launch @llm.rmsnorm.decoder_split_q8[%hidden](%hidden, %epsilon, %count, %residual, %gamma, %storage) : [index](index, f32, buffer, buffer, view<[%hidden]xf32>, buffer)
+  template.return %storage : buffer
+}
+
+template.decl @llm.decoder.attention_input_f32(%rows: index, %hidden: index, %epsilon: f32, %count: buffer, %residual: buffer, %gamma: view<[%hidden]xf32>) -> (buffer)
+
+template.decl @llm.decoder.attention_input(%layer: index, %rows: index, %hidden: index, %epsilon: f32, %count: buffer, %residual: buffer, %gamma: view<[%hidden]xf32>) -> (i1, buffer)
+
+template.def<@llm.decoder.attention_input> priority(10) @llm_decoder_attention_input_dense(%layer: index, %rows: index, %hidden: index, %epsilon: f32, %count: buffer, %residual: buffer, %gamma: view<[%hidden]xf32>) -> (i1, buffer) {
+  %one = index.constant 1 : index
+  %max_width = index.constant 4096 : index
+  %enabled = config.get @llm.platform.normalization.post_add : index
+  %target = index.cmp eq, %enabled, %one : index
+  %preparation = config.get @loom_port.model.qk_prep_mode : index
+  %biased = index.cmp eq, %preparation, %one : index
+  %width = func.call pure @llm.projection.rmsnorm_packet_eligible(%hidden) : (index) -> (i1)
+  %bounded = index.cmp ule, %hidden, %max_width : index
+  %qwidth = config.get @loom_port.model.query_size : index
+  %kv = config.get @loom_port.model.kv_size : index
+  %qt, %kt, %vt, %ot, %qb, %kb, %vb, %ob = func.call pure @loom_port.config.layer_attention(%layer) : (index) -> (index, index, index, index, index, index, index, index)
+  %projection = func.call pure @llm.projection.singleton_qkv_split_eligible(%rows, %hidden, %qwidth, %kv, %qt, %kt, %vt, %qb, %kb, %vb) : (index, index, index, index, index, index, index, index, index, index) -> (i1)
+  %scope = scalar.andi %target, %biased : i1
+  %shape = scalar.andi %width, %bounded : i1
+  %admitted = scalar.andi %scope, %shape : i1
+  %packet = scalar.andi %admitted, %projection : i1
+  %input = scf.if %packet -> (buffer) {
+    %storage = template.apply<@llm.decoder.split_q8_input>(%hidden, %epsilon, %count, %residual, %gamma) : (index, f32, buffer, buffer, view<[%hidden]xf32>) -> (buffer)
+    scf.yield %storage : buffer
+  } else {
+    %normalized = template.apply<@llm.decoder.attention_input_f32>(%rows, %hidden, %epsilon, %count, %residual, %gamma) : (index, index, f32, buffer, buffer, view<[%hidden]xf32>) -> (buffer)
+    scf.yield %normalized : buffer
+  }
+  template.return %packet, %input : i1, buffer
+}
+
+command.decl @loom_port.decoder.attention_input_body(%layer: index, %phase: index, %rows: index, %control_origin: offset, %projection_only: i1, %packed: i1) launch(%parameters: buffer, %normalized: buffer, %residual: buffer, %count: buffer, %epoch: buffer, %map: buffer, %cache: buffer)
+
+kernel.decl @llm.rmsnorm.post_add_vector(%rows$143: index, %physical$144: index, %width$145: index, %policy$146: index, %scaled$147: i1) launch(%rows$148: index, %physical$149: index, %width$150: index, %policy$151: index, %scaled$152: i1, %epsilon: f32, %count: buffer, %phase: index, %control_origin: offset, %control: buffer, %delta: buffer, %residual: buffer, %gamma: buffer, %output: buffer, %scales: buffer)
+
+template.decl @llm.decoder.attention_ffn(%layer: index, %phase: index, %rows: index, %control_origin: offset, %parameters: buffer, %normalized: buffer, %residual: buffer, %count: buffer, %epoch: buffer, %map: buffer, %cache: buffer)
+
+template.decl @llm.decoder.attention_ffn_input(%layer: index, %phase: index, %rows: index, %control_origin: offset, %packed: i1, %parameters: buffer, %normalized: buffer, %residual: buffer, %count: buffer, %epoch: buffer, %map: buffer, %cache: buffer)
+
+template.decl @llm.decoder.attention_ffn_separate(%layer: index, %phase: index, %rows: index, %control_origin: offset, %parameters: buffer, %normalized: buffer, %residual: buffer, %count: buffer, %epoch: buffer, %map: buffer, %cache: buffer)
+
+template.def<@llm.decoder.attention_ffn> priority(10) @llm_decoder_attention_ffn_dense(%layer: index, %phase: index, %rows: index, %control_origin: offset, %parameters: buffer, %normalized: buffer, %residual: buffer, %count: buffer, %epoch: buffer, %map: buffer, %cache: buffer) {
+  %packed = scalar.constant false : i1
+  template.apply<@llm.decoder.attention_ffn_input>(%layer, %phase, %rows, %control_origin, %packed, %parameters, %normalized, %residual, %count, %epoch, %map, %cache) : (index, index, index, offset, i1, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+template.def<@llm.decoder.attention_ffn_input> priority(10) @llm_decoder_attention_ffn_input_dense(%layer: index, %phase: index, %rows: index, %control_origin: offset, %packed: i1, %parameters: buffer, %normalized: buffer, %residual: buffer, %count: buffer, %epoch: buffer, %map: buffer, %cache: buffer) {
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %two = index.constant 2 : index
+  %enabled = config.get @llm.platform.normalization.post_add : index
+  %target = index.cmp eq, %enabled, %one : index
+  %singleton = index.cmp eq, %rows, %one : index
+  %prefill = index.cmp eq, %phase, %zero : index
+  %hidden = config.get @loom_port.model.hidden_size : index
+  %packet_shape = func.call pure @llm.projection.post_add_packet_eligible(%hidden, %rows) : (index, index) -> (i1)
+  %prefill_span = scalar.andi %prefill, %packet_shape : i1
+  %q_tag, %k_tag, %v_tag, %o_tag, %q_bytes, %k_bytes, %v_bytes, %o_bytes = func.call pure @loom_port.config.layer_attention(%layer) : (index) -> (index, index, index, index, index, index, index, index)
+  %q4 = index.constant 12 : index
+  %q6 = index.constant 14 : index
+  %is_q4 = index.cmp eq, %o_tag, %q4 : index
+  %is_q6 = index.cmp eq, %o_tag, %q6 : index
+  %already_fused = scalar.ori %is_q4, %is_q6 : i1
+  %no = scalar.constant false : i1
+  %separate_projection = scalar.cmpi eq, %already_fused, %no : i1
+  %ffn, %gt, %ut, %dt, %gb, %ub, %db = func.call pure @loom_port.config.layer_ffn(%layer) : (index) -> (index, index, index, index, index, index, index)
+  %pair = func.call pure @llm.projection.regular_pair_eligible(%rows, %hidden, %ffn, %gt, %ut) : (index, index, index, index, index) -> (i1)
+  %packet = scalar.andi %prefill_span, %pair : i1
+  %shape = scalar.ori %singleton, %packet : i1
+  %width = func.call pure @llm.projection.rmsnorm_packet_eligible(%hidden) : (index) -> (i1)
+  %hardware = scalar.andi %target, %width : i1
+  %workload = scalar.andi %shape, %separate_projection : i1
+  %use = scalar.andi %hardware, %workload : i1
+  // The biased singleton decoder keeps its existing projection epilogue.
+  // The FFN pair then consumes the fused RMS/split-Q8 packet directly.
+  %preparation = config.get @loom_port.model.qk_prep_mode : index
+  %biased = index.cmp eq, %preparation, %one : index
+  %max_split_width = index.constant 4096 : index
+  %bounded = index.cmp ule, %hidden, %max_split_width : index
+  %split_pair = func.call pure @llm.platform.projection.split_q8_pair_eligible(%rows, %hidden, %ffn, %gt, %ut) : (index, index, index, index, index) -> (i1)
+  %split_shape = scalar.andi %singleton, %bounded : i1
+  %split_scope = scalar.andi %biased, %already_fused : i1
+  %split_layout = scalar.andi %split_pair, %hardware : i1
+  %split_workload = scalar.andi %split_shape, %split_scope : i1
+  %split = scalar.andi %split_layout, %split_workload : i1
+  %destination = scf.if %use -> (buffer) {
+    %word = index.constant 4 : offset
+    %elements = index.mul %rows, %hidden : index
+    %delta_bytes = index.scale %elements, %word : index, offset -> offset
+    %delta = buffer.alloca<global> align(256) %delta_bytes : buffer
+    scf.yield %delta : buffer
+  } else {
+    scf.yield %residual : buffer
+  }
+  command.launch @loom_port.decoder.attention_input_body[%layer, %phase, %rows, %control_origin, %use, %packed](%parameters, %normalized, %destination, %count, %epoch, %map, %cache) : [index, index, index, offset, i1, i1](buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  %kind, %input, %scales = scf.if %split -> (index, buffer, buffer) {
+    %gamma = template.apply<@llm.decoder.pre_ffn_gamma>(%layer, %hidden, %parameters) : (index, index, buffer) -> (view<[%hidden]xf32>)
+    %epsilon = config.get @loom_port.model.rms_epsilon : f32
+    %split_kind = index.constant 3 : index
+    %storage = template.apply<@llm.decoder.split_q8_input>(%hidden, %epsilon, %count, %residual, %gamma) : (index, f32, buffer, buffer, view<[%hidden]xf32>) -> (buffer)
+    scf.yield %split_kind, %storage, %storage : index, buffer, buffer
+  } else {
+    %local_kind, %local_input, %local_scales = scf.if %use -> (index, buffer, buffer) {
+      %word = index.constant 4 : offset
+      %half = index.constant 2 : offset
+      %scale_pair = index.constant 8 : offset
+      %width_bytes = scf.select %packet, %half, %word : offset
+      %elements = index.mul %rows, %hidden : index
+      %input_bytes = index.scale %elements, %width_bytes : index, offset -> offset
+      %scale_bytes = index.scale %rows, %scale_pair : index, offset -> offset
+      %prepared = buffer.alloca<global> align(256) %input_bytes : buffer
+      %factors = buffer.alloca<global> align(256) %scale_bytes : buffer
+      %gamma = template.apply<@llm.decoder.pre_ffn_gamma>(%layer, %hidden, %parameters) : (index, index, buffer) -> (view<[%hidden]xf32>)
+      %epsilon = config.get @loom_port.model.rms_epsilon : f32
+      %layout = scf.select %packet, %two, %one : index
+      kernel.launch @llm.rmsnorm.post_add_vector[%rows, %rows, %hidden, %zero, %packet](%rows, %rows, %hidden, %zero, %packet, %epsilon, %count, %phase, %control_origin, %epoch, %destination, %residual, %gamma, %prepared, %factors) : [index, index, index, index, i1](index, index, index, index, i1, f32, buffer, index, offset, buffer, buffer, buffer, view<[%hidden]xf32>, buffer, buffer)
+      scf.yield %layout, %prepared, %factors : index, buffer, buffer
+    } else {
+      scf.yield %zero, %residual, %residual : index, buffer, buffer
+    }
+    scf.yield %local_kind, %local_input, %local_scales : index, buffer, buffer
+  }
+  command.launch @loom_port.decoder.ffn_input[%layer, %phase, %rows, %kind](%parameters, %residual, %count, %input, %scales) : [index, index, index, index](buffer, buffer, buffer, buffer, buffer)
+  template.return
+}

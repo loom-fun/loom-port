@@ -1,0 +1,253 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+func.decl pure @ggml.q8_1_x4.groups_per_row(%width: index) -> (index)
+
+// Common output ownership for signed block32 projections. Format entrypoints
+// supply their fixed decoding tag, encoded row stride and capacity configuration.
+func.decl @ggml_block32_q8_1_x4_row_lane(%weight_tag: index, %input_size: index, %weight: buffer, %weight_row_byte_base: offset, %q8_input: buffer, %q8_row_byte_base: offset, %lane: index) -> (f32)
+
+// Both format entrypoints use the same WG256 subgroup-per-output schedule.
+func.def pure inline @ggml_block32_q8_1_x4_output_tiles(%output_size: index, %subgroup_size: index) -> (index) {
+  %bounded_output_size = index.assume %output_size [range(%output_size, 1, 262208)] : index
+  %one = index.constant 1 : index
+  %workgroup_size = index.constant 256 : index
+  %subgroups_per_workgroup = index.div %workgroup_size, %subgroup_size : index
+  %tile_tail = index.sub %subgroups_per_workgroup, %one : index
+  %padded_output_size = index.add %bounded_output_size, %tile_tail : index
+  %output_tiles = index.div %padded_output_size, %subgroups_per_workgroup : index
+  func.return %output_tiles : index
+}
+
+func.def inline @ggml_block32_q8_1_x4_project(%weight_tag: index, %weight_row_bytes: offset, %token_capacity: index, %output_capacity: index, %token_count: index, %input_size: index, %output_size: index, %q8_input: buffer, %weight: buffer, %output: buffer) {
+  %q8_noalias, %weight_noalias, %output_noalias = buffer.assume.noalias %q8_input, %weight, %output : buffer, buffer, buffer
+  %bounded_token_count = index.assume %token_count [range(%token_count, 1, 2048), le(%token_count, %token_capacity)] : index
+  %bounded_input_size = index.assume %input_size [range(%input_size, 128, 32768), multiple_of(%input_size, 32)] : index
+  %bounded_output_size = index.assume %output_size [range(%output_size, 1, 262208), le(%output_size, %output_capacity)] : index
+  %token0 = kernel.workgroup.id<y> : index
+  %token = index.assume %token0 [lt(%token0, %bounded_token_count)] : index
+  %tile = kernel.workgroup.id<x> : index
+  %subgroup = kernel.subgroup.id : index
+  %lane = kernel.subgroup.lane.id : index
+  %workgroup_size = index.constant 256 : index
+  %subgroup_size = target.subgroup.size : index
+  %subgroups_per_workgroup = index.div %workgroup_size, %subgroup_size : index
+  %tile_channel_base = index.mul %tile, %subgroups_per_workgroup : index
+  %channel0 = index.add %tile_channel_base, %subgroup : index
+  %valid_channel = index.cmp ult, %channel0, %bounded_output_size : index
+  %c0 = index.constant 0 : index
+  %c144_bytes = index.constant 144 : offset
+  %safe_channel0 = scf.select %valid_channel, %channel0, %c0 : index
+  %safe_channel = index.assume %safe_channel0 [lt(%safe_channel0, %output_capacity)] : index
+  %weight_row_byte_base = index.scale %safe_channel, %weight_row_bytes : index, offset -> offset
+  %q8_group_count = func.call pure @ggml.q8_1_x4.groups_per_row(%bounded_input_size) : (index) -> (index)
+  %q8_row_bytes = index.scale %q8_group_count, %c144_bytes : index, offset -> offset
+  %q8_row_byte_base = index.scale %token, %q8_row_bytes : index, offset -> offset
+  %lane_acc = scf.if %valid_channel -> (f32) {
+    %value = func.call @ggml_block32_q8_1_x4_row_lane(%weight_tag, %bounded_input_size, %weight_noalias, %weight_row_byte_base, %q8_noalias, %q8_row_byte_base, %lane) : (index, index, buffer, offset, buffer, offset, index) -> (f32)
+    scf.yield %value : f32
+  } else {
+    %c0_f32 = scalar.constant 0.0 : f32
+    scf.yield %c0_f32 : f32
+  }
+  %dot = kernel.subgroup.reduce<addf> %lane_acc : f32
+  %is_lane_zero = index.cmp eq, %lane, %c0 : index
+  scf.if %valid_channel {
+    scf.if %is_lane_zero {
+      %channel = index.assume %channel0 [lt(%channel0, %bounded_output_size)] : index
+      %c0_offset = index.constant 0 : offset
+      %output_view = buffer.view %output_noalias[%c0_offset] : buffer -> view<[%bounded_token_count]x[%bounded_output_size]xf32>
+      view.store %dot, %output_view[%token, %channel] : f32, view<[%bounded_token_count]x[%bounded_output_size]xf32>
+    }
+  }
+  func.return
+}
+
+target.decl @llm.platform.target.tuned_wave32
+
+template.decl @ggml.q8_1_x4.word(%q8_input: buffer, %row_byte_base: offset, %q8_block: index, %word_in_block: index) -> (vector<4xi8>, f32)
+
+template.decl @ggml.block32.word(%tag: index, %weight: buffer, %row_origin: offset, %block: index, %word: index) -> (vector<4xi8>, f32, f32)
+
+func.decl @ggml_block32_scaled_dot(%weight_values: vector<4xi8>, %q8_values: vector<4xi8>, %weight_d: f32, %q8_d: f32, %zero: vector<1xi32>) -> (f32)
+
+template.decl @llm.projection.block32_pair_body(%partial: i1, %waves: index, %tag: index, %input_width: index, %columns: index, %row_bytes: offset, %packed: buffer, %weight: buffer, %output: buffer)
+
+// Two adjacent output columns share each input packet. The lane-local block
+// order and the scalar wave reduction for each column match the single dot.
+func.def pure inline @llm_projection_block32_pair_groups(%columns: index, %waves: index) -> (index) {
+  %one = index.constant 1 : index
+  %two = index.constant 2 : index
+  %pairs = index.div %columns, %two : index
+  %tail = index.sub %waves, %one : index
+  %rounded = index.add %pairs, %tail : index
+  %groups = index.div %rounded, %waves : index
+  func.return %groups : index
+}
+
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.projection.block32_pair_q8_0(%columns: index) {
+  %one = index.constant 1 : index
+  %waves = index.constant 2 : index
+  %threads = index.constant 64 : index
+  %groups = func.call pure @llm_projection_block32_pair_groups(%columns, %waves) : (index, index) -> (index)
+  kernel.launch.config workgroups(%groups, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%input_width: index, %columns: index, %row_bytes: offset, %packed: buffer, %weight: buffer, %output: buffer) {
+  %waves = index.constant 2 : index
+  %tag = index.constant 8 : index
+  %partial = scalar.constant false : i1
+  template.apply<@llm.projection.block32_pair_body>(%partial, %waves, %tag, %input_width, %columns, %row_bytes, %packed, %weight, %output) : (i1, index, index, index, index, offset, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.projection.block32_pair_q5_0(%columns: index) {
+  %one = index.constant 1 : index
+  %waves = index.constant 8 : index
+  %threads = index.constant 256 : index
+  %groups = func.call pure @llm_projection_block32_pair_groups(%columns, %waves) : (index, index) -> (index)
+  kernel.launch.config workgroups(%groups, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%input_width: index, %columns: index, %row_bytes: offset, %packed: buffer, %weight: buffer, %output: buffer) {
+  %waves = index.constant 8 : index
+  %tag = index.constant 6 : index
+  %partial = scalar.constant false : i1
+  template.apply<@llm.projection.block32_pair_body>(%partial, %waves, %tag, %input_width, %columns, %row_bytes, %packed, %weight, %output) : (i1, index, index, index, index, offset, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.projection.block32_pair_q5_0_tail(%columns: index) {
+  %one = index.constant 1 : index
+  %waves = index.constant 8 : index
+  %threads = index.constant 256 : index
+  %groups = func.call pure @llm_projection_block32_pair_groups(%columns, %waves) : (index, index) -> (index)
+  kernel.launch.config workgroups(%groups, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%input_width: index, %columns: index, %row_bytes: offset, %packed: buffer, %weight: buffer, %output: buffer) {
+  %waves = index.constant 8 : index
+  %tag = index.constant 6 : index
+  %partial = scalar.constant true : i1
+  template.apply<@llm.projection.block32_pair_body>(%partial, %waves, %tag, %input_width, %columns, %row_bytes, %packed, %weight, %output) : (i1, index, index, index, index, offset, buffer, buffer, buffer)
+  kernel.return
+}
+
+template.def<@llm.projection.block32_pair_body> device @llm_projection_block32_pair_body(%partial: i1, %waves: index, %tag: index, %input_width: index, %columns: index, %row_bytes: offset, %packed: buffer, %weight: buffer, %output: buffer) {
+  %N = index.assume %columns [range(%columns, 256, 262208), multiple_of(%columns, 2)] : index
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %c2 = index.constant 2 : index
+  %origin = index.constant 0 : offset
+  %group = kernel.workgroup.id<x> : index
+  %wave = kernel.subgroup.id : index
+  %lane = kernel.subgroup.lane.id : index
+  %pair = index.madd %group, %waves, %wave : index
+  %a = index.mul %pair, %c2 : index
+  %live = index.cmp ult, %a, %N : index
+  scf.if %live {
+    %first = index.assume %a [lt(%a, %N), multiple_of(%a, 2)] : index
+    %next_column = index.add %first, %c1 : index
+    %second = index.assume %next_column [lt(%next_column, %N)] : index
+    %w0 = index.scale %first, %row_bytes : index, offset -> offset
+    %w1 = index.add %w0, %row_bytes : offset
+    %sum0, %sum1 = template.apply<@llm.projection.block32_pair_dot>(%partial, %tag, %input_width, %packed, %weight, %weight, %w0, %w1) : (i1, index, index, buffer, buffer, buffer, offset, offset) -> (f32, f32)
+    %leader = index.cmp eq, %lane, %c0 : index
+    scf.if %leader {
+      %y = buffer.view %output[%origin] : buffer -> view<[%N]xf32>
+      view.store %sum0, %y[%first] : f32, view<[%N]xf32>
+      view.store %sum1, %y[%second] : f32, view<[%N]xf32>
+    }
+  }
+  template.return
+}
+
+template.decl @llm.projection.block32_pair_dot(%partial: i1, %tag: index, %width: index, %packed: buffer, %left_weight: buffer, %right_weight: buffer, %w0: offset, %w1: offset) -> (f32, f32)
+
+template.def<@llm.projection.block32_pair_dot> device @llm_projection_block32_pair_dot(%partial: i1, %tag: index, %width: index, %packed: buffer, %left_weight: buffer, %right_weight: buffer, %w0: offset, %w1: offset) -> (f32, f32) {
+  %K = scf.if %partial -> (index) {
+    %tail_width = index.assume %width [range(%width, 512, 32768), multiple_of(%width, 32)] : index
+    scf.yield %tail_width : index
+  } else {
+    %aligned_width = index.assume %width [range(%width, 512, 32768), multiple_of(%width, 128)] : index
+    scf.yield %aligned_width : index
+  }
+  %c0 = index.constant 0 : index
+  %c4 = index.constant 4 : index
+  %c8 = index.constant 8 : index
+  %c32 = index.constant 32 : index
+  %origin = index.constant 0 : offset
+  %zero = scalar.constant 0.0 : f32
+  %dot_zero = vector.splati 0 : vector<1xi32>
+  %lane = kernel.subgroup.lane.id : index
+  %slot = index.div %lane, %c8 : index
+  %word = index.rem %lane, %c8 : index
+  %blocks = index.div %K, %c32 : index
+  // Read ahead for Q8_0 while keeping each column's F32 recurrence ordered.
+  %one = index.constant 1 : index
+  %two = index.constant 2 : index
+  %three = index.constant 3 : index
+  %q8 = index.cmp eq, %tag, %c8 : index
+  %depth = scf.select %q8, %three, %one : index
+  %factor = scf.select %q8, %two, %one : index
+  %p, %q = scf.for %base = [%c0 to %blocks step %c4](%left = %zero : f32, %right = %zero : f32) -> (f32, f32) pipeline(%depth) unroll(%factor) schedule(recurrence) {
+    %b = index.add %base, %slot : index
+    %inside = index.cmp ult, %b, %blocks : index
+    %true = scalar.constant true : i1
+    %live = scf.select %partial, %inside, %true : i1
+    %z0, %z1 = scf.if %live -> (f32, f32) {
+      %block = index.assume %b [range(%b, 0, 1023), lt(%b, %blocks)] : index
+      %x, %dx = template.apply<@ggml.q8_1_x4.word>(%packed, %origin, %block, %word) : (buffer, offset, index, index) -> (vector<4xi8>, f32)
+      %v0, %d0, %m0 = template.apply<@ggml.block32.word>(%tag, %left_weight, %w0, %block, %word) : (index, buffer, offset, index, index) -> (vector<4xi8>, f32, f32)
+      %v1, %d1, %m1 = template.apply<@ggml.block32.word>(%tag, %right_weight, %w1, %block, %word) : (index, buffer, offset, index, index) -> (vector<4xi8>, f32, f32)
+      %dleft = func.call @ggml_block32_scaled_dot(%v0, %x, %d0, %dx, %dot_zero) : (vector<4xi8>, vector<4xi8>, f32, f32, vector<1xi32>) -> (f32)
+      %dright = func.call @ggml_block32_scaled_dot(%v1, %x, %d1, %dx, %dot_zero) : (vector<4xi8>, vector<4xi8>, f32, f32, vector<1xi32>) -> (f32)
+      scf.yield %dleft, %dright : f32, f32
+    } else {
+      scf.yield %zero, %zero : f32, f32
+    }
+    %l = scalar.addf<reassoc|nnan|ninf|nsz> %left, %z0 : f32
+    %r = scalar.addf<reassoc|nnan|ninf|nsz> %right, %z1 : f32
+    scf.yield %l, %r : f32, f32
+  }
+  %sum0 = kernel.subgroup.reduce<addf> %p : f32
+  %sum1 = kernel.subgroup.reduce<addf> %q : f32
+  template.return %sum0, %sum1 : f32, f32
+}
+
+func.decl @llm.active_row(%row: index, %begin: index, %fixed_count: i32, %origin: offset, %count: buffer) -> (i1)
+
+func.decl @llm.geglu_tanh_f32.value(%gate: f32, %up: f32) -> (f32)
+
+kernel.def target(@llm.platform.target.tuned_wave32) @llm.projection.block32_geglu_q5_0(%columns: index) {
+  %one = index.constant 1 : index
+  %wave = index.constant 32 : index
+  %threads = index.constant 256 : index
+  %groups = func.call pure @ggml_block32_q8_1_x4_output_tiles(%columns, %wave) : (index, index) -> (index)
+  kernel.launch.config workgroups(%groups, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%input_width: index, %columns: index, %row_bytes: offset, %count: buffer, %packed: buffer, %gate: buffer, %up: buffer, %output: buffer) {
+  %N = index.assume %columns [range(%columns, 256, 36864)] : index
+  %zero = index.constant 0 : index
+  %tag = index.constant 6 : index
+  %waves = index.constant 8 : index
+  %origin = index.constant 0 : offset
+  %dynamic = scalar.constant -1 : i32
+  %group = kernel.workgroup.id<x> : index
+  %wave = kernel.subgroup.id : index
+  %column0 = index.madd %group, %waves, %wave : index
+  %valid = index.cmp ult, %column0, %N : index
+  scf.if %valid {
+    %column = index.assume %column0 [lt(%column0, %N)] : index
+    %active = func.call @llm.active_row(%zero, %zero, %dynamic, %origin, %count) : (index, index, i32, offset, buffer) -> (i1)
+    %value = scf.if %active -> (f32) {
+      %partial = scalar.constant false : i1
+      %row = index.scale %column, %row_bytes : index, offset -> offset
+      %g, %u = template.apply<@llm.projection.block32_pair_dot>(%partial, %tag, %input_width, %packed, %gate, %up, %row, %row) : (i1, index, index, buffer, buffer, buffer, offset, offset) -> (f32, f32)
+      %geglu = func.call @llm.geglu_tanh_f32.value(%g, %u) : (f32, f32) -> (f32)
+      scf.yield %geglu : f32
+    } else {
+      %inactive = scalar.constant 0.0 : f32
+      scf.yield %inactive : f32
+    }
+    %lane = kernel.subgroup.lane.id : index
+    %leader = index.cmp eq, %lane, %zero : index
+    scf.if %leader {
+      %result = buffer.view %output[%origin] : buffer -> view<[%N]xf32>
+      view.store %value, %result[%column] : f32, view<[%N]xf32>
+    }
+  }
+  kernel.return
+}

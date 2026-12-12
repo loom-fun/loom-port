@@ -1,0 +1,269 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("@hrx_system//loom/build_tools/bazel:defs.bzl", "loom_test")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE", "loom_checks", "loom_provider_checks")
+
+loom_test(
+    name = "q4k_rows_test",
+    srcs = [
+        "q4k_checks.loom",
+        "//lib/kernels/embedding:k_block_rows.loom",
+        "//lib/kernels/embedding:q4k_rows.loom",
+        "//lib/kernels/embedding:q6k_rows.loom",
+        "//lib/kernels/projection:q4k.loom",
+        "//lib/kernels/projection:qk_common.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+        "//lib/kernels/qwen:output/embedding.loom",
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"],
+)
+
+loom_merge(
+    name = "q4k_provider_bc",
+    testonly = True,
+    srcs = [
+        "//lib/kernels/embedding:k_block_rows.loom",
+        "//lib/kernels/embedding:q4k_rows.loom",
+        "//lib/kernels/embedding:q6k_rows.loom",
+        "//lib/kernels/projection:q4k.loom",
+        "//lib/kernels/projection:qk_common.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+        "//lib/kernels/qwen:output/embedding.loom",
+    ],
+    output_format = "bc",
+)
+
+loom_test(
+    name = "q4k_rows_bc_test",
+    srcs = [
+        "q4k_checks.loom",
+        ":q4k_provider_bc",
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+)
+
+loom_test(
+    name = "f32_execution_test",
+    srcs = [
+        "f32_checks.loom",
+        "f32_programs.loom",
+        "//lib/kernels/embedding:f32.loom",
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+)
+
+[loom_merge(
+    name = "q8_0_provider_" + format,
+    testonly = True,
+    srcs = [
+        "//lib/kernels/embedding:q8_0_rows.loom",
+        "//lib/kernels/projection:block32_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "q8_0_rows_" + format + "_test",
+    srcs = [
+        "q8_0_checks.loom",
+        ":q8_0_provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_merge(
+    name = "q5k_provider_" + format,
+    testonly = True,
+    srcs = [
+        "//lib/kernels/decoder:implementation_sources",
+        "//lib/kernels/embedding:epoch_f32_sources",
+        "//lib/kernels/embedding:ordinary_f32_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "q5k_rows_" + format + "_test",
+    srcs = [
+        ":q5k_checks_2048",
+        ":q5k_provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+[genrule(
+    name = "q5k_checks_" + str(width),
+    testonly = True,
+    srcs = [
+        "q5k_checks.loom.in",
+        "q5k_fixtures.py",
+    ],
+    outs = ["q5k_checks_" + str(width) + ".loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location q5k_fixtures.py) $(location q5k_checks.loom.in) " + str(width) + " $@",
+) for width in [
+    2048,
+    5120,
+]]
+
+[loom_test(
+    name = "q5k_wide_rows_" + format + "_test",
+    srcs = [
+        ":q5k_checks_5120",
+        ":q5k_provider_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+loom_provider_checks(
+    name = "epoch_contract",
+    checks = [":epoch_contract_checks"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "epoch_contract_provider",
+    provider_srcs = [
+        "//lib/kernels/embedding:ordinary_f32_sources",
+        "//lib/kernels/embedding:epoch_f32_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ],
+)
+
+genrule(
+    name = "epoch_contract_checks",
+    testonly = True,
+    srcs = [
+        "epoch_contract_fixtures.py",
+        "epoch_contract_core.loom.in",
+    ],
+    outs = ["generated_epoch_contract_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location epoch_contract_fixtures.py) $(location epoch_contract_core.loom.in) $@",
+)
+
+loom_provider_checks(
+    name = "f16_gather",
+    checks = [":f16_gather_checks"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "f16_gather_provider",
+    provider_srcs = [
+        "//lib/kernels/embedding:gather_f32_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ],
+)
+
+genrule(
+    name = "f16_gather_checks",
+    testonly = True,
+    srcs = ["f16_fixtures.py"],
+    outs = ["generated_f16_gather_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location f16_fixtures.py) $@",
+)
+
+[loom_merge(
+    name = "contract_provider_" + format,
+    testonly = True,
+    srcs = [
+        "//lib/kernels/embedding:epoch_f32_sources",
+        "//lib/kernels/embedding:gather_f32_sources",
+        "//lib/kernels/embedding:ordinary_f32_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+cc_test(
+    name = "materialization_test",
+    size = "small",
+    srcs = ["materialization_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        ":contract_provider_bc",
+        ":contract_provider_text",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:native_linking",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+genrule(
+    name = "bf16_gather_checks",
+    testonly = True,
+    srcs = [
+        "bf16_fixtures.py",
+        "f16_fixtures.py",
+    ],
+    outs = ["generated_bf16_gather_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location bf16_fixtures.py) $@",
+)
+
+loom_checks(
+    name = "bf16_gather",
+    checks = [":bf16_gather_checks"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "f16_gather_provider",
+)
+
+genrule(
+    name = "q5_1_gather_fixtures",
+    testonly = True,
+    srcs = [
+        "q5_1_gather_fixtures.py",
+        "//lib/programs/projection/testing/matrix:canonical_fixtures.py",
+        "//lib/programs/projection/testing/matrix:q5_1_fixtures.py",
+        "//lib/programs/projection/testing/matrix:iq3_s_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+    ],
+    outs = ["q5_1_gather_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location q5_1_gather_fixtures.py) $(location //lib/programs/projection/testing/matrix:canonical_fixtures.py) $(location //lib/programs/projection/testing/matrix:q5_1_fixtures.py) $@",
+)
+
+loom_checks(
+    name = "q5_1_gather",
+    checks = [":q5_1_gather_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "contract_provider",
+)
+
+# Distinguish the two existing Q6 row policies, including F32 destination guards.
+loom_provider_checks(
+    name = "q6k_policy",
+    checks = ["q6k_policy_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "q6k_policy_provider",
+    provider_srcs = [
+        "//lib/kernels/embedding:q6k_rows.loom",
+        "//lib/kernels/qwen:output/embedding.loom",
+    ],
+)

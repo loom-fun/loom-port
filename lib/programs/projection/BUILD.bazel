@@ -1,0 +1,174 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("//build_tools:loom_merge.bzl", "loom_merge")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "interface.loom",
+    "selection.loom",
+    "dense.loom",
+    "block32.loom",
+    "contract.loom",
+    "projection.loom",
+    "rows.loom",
+    "matrix.loom",
+    "prepared_rows.loom",
+    "bulk.loom",
+    "q8_matrix.loom",
+    "q5k_matrix.loom",
+    "raw_bulk.loom",
+])
+
+# One definition owner for selection and pure codec geometry. Physical products
+# import the fact; separately serialized providers must not embed another copy.
+filegroup(
+    name = "selection_sources",
+    srcs = [
+        "selection.loom",
+        "//lib/kernels/projection:storage_geometry.loom",
+    ],
+)
+
+# Definition-owning fragments. Dependencies are supplied once by the final
+# architecture composition; a fragment never embeds another fragment.
+# Activation and residual definitions belong to their FFN/elementwise owners.
+# The shared split-Q8 pair uses the GeGLU value from this definition owner.
+filegroup(
+    name = "packed_sources",
+    srcs = [
+        ":selection_sources",
+        "projection.loom",
+        "//lib/kernels/elementwise:geglu_row.loom",
+        "//lib/kernels/experts:common.loom",
+        "//lib/kernels/experts:formats.loom",
+        "//lib/kernels/experts:mxfp4.loom",
+        "//lib/kernels/projection:q4k_q8_common.loom",
+        "//lib/kernels/projection:q4k_q8_quad.loom",
+        "//lib/kernels/projection:q5k_q8_common.loom",
+        "//lib/kernels/projection:q5k_q8_quad.loom",
+        "//lib/kernels/projection:packed_q8_small_rows.loom",
+        "//lib/kernels/projection:split_q8_gemv.loom",
+        "//lib/kernels/projection:split_q8_swiglu.loom",
+        "//lib/kernels/projection:q8_bulk.loom",
+        "bulk.loom",
+        "//lib/kernels/projection:q6k_q8_common.loom",
+        "//lib/kernels/projection:q6k_q8_quad.loom",
+        "contract.loom",
+        "rows.loom",
+        "//lib/kernels/epoch:active_rows.loom",
+        "//lib/kernels/projection:block32_launch.loom",
+        "//lib/kernels/projection:block32_sources",
+        "//lib/kernels/projection:classic_q4.loom",
+        "//lib/kernels/projection:f32_rows.loom",
+        "//lib/kernels/projection:iq4_xs.loom",
+        "//lib/kernels/projection:iq4_nl.loom",
+        "//lib/kernels/projection:q1_0.loom",
+        "//lib/kernels/projection:q1_0_codec.loom",
+        "//lib/kernels/projection:iq3_s.loom",
+        "//lib/kernels/projection:iq2_s.loom",
+        "//lib/kernels/projection:iq256.loom",
+        "//lib/kernels/projection:q3k.loom",
+        "//lib/kernels/projection:q4k.loom",
+        "//lib/kernels/projection:q4k_canonical.loom",
+        "//lib/kernels/projection:q4k_compat.loom",
+        "//lib/kernels/projection:q5_0.loom",
+        "//lib/kernels/projection:q5_1.loom",
+        "//lib/kernels/projection:q5k.loom",
+        "//lib/kernels/projection:q5k_codec.loom",
+        "//lib/kernels/embedding:q6k_rows.loom",
+        "//lib/kernels/projection:q6k.loom",
+        "//lib/kernels/projection:q6k_canonical.loom",
+        "//lib/kernels/projection:residual.loom",
+        "//lib/kernels/projection:q6k_compat.loom",
+        "//lib/kernels/projection:q8_0.loom",
+        "//lib/kernels/projection:qk_common.loom",
+        "//lib/kernels/projection:qk_mmvq_compat.loom",
+        "//lib/kernels/projection:scaled_f16.loom",
+        "//lib/kernels/projection:scaled_f16_policy.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+        "//lib/kernels/quantization:q8_1_x4_canonical.loom",
+        "//lib/kernels/quantization:q8_1_x4_mmvq_compat.loom",
+        "//lib/kernels/quantization:split_q8.loom",
+    ],
+)
+
+filegroup(
+    name = "matrix_sources",
+    srcs = [
+        "matrix.loom",
+        "//lib/kernels/projection:singleton_gemv.loom",
+        "pair.loom",
+        "//lib/kernels/projection:raw_f16_staging.loom",
+        "dense.loom",
+        ":block32_sources",
+        "//lib/kernels/projection:q8_f16_staging.loom",
+        "//lib/kernels/projection:q8_values.loom",
+        "q5k_matrix.loom",
+        "//lib/kernels/elementwise:decoder_residual.loom",
+        "//lib/kernels/elementwise:residual_row.loom",
+        "//lib/kernels/projection:f16_staging.loom",
+        "//lib/kernels/projection:q5k_f16_staging.loom",
+    ],
+)
+
+filegroup(
+    name = "q8_matrix_sources",
+    srcs = [
+        "q8_matrix.loom",
+    ],
+)
+
+filegroup(
+    name = "prepared_rows_sources",
+    srcs = ["prepared_rows.loom"],
+)
+
+[loom_merge(
+    name = name + ("_text" if format == "text" else ""),
+    srcs = [":" + name + "_sources"],
+    output_format = format,
+) for name in [
+    "packed",
+    "prepared_rows",
+    "matrix",
+    "q8_matrix",
+] for format in [
+    "bc",
+    "text",
+]]
+
+# Opt-in raw F16 policy; never included in current model/default selectors.
+filegroup(
+    name = "raw_f16_matrix_sources",
+    srcs = [
+        "raw_f16_matrix.loom",
+        "//lib/kernels/projection:raw_f16_staging.loom",
+    ],
+)
+
+filegroup(
+    name = "block32_sources",
+    srcs = [
+        "block32.loom",
+        "//lib/kernels/projection:q5_0_values.loom",
+        "//lib/kernels/projection:q5_0_f16_staging.loom",
+        "//lib/kernels/projection:q8_values.loom",
+        "//lib/kernels/projection:q8_f16_staging.loom",
+    ],
+)
+
+filegroup(
+    name = "counted_bf16_q8_sources",
+    srcs = [
+        "counted_bf16_q8.loom",
+        "//lib/kernels/epoch:recurrent_counts.loom",
+        "//lib/kernels/projection:bf16_q8.loom",
+        "//lib/kernels/projection:bf16_q8_packing.loom",
+        "//lib/kernels/projection:counted_bf16_q8.loom",
+        "//lib/kernels/projection:q8_values.loom",
+        "//lib/kernels/projection:storage_geometry.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+        ":matrix_sources",
+    ],
+)

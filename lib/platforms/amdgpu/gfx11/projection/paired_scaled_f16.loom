@@ -1,0 +1,42 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// One complete dense paired full-K owner; independent static format adapters.
+
+template.decl @llm.platform.gfx11.mma_f16_pair_16x32x64(%L: index, %G: index, %U: index, %depth: index, %factor: index, %lhs: view<16x[%L]xf16>, %gate: view<32x[%G]xf16>, %up: view<32x[%U]xf16>, %g0: vector<8xf32>, %g1: vector<8xf32>, %u0: vector<8xf32>, %u1: vector<8xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>)
+
+template.decl @llm.platform.projection.paired_scaled_f16.body(%gate_tag: index, %up_tag: index, %depth: index, %factor: index, %rows_arg: index, %k_arg: index, %n_arg: index, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer)
+
+template.decl @llm.platform.projection.paired_scaled_f16.impl(%gate_tag: index, %up_tag: index, %depth: index, %factor: index, %rows_arg: index, %k_arg: index, %n_arg: index, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer)
+
+template.def<@llm.platform.projection.paired_scaled_f16.body> device @llm_paired_scaled_f16_12_12(%gate_tag: index, %up_tag: index, %depth: index, %factor: index, %rows_arg: index, %k_arg: index, %n_arg: index, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer) where [eq(%gate_tag, 12), eq(%up_tag, 12), eq(%depth, 1), range(%factor, 1, 4)] {
+  template.apply<@llm.platform.projection.paired_scaled_f16.impl>(%gate_tag, %up_tag, %depth, %factor, %rows_arg, %k_arg, %n_arg, %count, %x, %scales, %w, %w2, %y) : (index, index, index, index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+template.def<@llm.platform.projection.paired_scaled_f16.body> device @llm_paired_scaled_f16_12_14(%gate_tag: index, %up_tag: index, %depth: index, %factor: index, %rows_arg: index, %k_arg: index, %n_arg: index, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer) where [eq(%gate_tag, 12), eq(%up_tag, 14), eq(%depth, 1), range(%factor, 1, 4)] {
+  template.apply<@llm.platform.projection.paired_scaled_f16.impl>(%gate_tag, %up_tag, %depth, %factor, %rows_arg, %k_arg, %n_arg, %count, %x, %scales, %w, %w2, %y) : (index, index, index, index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+template.def<@llm.platform.projection.paired_scaled_f16.body> device @llm_paired_scaled_f16_14_14(%gate_tag: index, %up_tag: index, %depth: index, %factor: index, %rows_arg: index, %k_arg: index, %n_arg: index, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer) where [eq(%gate_tag, 14), eq(%up_tag, 14), eq(%depth, 1), range(%factor, 1, 4)] {
+  template.apply<@llm.platform.projection.paired_scaled_f16.impl>(%gate_tag, %up_tag, %depth, %factor, %rows_arg, %k_arg, %n_arg, %count, %x, %scales, %w, %w2, %y) : (index, index, index, index, index, index, index, buffer, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+template.decl @ggml.qk.row_bytes(%tag: index, %width: index) -> (offset)
+
+template.decl @llm.platform.projection.scaled_f16.panel_product_store(%reject_invalid: index, %products: index, %tag: index, %up_tag: index, %depth: index, %factor: index, %accumulation: index, %tile_rows_arg: index, %tile_cols_arg: index, %logical_capacity: index, %rows_arg: index, %k_arg: index, %n_arg: index, %row_bytes: offset, %up_row_bytes: offset, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %up: buffer, %y: buffer)
+
+template.def<@llm.platform.projection.paired_scaled_f16.impl> device @llm_paired_scaled_f16_impl(%gate_tag: index, %up_tag: index, %depth: index, %factor: index, %rows_arg: index, %k_arg: index, %n_arg: index, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %w2: buffer, %y: buffer) {
+  %rows = index.assume %rows_arg [range(%rows_arg, 64, 8192), multiple_of(%rows_arg, 64)] : index
+  %k = index.assume %k_arg [range(%k_arg, 256, 65536), multiple_of(%k_arg, 256)] : index
+  %n = index.assume %n_arg [range(%n_arg, 64, 262144), multiple_of(%n_arg, 64)] : index
+  %paired = index.constant 2 : index
+  %ordinary = index.constant 0 : index
+  %tile = index.constant 64 : index
+  %gate_bytes = template.apply<@ggml.qk.row_bytes>(%gate_tag, %k) : (index, index) -> (offset)
+  %up_bytes = template.apply<@ggml.qk.row_bytes>(%up_tag, %k) : (index, index) -> (offset)
+  %reject_invalid_count = index.constant 0 : index
+  template.apply<@llm.platform.projection.scaled_f16.panel_product_store>(%reject_invalid_count, %paired, %gate_tag, %up_tag, %depth, %factor, %ordinary, %tile, %tile, %rows, %rows, %k, %n, %gate_bytes, %up_bytes, %count, %x, %scales, %w, %w2, %y) : (index, index, index, index, index, index, index, index, index, index, index, index, index, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}

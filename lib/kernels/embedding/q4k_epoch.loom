@@ -1,0 +1,20 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Ordinary epoch adapter around the shared Q4_K F32 row decoder. The epoch's
+// input_begin selects IDs; compact output rows always start at zero.
+template.decl @llm.embedding.epoch_f32_row(%rows: index, %hidden: index, %vocabulary: index, %tag: index, %epoch: buffer, %count: buffer, %ids: buffer, %weight: buffer, %output: buffer)
+
+kernel.def @llama32_token_embedding_epoch_q4k_f32(%token_count0: index) {
+  %token_count = index.assume %token_count0 [range(%token_count0, 1, 2048)] : index
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%token_count, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%epoch: buffer, %count: buffer, %token_ids: buffer, %weight: buffer, %output: buffer) {
+  %rows_value = kernel.workgroup.count<x> : index
+  %rows = index.assume %rows_value [range(%rows_value, 1, 2048)] : index
+  %hidden = config.get @loom_port.model.hidden_size : index
+  %vocabulary = config.get @loom_port.model.vocabulary_size : index
+  %tag = index.constant 12 : index
+  template.apply<@llm.embedding.epoch_f32_row>(%rows, %hidden, %vocabulary, %tag, %epoch, %count, %token_ids, %weight, %output) : (index, index, index, index, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}

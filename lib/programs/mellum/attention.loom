@@ -1,0 +1,68 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+func.decl pure @loom_port.config.layer_window(%layer: index) -> (index, index)
+
+template.decl @mellum.matrix_attention(%layer: index, %rows: index, %control_origin: offset, %hidden: index, %qwidth: index, %kv: index, %qh: index, %kh: index, %layers: index, %capacity: index, %pool: index, %cache_base: offset, %map_origin: offset, %rope_step: f32, %epsilon: f32, %scale: f32, %parameters: buffer, %normalized: buffer, %residual: buffer, %count: buffer, %epoch: buffer, %map: buffer, %cache: buffer)
+
+template.decl @llm.decoder.prepare_qkv(%layer: index, %rows: index, %control_origin: offset, %capacity: index, %qwidth: index, %kv: index, %qh: index, %kh: index, %rope_step: f32, %epsilon: f32, %parameters: buffer, %q: buffer, %k: buffer, %v: buffer, %query: buffer, %key: buffer, %count: buffer, %epoch: buffer)
+
+kernel.decl @llm.decoder.prepare_qk_h128(%rows: index, %heads: index) launch(%capacity: index, %epsilon: f32, %rope_log_step: f32, %control_origin: offset, %epoch: buffer, %projection: buffer, %gamma: buffer, %output: buffer)
+
+kernel.decl @llm.decoder.prepare_qk_yarn_h128(%rows: index, %heads: index) launch(%capacity: index, %epsilon: f32, %rope_log_step: f32, %factor: f32, %low: f32, %high: f32, %amplitude: f32, %control_origin: offset, %epoch: buffer, %projection: buffer, %gamma: buffer, %output: buffer)
+
+template.decl @llm.decoder.prepare_qk_bulk_mode_h128(%rows: index, %qh: index, %kh: index, %capacity: index, %epsilon: f32, %step: f32, %yarn: i1, %yarn_pairs: index, %proportional: i1, %factor: f32, %low: f32, %high: f32, %amplitude: f32, %origin: offset, %epoch: buffer, %q: buffer, %k: buffer, %qgamma: view<128xf32>, %kgamma: view<128xf32>, %qo: buffer, %ko: buffer)
+
+template.def<@llm.decoder.prepare_qkv> @mellum_prepare_qkv(%layer: index, %rows: index, %control_origin: offset, %capacity: index, %qwidth: index, %kv: index, %qh: index, %kh: index, %rope_step: f32, %epsilon: f32, %parameters: buffer, %q: buffer, %k: buffer, %v: buffer, %query: buffer, %key: buffer, %count: buffer, %epoch: buffer) where [range(%rows, 1, 512)] {
+  %qnorm = command.parameter %parameters, "blk.{}.attn_q_norm.weight"[%layer] : view<128xf32>
+  %knorm = command.parameter %parameters, "blk.{}.attn_k_norm.weight"[%layer] : view<128xf32>
+  %window, %local = func.call pure @loom_port.config.layer_window(%layer) : (index) -> (index, index)
+  %zero = index.constant 0 : index
+  %yarn = index.cmp eq, %local, %zero : index
+  %bulk = index.constant 512 : index
+  %large = index.cmp eq, %rows, %bulk : index
+  scf.if %large {
+    %factor = config.get @loom_port.model.rope_factor : f32
+    %low = config.get @loom_port.model.rope_correction_low : f32
+    %high = config.get @loom_port.model.rope_correction_high : f32
+    %amplitude = config.get @loom_port.model.rope_amplitude : f32
+    %pairs = index.constant 64 : index
+    %proportional = scalar.constant false : i1
+    template.apply<@llm.decoder.prepare_qk_bulk_mode_h128>(%rows, %qh, %kh, %capacity, %epsilon, %rope_step, %yarn, %pairs, %proportional, %factor, %low, %high, %amplitude, %control_origin, %epoch, %q, %k, %qnorm, %knorm, %query, %key) : (index, index, index, index, f32, f32, i1, index, i1, f32, f32, f32, f32, offset, buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer, buffer)
+  } else {
+    scf.if %yarn {
+      %factor = config.get @loom_port.model.rope_factor : f32
+      %low = config.get @loom_port.model.rope_correction_low : f32
+      %high = config.get @loom_port.model.rope_correction_high : f32
+      %amplitude = config.get @loom_port.model.rope_amplitude : f32
+      kernel.launch @llm.decoder.prepare_qk_yarn_h128[%rows, %qh](%capacity, %epsilon, %rope_step, %factor, %low, %high, %amplitude, %control_origin, %epoch, %q, %qnorm, %query) : [index, index](index, f32, f32, f32, f32, f32, f32, offset, buffer, buffer, view<128xf32>, buffer)
+      kernel.launch @llm.decoder.prepare_qk_yarn_h128[%rows, %kh](%capacity, %epsilon, %rope_step, %factor, %low, %high, %amplitude, %control_origin, %epoch, %k, %knorm, %key) : [index, index](index, f32, f32, f32, f32, f32, f32, offset, buffer, buffer, view<128xf32>, buffer)
+    } else {
+      kernel.launch @llm.decoder.prepare_qk_h128[%rows, %qh](%capacity, %epsilon, %rope_step, %control_origin, %epoch, %q, %qnorm, %query) : [index, index](index, f32, f32, offset, buffer, buffer, view<128xf32>, buffer)
+      kernel.launch @llm.decoder.prepare_qk_h128[%rows, %kh](%capacity, %epsilon, %rope_step, %control_origin, %epoch, %k, %knorm, %key) : [index, index](index, f32, f32, offset, buffer, buffer, view<128xf32>, buffer)
+    }
+  }
+  template.return
+}
+
+command.def @loom_port.decoder.attention(%layer: index, %phase: index, %rows: index, %control_origin: offset) launch(%parameters: buffer, %normalized: buffer, %residual: buffer, %count: buffer, %epoch: buffer, %map: buffer, %cache: buffer) where [range(%rows, 1, 512), range(%phase, 0, 1)] {
+  %hidden = config.get @loom_port.model.hidden_size : index
+  %qwidth = config.get @loom_port.model.query_size : index
+  %kv = config.get @loom_port.model.kv_size : index
+  %qh = config.get @loom_port.model.query_heads : index
+  %kh = config.get @loom_port.model.kv_heads : index
+  %layers = config.get @loom_port.model.layer_count : index
+  %capacity = config.get @loom_port.attention.cache_capacity : index
+  %pool = config.get @loom_port.attention.pool_capacity : index
+  %cache_base = config.get @loom_port.attention.cache_base : offset
+  %map_origin = config.get @loom_port.attention.map_origin : offset
+  %epsilon = config.get @loom_port.model.rms_epsilon : f32
+  %global_step = config.get @loom_port.model.rope_log_step : f32
+  %local_step = config.get @loom_port.model.rope_log_step_local : f32
+  %window, %local = func.call pure @loom_port.config.layer_window(%layer) : (index) -> (index, index)
+  %zero = index.constant 0 : index
+  %is_local = index.cmp ne, %local, %zero : index
+  %rope_step = scf.select %is_local, %local_step, %global_step : f32
+  %scale = config.get @loom_port.model.attention_scale : f32
+  template.apply<@mellum.matrix_attention>(%layer, %rows, %control_origin, %hidden, %qwidth, %kv, %qh, %kh, %layers, %capacity, %pool, %cache_base, %map_origin, %rope_step, %epsilon, %scale, %parameters, %normalized, %residual, %count, %epoch, %map, %cache) : (index, index, offset, index, index, index, index, index, index, index, index, offset, offset, f32, f32, f32, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}

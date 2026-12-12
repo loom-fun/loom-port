@@ -1,0 +1,29 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE", "loom_provider_checks")
+
+exports_files(["finite_fragment.loom"])
+
+genrule(
+    name = "fixtures",
+    testonly = True,
+    srcs = ["fixtures.py"],
+    outs = ["checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@",
+)
+
+loom_provider_checks(
+    name = "raw_bulk",
+    checks = [":fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "raw_bulk_provider",
+    provider_srcs = [
+        "finite_fragment.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi.loom",
+        "//lib/platforms/amdgpu/gfx11/matrix:panel_sources",
+        "//lib/platforms/amdgpu/gfx11/projection:m256.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:raw_bulk.loom",
+    ],
+)

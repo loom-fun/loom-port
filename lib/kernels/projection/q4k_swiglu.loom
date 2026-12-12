@@ -1,0 +1,213 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Curated from the legacy pipeline work on linear_q4k_q8_1_x4.loom at0aed77a.
+// Independently maintained ordinary canonical Qwen closure.
+target.decl @llm.platform.target.wave32
+
+config.decl @ggml.linear_q4k_q8_1_x4.token_capacity : %value: index where [range(%value, 1, 2048)]
+
+config.decl @ggml.linear_q4k_q8_1_x4.output_capacity : %value: index where [range(%value, 1, 262144)]
+
+func.decl @ggml_q4k_q8_1_x4_row_lane(%input_size: index, %weight: buffer, %weight_row_byte_base: offset, %q8_input: buffer, %q8_row_byte_base: offset, %lane: index) -> (f32)
+
+func.decl @llm.projection.q4k_canonical_row_offsets(%token_count: index, %input_size: index, %output_size: index) -> (index, index, index, index, index, index, i1, offset, offset)
+
+// Dense raw-layout projection. One subgroup owns one output channel while the
+// 256-thread workgroup exposes enough independent rows to saturate decode.
+// Paired canonical Q4_K projections keep both reductions in registers and
+// publish only the activated value, eliminating two intermediate tensors.
+// Shared admission for canonical singleton paired consumers.
+func.def public pure inline @llm.projection.q4k_pair_eligible(%rows: index, %width: index) -> (i1) {
+  %one = index.constant 1 : index
+  %limit = index.constant 1024 : index
+  %single = index.cmp eq, %rows, %one : index
+  %small = index.cmp ule, %width, %limit : index
+  %eligible = scalar.andi %single, %small : i1
+  func.return %eligible : i1
+}
+
+template.decl @llm.projection.q4k_swiglu_body(%token_count: index, %input_size: index, %output_size: index, %q8_input: buffer, %gate_weight: buffer, %up_weight: buffer, %output: buffer)
+
+func.decl @llm.projection.canonical_row_offsets(%rows: index, %width: index, %columns: index, %row_limit: index, %column_limit: index, %stride: offset) -> (index, index, index, index, index, index, i1, offset, offset)
+
+config.decl @ggml.linear_q5k_q8_1_x4.token_capacity : index
+
+config.decl @ggml.linear_q5k_q8_1_x4.output_capacity : index
+
+config.decl @ggml.linear_q6k_q8_1_x4.token_capacity : index
+
+config.decl @ggml.linear_q6k_q8_1_x4.output_capacity : index
+
+template.decl @llm.projection.canonical_pair_limits(%tag: index) -> (index, index, offset)
+
+template.def<@llm.projection.canonical_pair_limits> @llm_canonical_pair_limits_12(%tag: index) -> (index, index, offset) where [eq(%tag, 12)] {
+  %rows = config.get @ggml.linear_q4k_q8_1_x4.token_capacity : index
+  %columns = config.get @ggml.linear_q4k_q8_1_x4.output_capacity : index
+  %stride = index.constant 144 : offset
+  template.return %rows, %columns, %stride : index, index, offset
+}
+
+template.def<@llm.projection.canonical_pair_limits> @llm_canonical_pair_limits_13(%tag: index) -> (index, index, offset) where [eq(%tag, 13)] {
+  %rows = config.get @ggml.linear_q5k_q8_1_x4.token_capacity : index
+  %columns = config.get @ggml.linear_q5k_q8_1_x4.output_capacity : index
+  %stride = index.constant 176 : offset
+  template.return %rows, %columns, %stride : index, index, offset
+}
+
+template.def<@llm.projection.canonical_pair_limits> @llm_canonical_pair_limits_14(%tag: index) -> (index, index, offset) where [eq(%tag, 14)] {
+  %rows = config.get @ggml.linear_q6k_q8_1_x4.token_capacity : index
+  %columns = config.get @ggml.linear_q6k_q8_1_x4.output_capacity : index
+  %stride = index.constant 210 : offset
+  template.return %rows, %columns, %stride : index, index, offset
+}
+
+// Shared per-format adapters keep the original canonical dot owners authoritative.
+template.decl @ggml.qk.q8_1_x4.row_lane(%tag: index, %round_weight_scales: i1, %input_size: index, %weight: buffer, %weight_row: offset, %block_stride: offset, %packed: buffer, %packed_row: offset, %lane: index) -> (f32)
+
+func.decl @ggml_q6k_q8_1_x4_row_lane(%input_size: index, %weight: buffer, %weight_row: offset, %packed: buffer, %packed_row: offset, %lane: index) -> (f32)
+
+template.decl @llm.projection.canonical_pair_lane(%tag: index, %input_size: index, %weight: buffer, %weight_row: offset, %packed: buffer, %packed_row: offset, %lane: index) -> (f32)
+
+template.def<@llm.projection.canonical_pair_lane> device @llm_canonical_pair_lane_12(%tag: index, %input_size: index, %weight: buffer, %weight_row: offset, %packed: buffer, %packed_row: offset, %lane: index) -> (f32) where [eq(%tag, 12)] {
+  %value = func.call @ggml_q4k_q8_1_x4_row_lane(%input_size, %weight, %weight_row, %packed, %packed_row, %lane) : (index, buffer, offset, buffer, offset, index) -> (f32)
+  template.return %value : f32
+}
+
+template.def<@llm.projection.canonical_pair_lane> device @llm_canonical_pair_lane_13(%tag: index, %input_size: index, %weight: buffer, %weight_row: offset, %packed: buffer, %packed_row: offset, %lane: index) -> (f32) where [eq(%tag, 13)] {
+  %rounded = scalar.constant false : i1
+  %stride = index.constant 176 : offset
+  %value = template.apply<@ggml.qk.q8_1_x4.row_lane>(%tag, %rounded, %input_size, %weight, %weight_row, %stride, %packed, %packed_row, %lane) : (index, i1, index, buffer, offset, offset, buffer, offset, index) -> (f32)
+  template.return %value : f32
+}
+
+template.def<@llm.projection.canonical_pair_lane> device @llm_canonical_pair_lane_14(%tag: index, %input_size: index, %weight: buffer, %weight_row: offset, %packed: buffer, %packed_row: offset, %lane: index) -> (f32) where [eq(%tag, 14)] {
+  %value = func.call @ggml_q6k_q8_1_x4_row_lane(%input_size, %weight, %weight_row, %packed, %packed_row, %lane) : (index, buffer, offset, buffer, offset, index) -> (f32)
+  template.return %value : f32
+}
+
+// Coordinates, per-operand row strides and publication policy belong to callers.
+template.decl @llm.projection.canonical_swiglu_row(%gate_tag: index, %up_tag: index, %bounded_input_size: index, %bounded_token_count: index, %bounded_output_size: index, %token: index, %lane: index, %channel0: index, %valid_channel: i1, %gate_row_byte_base: offset, %up_row_byte_base: offset, %q8_row_byte_base: offset, %q8_noalias: buffer, %gate_noalias: buffer, %up_noalias: buffer, %output_noalias: buffer)
+
+template.def<@llm.projection.canonical_swiglu_row> device @llm_canonical_swiglu_row(%gate_tag: index, %up_tag: index, %bounded_input_size: index, %bounded_token_count: index, %bounded_output_size: index, %token: index, %lane: index, %channel0: index, %valid_channel: i1, %gate_row_byte_base: offset, %up_row_byte_base: offset, %q8_row_byte_base: offset, %q8_noalias: buffer, %gate_noalias: buffer, %up_noalias: buffer, %output_noalias: buffer) {
+  %c0 = index.constant 0 : index
+  // Preserve each projection's F32 accumulation and subgroup reduction.
+  %gate_lane, %up_lane = scf.if %valid_channel -> (f32, f32) {
+    %gate = template.apply<@llm.projection.canonical_pair_lane>(%gate_tag, %bounded_input_size, %gate_noalias, %gate_row_byte_base, %q8_noalias, %q8_row_byte_base, %lane) : (index, index, buffer, offset, buffer, offset, index) -> (f32)
+    %up = template.apply<@llm.projection.canonical_pair_lane>(%up_tag, %bounded_input_size, %up_noalias, %up_row_byte_base, %q8_noalias, %q8_row_byte_base, %lane) : (index, index, buffer, offset, buffer, offset, index) -> (f32)
+    scf.yield %gate, %up : f32, f32
+  } else {
+    %zero = scalar.constant 0.0 : f32
+    scf.yield %zero, %zero : f32, f32
+  }
+  %gate = kernel.subgroup.reduce<addf> %gate_lane : f32
+  %up = kernel.subgroup.reduce<addf> %up_lane : f32
+  %is_lane_zero = index.cmp eq, %lane, %c0 : index
+  scf.if %valid_channel {
+    scf.if %is_lane_zero {
+      %c0_offset = index.constant 0 : offset
+      %output_view = buffer.view %output_noalias[%c0_offset] : buffer -> view<[%bounded_token_count]x[%bounded_output_size]xf32>
+      %activated_gate = scalar.siluf<afn> %gate : f32
+      %result = scalar.mulf<nnan|ninf|nsz> %activated_gate, %up : f32
+      view.store %result, %output_view[%token, %channel0] : f32, view<[%bounded_token_count]x[%bounded_output_size]xf32>
+    }
+  }
+  template.return
+}
+
+template.def<@llm.projection.q4k_swiglu_body> device @llm_projection_q4k_swiglu_body(%token_count: index, %input_size: index, %output_size: index, %q8_input: buffer, %gate_weight: buffer, %up_weight: buffer, %output: buffer) {
+  %q8_noalias, %gate_noalias, %up_noalias, %output_noalias = buffer.assume.noalias %q8_input, %gate_weight, %up_weight, %output : buffer, buffer, buffer, buffer
+  %bounded_token_count, %bounded_input_size, %bounded_output_size, %token, %lane, %channel0, %valid_channel, %weight_row_byte_base, %q8_row_byte_base = func.call @llm.projection.q4k_canonical_row_offsets(%token_count, %input_size, %output_size) : (index, index, index) -> (index, index, index, index, index, index, i1, offset, offset)
+  %q4 = index.constant 12 : index
+  template.apply<@llm.projection.canonical_swiglu_row>(%q4, %q4, %bounded_input_size, %bounded_token_count, %bounded_output_size, %token, %lane, %channel0, %valid_channel, %weight_row_byte_base, %weight_row_byte_base, %q8_row_byte_base, %q8_noalias, %gate_noalias, %up_noalias, %output_noalias) : (index, index, index, index, index, index, index, index, i1, offset, offset, offset, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+func.def pure inline @llm.projection.canonical_pair_grid(%token_count: index, %output_size: index, %subgroup_size: index) -> (index, index) {
+  %threads = index.constant 256 : index
+  %one = index.constant 1 : index
+  %groups = index.div %threads, %subgroup_size : index
+  %bias = index.sub %groups, %one : index
+  %padded = index.add %output_size, %bias : index
+  %tiles = index.div %padded, %groups : index
+  func.return %tiles, %token_count : index, index
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.projection.q4k_swiglu(%token_count: index, %input_size: index, %output_size: index) {
+  %subgroup = target.subgroup.size : index
+  %tiles, %rows = func.call pure @llm.projection.canonical_pair_grid(%token_count, %output_size, %subgroup) : (index, index, index) -> (index, index)
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%tiles, %rows, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%token_count: index, %input_size: index, %output_size: index, %q8_input: buffer, %gate_weight: buffer, %up_weight: buffer, %output: buffer) {
+  template.apply<@llm.projection.q4k_swiglu_body>(%token_count, %input_size, %output_size, %q8_input, %gate_weight, %up_weight, %output) : (index, index, index, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.projection.q4k_swiglu_active(%token_count: index, %input_size: index, %output_size: index) {
+  %subgroup = target.subgroup.size : index
+  %tiles, %rows = func.call pure @llm.projection.canonical_pair_grid(%token_count, %output_size, %subgroup) : (index, index, index) -> (index, index)
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%tiles, %rows, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%token_count: index, %input_size: index, %output_size: index, %count: buffer, %q8_input: buffer, %gate_weight: buffer, %up_weight: buffer, %output: buffer) {
+  // Match active_swiglu exactly, including its raw signed-count cast.
+  // Inactive rows preserve output bytes and do not access weights or packed data.
+  %origin = index.constant 0 : offset
+  %zero = index.constant 0 : index
+  %row = kernel.workgroup.id<y> : index
+  %control = buffer.view %count[%origin] : buffer -> view<3xi32>
+  %active32 = view.load %control[%zero] : view<3xi32> -> i32
+  %active = index.cast %active32 : i32 to index
+  %live = index.cmp ult, %row, %active : index
+  scf.if %live {
+    template.apply<@llm.projection.q4k_swiglu_body>(%token_count, %input_size, %output_size, %q8_input, %gate_weight, %up_weight, %output) : (index, index, index, buffer, buffer, buffer, buffer)
+  }
+  kernel.return
+}
+
+// Raw canonical pair: caller-selected codecs retain independent limits/strides.
+// Count and inactive-publication adapters remain with the operation caller.
+template.decl @llm.projection.canonical_pair_body(%gate_tag: index, %up_tag: index, %token_count: index, %input_size: index, %output_size: index, %packed: buffer, %gate: buffer, %up: buffer, %output: buffer)
+
+template.def<@llm.projection.canonical_pair_body> device @llm_canonical_pair_body(%gate_tag: index, %up_tag: index, %token_count: index, %input_size: index, %output_size: index, %packed: buffer, %gate: buffer, %up: buffer, %output: buffer) {
+  %gr, %gn, %gs = template.apply<@llm.projection.canonical_pair_limits>(%gate_tag) : (index) -> (index, index, offset)
+  %ur, %un, %us = template.apply<@llm.projection.canonical_pair_limits>(%up_tag) : (index) -> (index, index, offset)
+  %row_first = index.cmp ule, %gr, %ur : index
+  %col_first = index.cmp ule, %gn, %un : index
+  %rl = scf.select %row_first, %gr, %ur : index
+  %nl = scf.select %col_first, %gn, %un : index
+  %C, %K, %N, %row, %lane, %channel, %valid, %gate_base, %packed_base = func.call @llm.projection.canonical_row_offsets(%token_count, %input_size, %output_size, %rl, %nl, %gs) : (index, index, index, index, index, offset) -> (index, index, index, index, index, index, i1, offset, offset)
+  %zero = index.constant 0 : index
+  %block = index.constant 256 : index
+  %blocks = index.div %K, %block : index
+  %up_stride = index.scale %blocks, %us : index, offset -> offset
+  %safe_channel = scf.select %valid, %channel, %zero : index
+  %up_base = index.scale %safe_channel, %up_stride : index, offset -> offset
+  template.apply<@llm.projection.canonical_swiglu_row>(%gate_tag, %up_tag, %K, %C, %N, %row, %lane, %channel, %valid, %gate_base, %up_base, %packed_base, %packed, %gate, %up, %output) : (index, index, index, index, index, index, index, index, i1, offset, offset, offset, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.projection.canonical_swiglu(%gate_tag: index, %up_tag: index, %token_count: index, %input_size: index, %output_size: index) {
+  %subgroup = target.subgroup.size : index
+  %tiles, %rows = func.call pure @llm.projection.canonical_pair_grid(%token_count, %output_size, %subgroup) : (index, index, index) -> (index, index)
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%tiles, %rows, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%gate_tag: index, %up_tag: index, %token_count: index, %input_size: index, %output_size: index, %packed: buffer, %gate: buffer, %up: buffer, %output: buffer) {
+  template.apply<@llm.projection.canonical_pair_body>(%gate_tag, %up_tag, %token_count, %input_size, %output_size, %packed, %gate, %up, %output) : (index, index, index, index, index, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+// A static codec adapter keeps template facts available during module linking.
+kernel.def target(@llm.platform.target.wave32) @llm.projection.q5k_swiglu(%token_count: index, %input_size: index, %output_size: index) {
+  %subgroup = target.subgroup.size : index
+  %tiles, %rows = func.call pure @llm.projection.canonical_pair_grid(%token_count, %output_size, %subgroup) : (index, index, index) -> (index, index)
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%tiles, %rows, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%token_count: index, %input_size: index, %output_size: index, %packed: buffer, %gate: buffer, %up: buffer, %output: buffer) {
+  %gate_tag = index.constant 13 : index
+  %up_tag = index.constant 13 : index
+  template.apply<@llm.projection.canonical_pair_body>(%gate_tag, %up_tag, %token_count, %input_size, %output_size, %packed, %gate, %up, %output) : (index, index, index, index, index, buffer, buffer, buffer, buffer)
+  kernel.return
+}

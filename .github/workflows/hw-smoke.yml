@@ -1,0 +1,25 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+name: TinyStories hardware smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tinystories:
+    runs-on: [self-hosted, linux, amdgpu]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Run configured DevLab smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${GPU_LEASE_RUN_UNDER:?runner must configure the GPU lease wrapper}"
+          : "${TINYSTORIES_GGUF:?runner must configure the local Stories15M GGUF}"
+          : "${TINYSTORIES_TOKENIZER:?runner must configure its tokenizer}"
+          : "${TINYSTORIES_LLAMA_SERVER:?runner must configure llama-server}"
+          bash build_tools/test-tinystories-gpu.sh

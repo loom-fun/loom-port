@@ -1,0 +1,59 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "iree_cc_library")
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+iree_cc_library(
+    name = "native_linking",
+    srcs = ["native_linking.cc"],
+    hdrs = ["native_linking.h"],
+    cxxopts = ["-std=c++17"],
+    deps = [
+        ":asset_bundle",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c:interop",
+        "@hrx_system//loom/src/loom/link:symbol_policy",
+        "@hrx_system//runtime/src/iree/base/internal:json",
+    ],
+)
+
+cc_test(
+    name = "native_linking_test",
+    srcs = ["native_linking_test.cc"],
+    copts = ["-std=c++17"],
+    deps = [
+        ":native_linking",
+        "@hrx_system//loom/binding/c:loomc",
+        "@googletest//:gtest_main",
+    ],
+)
+
+iree_cc_library(
+    name = "asset_bundle_format",
+    hdrs = ["asset_bundle_format.h"],
+    cxxopts = ["-std=c++17"],
+)
+
+iree_cc_library(
+    name = "asset_bundle",
+    srcs = ["asset_bundle.cc"],
+    hdrs = ["asset_bundle.h"],
+    cxxopts = ["-std=c++17"],
+    deps = [
+        ":asset_bundle_format",
+        "@zstd",
+    ],
+)
+
+cc_test(
+    name = "asset_bundle_test",
+    srcs = ["asset_bundle_test.cc"],
+    copts = ["-std=c++17"],
+    data = ["//lib/serving:compiled_assets"],
+    deps = [
+        ":asset_bundle",
+        "@googletest//:gtest_main",
+    ],
+)

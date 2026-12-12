@@ -1,0 +1,376 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Sigmoid ranking is distinct from uncorrected selected-probability weights.
+func.decl @llm.routing.project_f32(%tokens: index, %token: index, %experts: index, %width: index, %input: buffer, %router: buffer, %logits: buffer)
+
+func.decl @llm.routing.normalize_selected(%probability: f32, %total: f32) -> (f32)
+
+func.decl @llm.experts.active(%rows: index, %multiplier: index, %row: index, %count: buffer) -> (i1)
+
+target.decl @llm.platform.target.wave32
+
+func.def public inline @llm.routing.sigmoid_score(%logit: f32, %bias: f32) -> (f32, f32) {
+  %probability = scalar.logisticf<afn> %logit : f32
+  %score = scalar.addf %probability, %bias : f32
+  func.return %probability, %score : f32, f32
+}
+
+// Each wave owns one contiguous group. Tied values from different
+// experts occupy distinct slots in the two-score sum.
+func.def inline @llm.routing.sigmoid_group_eligible(%thread: index, %groups: index, %used: index, %score: f32, %removed: f32) -> (i1) {
+  %zero = index.constant 0 : index
+  %origin = index.constant 0 : offset
+  %word = index.constant 4 : offset
+  %one = index.constant 1 : index
+  %wave = index.constant 32 : index
+  %group0 = index.div %thread, %wave : index
+  %group = index.assume %group0 [range(%group0, 0, 7), lt(%group0, %groups)] : index
+  %lane = index.rem %thread, %wave : index
+  %tid = index.cast %thread : index to i32
+  %sentinel = scalar.constant 256 : i32
+  %best = kernel.subgroup.reduce<maxnumf> %score : f32
+  %is_best = scalar.cmpf oeq, %score, %best : f32
+  %candidate = scf.select %is_best, %tid, %sentinel : i32
+  %winner = kernel.subgroup.reduce<minsi> %candidate : i32
+  %won = scalar.cmpi eq, %winner, %tid : i32
+  %remaining = scf.select %won, %removed, %score : f32
+  %second = kernel.subgroup.reduce<maxnumf> %remaining : f32
+  %total = scalar.addf %best, %second : f32
+  %bytes = index.scale %groups, %word : index, offset -> offset
+  %scratch = buffer.alloca<workgroup> align(16) %bytes : buffer
+  %totals = buffer.view %scratch[%origin] : buffer -> view<[%groups]xf32>
+  %leader = index.cmp eq, %lane, %zero : index
+  scf.if %leader {
+    view.store %total, %totals[%group] : f32, view<[%groups]xf32>
+  }
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+  %mine = view.load %totals[%group] : view<[%groups]xf32> -> f32
+  %rank = scf.for %other = [%zero to %groups step %one](%rank_so_far = %zero : index) -> (index) {
+    %score_other = view.load %totals[%other] : view<[%groups]xf32> -> f32
+    %higher = scalar.cmpf ogt, %score_other, %mine : f32
+    %tied = scalar.cmpf oeq, %score_other, %mine : f32
+    %earlier = index.cmp ult, %other, %group : index
+    %tie_winner = scalar.andi %tied, %earlier : i1
+    %outranks = scalar.ori %higher, %tie_winner : i1
+    %inc = scf.select %outranks, %one, %zero : index
+    %next = index.add %rank_so_far, %inc : index
+    scf.yield %next : index
+  }
+  %selected = index.cmp ult, %rank, %used : index
+  func.return %selected : i1
+}
+
+func.def inline @llm.routing.sigmoid_select_grouped_mode(%tokens: index, %token: index, %cE: index, %topk: index, %scale: f32, %biased: i1, %normalization: index, %groups: index, %groups_used: index, %lg: buffer, %bias: buffer, %ids: buffer, %wts: buffer) {
+  %zero = index.constant 0 : offset
+  %c0 = index.constant 0 : index
+  %c1 = index.constant 1 : index
+  %zero_f = scalar.constant 0.0 : f32
+  %lg_view = buffer.view %lg[%zero] : buffer -> view<[%cE]xf32>
+  %t0 = kernel.workitem.id<x> : index
+  %tb = index.assume %t0 [range(%t0, 0, 287)] : index
+  %in_range = index.cmp ult, %tb, %cE : index
+  %removed = scalar.constant -3.4028234663852886e+38 : f32
+  %prob, %score = scf.if %in_range -> (f32, f32) {
+    %be = index.assume %tb [range(%tb, 0, 287)] : index
+    %lgt = view.load %lg_view[%be] : view<[%cE]xf32> -> f32
+    %correction = scf.if %biased -> (f32) {
+      %bias_view = buffer.view %bias[%zero] : buffer -> view<[%cE]xf32>
+      %value = view.load %bias_view[%be] : view<[%cE]xf32> -> f32
+      scf.yield %value : f32
+    } else {
+      scf.yield %zero_f : f32
+    }
+    %p, %s = func.call @llm.routing.sigmoid_score(%lgt, %correction) : (f32, f32) -> (f32, f32)
+    scf.yield %p, %s : f32, f32
+  } else {
+    scf.yield %zero_f, %removed : f32, f32
+  }
+  %grouped = index.cmp ne, %groups, %c0 : index
+  %selected = scf.if %grouped -> (i1) {
+    %keep = func.call @llm.routing.sigmoid_group_eligible(%tb, %groups, %groups_used, %score, %removed) : (index, index, index, f32, f32) -> (i1)
+    scf.yield %keep : i1
+  } else {
+    scf.yield %in_range : i1
+  }
+  %ids_view = buffer.view %ids[%zero] : buffer -> view<[%tokens]x[%topk]xi32>
+  %wts_view = buffer.view %wts[%zero] : buffer -> view<[%tokens]x[%topk]xf32>
+  %t32 = index.cast %tb : index to i32
+  %big_id = scalar.constant 1000000 : i32
+  %cKU = index.assume %topk [range(%topk, 4, 8)] : index
+  %minus1 = scalar.constant -1 : i32
+  %rest, %total, %my_w, %my_k = scf.for %round = [%c0 to %cKU step %c1](%eligible = %selected : i1, %sum = %zero_f : f32, %mw = %zero_f : f32, %mk = %minus1 : i32) -> (i1, f32, f32, i32) {
+    %masked_score = scf.select %eligible, %score, %removed : f32
+    %best = kernel.workgroup.reduce<maxnumf> %masked_score : f32
+    %is_best = scalar.cmpf oeq, %score, %best : f32
+    %candidate = scalar.andi %eligible, %is_best : i1
+    %cand = scf.select %candidate, %t32, %big_id : i32
+    %winner = kernel.workgroup.reduce<minsi> %cand : i32
+    %won = scalar.cmpi eq, %winner, %t32 : i32
+    %br = index.assume %round [range(%round, 0, 7), lt(%round, %topk)] : index
+    scf.if %won {
+      view.store %t32, %ids_view[%token, %br] : i32, view<[%tokens]x[%topk]xi32>
+    }
+    %mine = scf.select %won, %prob, %zero_f : f32
+    %wp = kernel.workgroup.reduce<addf> %mine : f32
+    %round32 = index.cast %br : index to i32
+    %next_mw = scf.select %won, %prob, %mw : f32
+    %next_mk = scf.select %won, %round32, %mk : i32
+    %remaining = scalar.cmpi ne, %winner, %t32 : i32
+    %next_eligible = scalar.andi %eligible, %remaining : i1
+    %next_sum = scalar.addf %sum, %wp : f32
+    scf.yield %next_eligible, %next_sum, %next_mw, %next_mk : i1, f32, f32, i32
+  }
+  // The winner thread of each round keeps its prob in registers and writes the normalized weight
+  // itself: reading back other threads' global stores raced through the per-WGP cache when
+  // neighboring tokens' workgroups share a cache line (prefill outputs varied run to run).
+  %c0_i32r = scalar.constant 0 : i32
+  %writer = scalar.cmpi sge, %my_k, %c0_i32r : i32
+  scf.if %writer {
+    %kb = scalar.assume %my_k [range(%my_k, 0, 7)] : i32
+    %bk0 = index.cast %kb : i32 to index
+    %bk = index.assume %bk0 [lt(%bk0, %topk)] : index
+    %mode = index.assume %normalization [range(%normalization, 0, 1)] : index
+    %epsilon_mode = index.cmp ne, %mode, %c0 : index
+    %wn = scf.if %epsilon_mode -> (f32) {
+      %epsilon = scalar.constant 9.9999999999999995e-21 : f32
+      %denominator = scalar.addf %total, %epsilon : f32
+      %normalized = scalar.divf %my_w, %denominator : f32
+      scf.yield %normalized : f32
+    } else {
+      %normalized = func.call @llm.routing.normalize_selected(%my_w, %total) : (f32, f32) -> (f32)
+      scf.yield %normalized : f32
+    }
+    %scaled = scalar.mulf %wn, %scale : f32
+    view.store %scaled, %wts_view[%token, %bk] : f32, view<[%tokens]x[%topk]xf32>
+  }
+  func.return
+}
+
+func.def public inline @llm.routing.sigmoid_select_mode(%tokens: index, %token: index, %experts: index, %topk: index, %scale: f32, %biased: i1, %normalization: index, %lg: buffer, %bias: buffer, %ids: buffer, %wts: buffer) {
+  %ungrouped = index.constant 0 : index
+  func.call @llm.routing.sigmoid_select_grouped_mode(%tokens, %token, %experts, %topk, %scale, %biased, %normalization, %ungrouped, %ungrouped, %lg, %bias, %ids, %wts) : (index, index, index, index, f32, i1, index, index, index, buffer, buffer, buffer, buffer)
+  func.return
+}
+
+// Preserve all existing callers' selected-probability floor.
+func.def public inline @llm.routing.sigmoid_select(%tokens: index, %token: index, %experts: index, %topk: index, %scale: f32, %biased: i1, %lg: buffer, %bias: buffer, %ids: buffer, %wts: buffer) {
+  %normalization = index.constant 0 : index
+  func.call @llm.routing.sigmoid_select_mode(%tokens, %token, %experts, %topk, %scale, %biased, %normalization, %lg, %bias, %ids, %wts) : (index, index, index, index, f32, i1, index, buffer, buffer, buffer, buffer)
+  func.return
+}
+
+func.def inline @llm.routing.sigmoid_project_select(%tokens_arg: index, %experts_arg: index, %width_arg: index, %topk_arg: index, %scale: f32, %biased: i1, %x: buffer, %w: buffer, %count: buffer, %bias: buffer, %ids: buffer, %wts: buffer, %groups: index, %groups_used: index) {
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 512)] : index
+  %row = kernel.workgroup.id<x> : index
+  %token = index.assume %row [lt(%row, %tokens)] : index
+  %one = index.constant 1 : index
+  %active = func.call @llm.experts.active(%tokens, %one, %token, %count) : (index, index, index, buffer) -> (i1)
+  %experts = index.assume %experts_arg [range(%experts_arg, 32, 256), multiple_of(%experts_arg, 32)] : index
+  %topk = index.assume %topk_arg [range(%topk_arg, 4, 8), multiple_of(%topk_arg, 2)] : index
+  %width = index.assume %width_arg [range(%width_arg, 512, 8192), multiple_of(%width_arg, 32)] : index
+  scf.if %active {
+    %word = index.constant 4 : offset
+    %bytes = index.scale %experts, %word : index, offset -> offset
+    %lg = buffer.alloca<workgroup> align(16) %bytes : buffer
+    func.call @llm.routing.project_f32(%tokens, %token, %experts, %width, %x, %w, %lg) : (index, index, index, index, buffer, buffer, buffer)
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    %normalization = index.constant 0 : index
+    func.call @llm.routing.sigmoid_select_grouped_mode(%tokens, %token, %experts, %topk, %scale, %biased, %normalization, %groups, %groups_used, %lg, %bias, %ids, %wts) : (index, index, index, index, f32, i1, index, index, index, buffer, buffer, buffer, buffer)
+  } else {
+    %thread = kernel.workitem.id<x> : index
+    %writer = index.cmp ult, %thread, %topk : index
+    scf.if %writer {
+      %origin = index.constant 0 : offset
+      %id_view = buffer.view %ids[%origin] : buffer -> view<[%tokens]x[%topk]xi32>
+      %wt_view = buffer.view %wts[%origin] : buffer -> view<[%tokens]x[%topk]xf32>
+      %id_zero = scalar.constant 0 : i32
+      %wt_zero = scalar.constant 0.0 : f32
+      view.store %id_zero, %id_view[%token, %thread] : i32, view<[%tokens]x[%topk]xi32>
+      view.store %wt_zero, %wt_view[%token, %thread] : f32, view<[%tokens]x[%topk]xf32>
+    }
+  }
+  func.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.routing.sigmoid_topk(%tokens: index, %experts: index, %width: index, %topk: index) {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%tokens, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%tokens_arg: index, %experts_arg: index, %width_arg: index, %topk_arg: index, %scale: f32, %biased: i1, %x: buffer, %w: buffer, %count: buffer, %bias: buffer, %ids: buffer, %wts: buffer) {
+  %ungrouped = index.constant 0 : index
+  func.call @llm.routing.sigmoid_project_select(%tokens_arg, %experts_arg, %width_arg, %topk_arg, %scale, %biased, %x, %w, %count, %bias, %ids, %wts, %ungrouped, %ungrouped) : (index, index, index, index, f32, i1, buffer, buffer, buffer, buffer, buffer, buffer, index, index)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.routing.grouped_sigmoid_topk(%tokens: index, %width: index, %groups: index, %groups_used: index, %topk: index) {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%tokens, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%tokens_arg: index, %experts_arg: index, %width_arg: index, %topk_arg: index, %scale: f32, %x: buffer, %w: buffer, %count: buffer, %bias: buffer, %ids: buffer, %wts: buffer, %groups_arg: index, %groups_used_arg: index) {
+  %biased = scalar.constant true : i1
+  func.call @llm.routing.sigmoid_project_select(%tokens_arg, %experts_arg, %width_arg, %topk_arg, %scale, %biased, %x, %w, %count, %bias, %ids, %wts, %groups_arg, %groups_used_arg) : (index, index, index, index, f32, i1, buffer, buffer, buffer, buffer, buffer, buffer, index, index)
+  kernel.return
+}
+
+// Load precomputed logits into invocation-local workgroup storage.
+func.def inline @llm.routing.sigmoid_from_logits(%tokens_arg: index, %experts_arg: index, %topk_arg: index, %scale: f32, %biased: i1, %logits: buffer, %count: buffer, %bias: buffer, %ids: buffer, %wts: buffer) {
+  %tokens = index.assume %tokens_arg [range(%tokens_arg, 1, 512)] : index
+  %row = kernel.workgroup.id<x> : index
+  %token = index.assume %row [lt(%row, %tokens)] : index
+  %one = index.constant 1 : index
+  %active = func.call @llm.experts.active(%tokens, %one, %token, %count) : (index, index, index, buffer) -> (i1)
+  %experts = index.assume %experts_arg [range(%experts_arg, 32, 288), multiple_of(%experts_arg, 32)] : index
+  %topk = index.assume %topk_arg [range(%topk_arg, 4, 8), multiple_of(%topk_arg, 2)] : index
+  scf.if %active {
+    %word = index.constant 4 : offset
+    %bytes = index.scale %experts, %word : index, offset -> offset
+    %lg = buffer.alloca<workgroup> align(16) %bytes : buffer
+    %origin = index.constant 0 : offset
+    %thread0 = kernel.workitem.id<x> : index
+    %thread = index.assume %thread0 [range(%thread0, 0, 287)] : index
+    %valid = index.cmp ult, %thread, %experts : index
+    scf.if %valid {
+      %input = buffer.view %logits[%origin] : buffer -> view<[%tokens]x[%experts]xf32>
+      %local = buffer.view %lg[%origin] : buffer -> view<[%experts]xf32>
+      %value = view.load %input[%token, %thread] : view<[%tokens]x[%experts]xf32> -> f32
+      view.store %value, %local[%thread] : f32, view<[%experts]xf32>
+    }
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    func.call @llm.routing.sigmoid_select(%tokens, %token, %experts, %topk, %scale, %biased, %lg, %bias, %ids, %wts) : (index, index, index, index, f32, i1, buffer, buffer, buffer, buffer)
+  } else {
+    %thread = kernel.workitem.id<x> : index
+    %writer = index.cmp ult, %thread, %topk : index
+    scf.if %writer {
+      %origin = index.constant 0 : offset
+      %id_view = buffer.view %ids[%origin] : buffer -> view<[%tokens]x[%topk]xi32>
+      %wt_view = buffer.view %wts[%origin] : buffer -> view<[%tokens]x[%topk]xf32>
+      %id_zero = scalar.constant 0 : i32
+      %wt_zero = scalar.constant 0.0 : f32
+      view.store %id_zero, %id_view[%token, %thread] : i32, view<[%tokens]x[%topk]xi32>
+      view.store %wt_zero, %wt_view[%token, %thread] : f32, view<[%tokens]x[%topk]xf32>
+    }
+  }
+  func.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.routing.sigmoid_topk_from_logits(%tokens: index, %experts: index, %topk: index) {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%tokens, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%tokens_arg: index, %experts_arg: index, %topk_arg: index, %logits: buffer, %count: buffer, %ids: buffer, %wts: buffer) {
+  %scale = scalar.constant 1.0 : f32
+  %biased = scalar.constant false : i1
+  func.call @llm.routing.sigmoid_from_logits(%tokens_arg, %experts_arg, %topk_arg, %scale, %biased, %logits, %count, %logits, %ids, %wts) : (index, index, index, f32, i1, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @llm.routing.sigmoid_wide_corrected(%tokens: index) {
+  %one = index.constant 1 : index
+  %experts = index.constant 288 : index
+  kernel.launch.config workgroups(%tokens, %one, %one) workgroup_size(%experts, %one, %one) : index
+} launch(%tokens: index, %scale: f32, %logits: buffer, %count: buffer, %bias: buffer, %ids: buffer, %wts: buffer) {
+  %experts = index.constant 288 : index
+  %topk = index.constant 8 : index
+  %biased = scalar.constant true : i1
+  func.call @llm.routing.sigmoid_from_logits(%tokens, %experts, %topk, %scale, %biased, %logits, %count, %bias, %ids, %wts) : (index, index, index, f32, i1, buffer, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+// Select by raw score before applying sigmoid. Preweight the routed input so
+// the gate and up projections, including the nonlinear SwiGLU, see the gain.
+kernel.def target(@llm.platform.target.wave32) @llm.routing.sigmoid_top1_preweight(%rows: index) {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%rows, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%rows: index, %width: index, %experts: index, %scale: f32, %count: buffer, %logits: buffer, %input: buffer, %ids: buffer, %weighted: buffer) {
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %origin = index.constant 0 : offset
+  %threads = index.constant 256 : index
+  %row0 = kernel.workgroup.id<x> : index
+  %row = index.assume %row0 [lt(%row0, %rows)] : index
+  %lane0 = kernel.workitem.id<x> : index
+  %lane = index.assume %lane0 [range(%lane0, 0, 255)] : index
+  %leader = index.cmp eq, %lane, %zero : index
+  %active = func.call @llm.experts.active(%rows, %one, %row, %count) : (index, index, index, buffer) -> (i1)
+  %zero_f = scalar.constant 0.0 : f32
+  %winner, %gain = scf.if %active -> (i32, f32) {
+    %scores = buffer.view %logits[%origin] : buffer -> view<[%rows]x[%experts]xf32>
+    %valid = index.cmp ult, %lane, %experts : index
+    %score = scf.if %valid -> (f32) {
+      %expert = index.assume %lane [lt(%lane, %experts)] : index
+      %raw = view.load %scores[%row, %expert] : view<[%rows]x[%experts]xf32> -> f32
+      scf.yield %raw : f32
+    } else {
+      %minimum = scalar.constant -3.4028234663852886e+38 : f32
+      scf.yield %minimum : f32
+    }
+    %max_score = kernel.workgroup.reduce<maxnumf> %score : f32
+    %same_score = scalar.cmpf oeq, %score, %max_score : f32
+    %matched = scalar.andi %valid, %same_score : i1
+    %id = index.cast %lane : index to i32
+    %sentinel = scalar.constant 256 : i32
+    %candidate = scf.select %matched, %id, %sentinel : i32
+    %best = kernel.workgroup.reduce<minsi> %candidate : i32
+    %probability = scalar.logisticf<afn> %max_score : f32
+    %scaled = scalar.mulf %probability, %scale : f32
+    scf.yield %best, %scaled : i32, f32
+  } else {
+    %zero_id = scalar.constant 0 : i32
+    scf.yield %zero_id, %zero_f : i32, f32
+  }
+  scf.if %leader {
+    %selected = buffer.view %ids[%origin] : buffer -> view<[%rows]xi32>
+    view.store %winner, %selected[%row] : i32, view<[%rows]xi32>
+  }
+  %x = buffer.view %input[%origin] : buffer -> view<[%rows]x[%width]xf32>
+  %out = buffer.view %weighted[%origin] : buffer -> view<[%rows]x[%width]xf32>
+  scf.for %d = [%lane to %width step %threads] {
+    %value = scf.if %active -> (f32) {
+      %raw = view.load %x[%row, %d] : view<[%rows]x[%width]xf32> -> f32
+      %scaled = scalar.mulf %raw, %gain : f32
+      scf.yield %scaled : f32
+    } else {
+      scf.yield %zero_f : f32
+    }
+    view.store %value, %out[%row, %d] : f32, view<[%rows]x[%width]xf32>
+  }
+  kernel.return
+}
+
+func.decl @llm.routing.prefill_pair_tokens(%count: buffer) -> (index, index, i1, i1)
+
+func.decl @llm.routing.project_prefill_pair(%width: index, %experts: index, %token0: index, %token1: index, %active1: i1, %input: buffer, %router: buffer, %lg0: buffer, %lg1: buffer)
+
+func.decl @llm.routing.clear_pair_token(%token: index, %top: index, %ids: buffer, %weights: buffer)
+
+// Keep the corrected selector and the projection's individual F32 sums.
+// The paired workgroup reuses weights while each token owns separate logits.
+kernel.def target(@llm.platform.target.wave32) @llm.routing.sigmoid_pair_2048() {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%threads, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%top_arg: index, %scale: f32, %biased: i1, %input: buffer, %router: buffer, %count: buffer, %bias: buffer, %ids: buffer, %weights: buffer) {
+  %top = index.assume %top_arg [range(%top_arg, 4, 8), multiple_of(%top_arg, 2)] : index
+  %experts = index.constant 256 : index
+  %width = index.constant 2048 : index
+  %tokens = index.constant 512 : index
+  %token0, %token1, %active0, %active1 = func.call @llm.routing.prefill_pair_tokens(%count) : (buffer) -> (index, index, i1, i1)
+  scf.if %active0 {
+    %bytes = index.constant 1024 : offset
+    %lg0 = buffer.alloca<workgroup> align(16) %bytes : buffer
+    %lg1 = buffer.alloca<workgroup> align(16) %bytes : buffer
+    func.call @llm.routing.project_prefill_pair(%width, %experts, %token0, %token1, %active1, %input, %router, %lg0, %lg1) : (index, index, index, index, i1, buffer, buffer, buffer, buffer)
+    func.call @llm.routing.sigmoid_select(%tokens, %token0, %experts, %top, %scale, %biased, %lg0, %bias, %ids, %weights) : (index, index, index, index, f32, i1, buffer, buffer, buffer, buffer)
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    scf.if %active1 {
+      func.call @llm.routing.sigmoid_select(%tokens, %token1, %experts, %top, %scale, %biased, %lg1, %bias, %ids, %weights) : (index, index, index, index, f32, i1, buffer, buffer, buffer, buffer)
+    } else {
+      func.call @llm.routing.clear_pair_token(%token1, %top, %ids, %weights) : (index, index, buffer, buffer)
+    }
+  } else {
+    func.call @llm.routing.clear_pair_token(%token0, %top, %ids, %weights) : (index, index, buffer, buffer)
+    func.call @llm.routing.clear_pair_token(%token1, %top, %ids, %weights) : (index, index, buffer, buffer)
+  }
+  kernel.return
+}

@@ -1,0 +1,510 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Licensed under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// Protocol-independent bounded UTF-8 strings and native JSON field access.
+func.decl import("json") @members(%json: buffer) -> (buffer, i32, i64)
+
+func.decl import("json") @unescape(%source: buffer, %offset: i64, %length: i64, %target: buffer, %target_offset: i64) -> (i64)
+
+global.rodata.def @text.empty = bytes("")
+
+func.def public inline @text.equal(%a: buffer, %b: buffer) -> (i1) {
+  %a_length = buffer.length %a
+  %b_length = buffer.length %b
+  %same_length = index.cmp eq, %a_length, %b_length : offset
+  %same = scf.if %same_length -> (i1) {
+    %zero = index.constant 0 : offset
+    %compared = buffer.compare %a[%zero], %b[%zero], %a_length
+    %equal = scalar.constant 0 : i32
+    %matches = scalar.cmpi eq, %compared, %equal : i32
+    scf.yield %matches : i1
+  } else {
+    %false = scalar.constant 0 : i1
+    scf.yield %false : i1
+  }
+  func.return %same : i1
+}
+
+func.def public inline @text.range(%text: buffer, %begin: i64, %length: i64) -> (buffer) {
+  %bounded_begin = scalar.assume %begin [range(%begin, 0, 9223372036854775807)] : i64
+  %bounded_length = scalar.assume %length [range(%length, 0, 9223372036854775807)] : i64
+  %start = index.cast %bounded_begin : i64 to offset
+  %size = index.cast %bounded_length : i64 to offset
+  %zero = index.constant 0 : offset
+  %result = buffer.alloca<private> align(1) %size : buffer
+  buffer.copy %text[%start], %result[%zero], %size
+  func.return %result : buffer
+}
+
+func.def public inline @text.join8(%a: buffer, %b: buffer, %c: buffer, %d: buffer, %e: buffer, %f: buffer, %g: buffer, %h: buffer) -> (buffer) {
+  %a_size = buffer.length %a
+  %b_size = buffer.length %b
+  %c_size = buffer.length %c
+  %d_size = buffer.length %d
+  %e_size = buffer.length %e
+  %f_size = buffer.length %f
+  %g_size = buffer.length %g
+  %h_size = buffer.length %h
+  %ab = index.add %a_size, %b_size : offset
+  %abc = index.add %ab, %c_size : offset
+  %abcd = index.add %abc, %d_size : offset
+  %abcde = index.add %abcd, %e_size : offset
+  %abcdef = index.add %abcde, %f_size : offset
+  %abcdefg = index.add %abcdef, %g_size : offset
+  %size = index.add %abcdefg, %h_size : offset
+  %output = func.call @text.join8_extent(%size, %a, %b, %c, %d, %e, %f, %g, %h) : (offset, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer) -> (buffer)
+  func.return %output : buffer
+}
+
+// Allocation/copy shared by ordinary join8 and the checked renderer bundle.
+// The caller proves size equals the sum of these immutable buffer lengths.
+func.def public inline @text.join8_extent(%size: offset, %a: buffer, %b: buffer, %c: buffer, %d: buffer, %e: buffer, %f: buffer, %g: buffer, %h: buffer) -> (buffer) {
+  %a_size = buffer.length %a
+  %b_size = buffer.length %b
+  %c_size = buffer.length %c
+  %d_size = buffer.length %d
+  %e_size = buffer.length %e
+  %f_size = buffer.length %f
+  %g_size = buffer.length %g
+  %h_size = buffer.length %h
+  %ab = index.add %a_size, %b_size : offset
+  %abc = index.add %ab, %c_size : offset
+  %abcd = index.add %abc, %d_size : offset
+  %abcde = index.add %abcd, %e_size : offset
+  %abcdef = index.add %abcde, %f_size : offset
+  %abcdefg = index.add %abcdef, %g_size : offset
+  %output = buffer.alloca<private> align(1) %size : buffer
+  %zero = index.constant 0 : offset
+  buffer.copy %a[%zero], %output[%zero], %a_size
+  buffer.copy %b[%zero], %output[%a_size], %b_size
+  buffer.copy %c[%zero], %output[%ab], %c_size
+  buffer.copy %d[%zero], %output[%abc], %d_size
+  buffer.copy %e[%zero], %output[%abcd], %e_size
+  buffer.copy %f[%zero], %output[%abcde], %f_size
+  buffer.copy %g[%zero], %output[%abcdef], %g_size
+  buffer.copy %h[%zero], %output[%abcdefg], %h_size
+  func.return %output : buffer
+}
+
+func.def public @text.append(%output: buffer, %position: offset, %text: buffer) -> (offset) {
+  %zero = index.constant 0 : offset
+  %length = buffer.length %text
+  buffer.copy %text[%zero], %output[%position], %length
+  %end = index.add %position, %length : offset
+  func.return %end : offset
+}
+
+func.def public inline @text.decode(%source: buffer, %begin: i64, %length: i64) -> (buffer) {
+  %zero = index.constant 0 : offset
+  %zero64 = scalar.constant 0 : i64
+  %bounded = scalar.assume %length [range(%length, 0, 9223372036854775807)] : i64
+  %capacity = index.cast %bounded : i64 to offset
+  %storage = buffer.alloca<private> align(1) %capacity : buffer
+  %used = func.call @unescape(%source, %begin, %length, %storage, %zero64) : (buffer, i64, i64, buffer, i64) -> (i64)
+  %used_bounded = scalar.assume %used [range(%used, 0, 9223372036854775807)] : i64
+  %bytes = index.cast %used_bounded : i64 to offset
+  %result = buffer.alloca<private> align(1) %bytes : buffer
+  buffer.copy %storage[%zero], %result[%zero], %bytes
+  func.return %result : buffer
+}
+
+// Native JSON member spans exclude quotes and retain escape bytes.
+func.def inline @text.has_escape(%source: buffer, %begin: offset, %size: offset) -> (i1) {
+  %end = index.add %begin, %size : offset
+  %one = index.constant 1 : offset
+  %false = scalar.constant false : i1
+  %slash = scalar.constant 92 : i32
+  %position, %escaped = scf.while(%position = %begin : offset, %escaped = %false : i1) -> (offset, i1) {
+    %in_span = index.cmp ult, %position, %end : offset
+    %ordinary = scalar.cmpi eq, %escaped, %false : i1
+    %more = scalar.andi %in_span, %ordinary : i1
+    scf.condition %more, %position, %escaped : i1, offset, i1
+  } do(%position: offset, %escaped: i1) {
+    %byte = buffer.load.i8.u %source[%position]
+    %escape = scalar.cmpi eq, %byte, %slash : i32
+    %next = index.add %position, %one : offset
+    scf.yield %next, %escape : offset, i1
+  }
+  func.return %escaped : i1
+}
+
+func.def public @text.decode_json_span(%source: buffer, %begin: i64, %length: i64) -> (buffer) {
+  %bounded_begin = scalar.assume %begin [range(%begin, 0, 9223372036854775807)] : i64
+  %bounded_length = scalar.assume %length [range(%length, 0, 9223372036854775807)] : i64
+  %start = index.cast %bounded_begin : i64 to offset
+  %size = index.cast %bounded_length : i64 to offset
+  %escaped = func.call @text.has_escape(%source, %start, %size) : (buffer, offset, offset) -> (i1)
+  %result = scf.if %escaped -> (buffer) {
+    %decoded = func.call @text.decode(%source, %begin, %length) : (buffer, i64, i64) -> (buffer)
+    scf.yield %decoded : buffer
+  } else {
+    %raw = func.call @text.range(%source, %begin, %length) : (buffer, i64, i64) -> (buffer)
+    scf.yield %raw : buffer
+  }
+  func.return %result : buffer
+}
+
+// json.members admits syntactic Unicode escapes. Check escaped names in
+// source order so even an unmatched lone surrogate still fails as before.
+func.def @text.validate_lookup_keys(%json: buffer, %members: buffer, %count_value: i64) {
+  %origin = index.constant 0 : offset
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %zero64 = scalar.constant 0 : i64
+  %bounded = scalar.assume %count_value [range(%count_value, 0, 2147483647)] : i64
+  %count = index.cast %bounded : i64 to index
+  %records = buffer.view %members[%origin] : buffer -> view<[%count]x5xi64>
+  scf.for %i = [%zero to %count step %one] {
+    %begin = view.load %records[%i, 0] : view<[%count]x5xi64> -> i64
+    %length = view.load %records[%i, 1] : view<[%count]x5xi64> -> i64
+    %bounded_begin = scalar.assume %begin [range(%begin, 0, 9223372036854775807)] : i64
+    %bounded_length = scalar.assume %length [range(%length, 0, 9223372036854775807)] : i64
+    %start = index.cast %bounded_begin : i64 to offset
+    %size = index.cast %bounded_length : i64 to offset
+    %escaped = func.call @text.has_escape(%json, %start, %size) : (buffer, offset, offset) -> (i1)
+    scf.if %escaped {
+      %storage = buffer.alloca<private> align(1) %size : buffer
+      %used = func.call @unescape(%json, %begin, %length, %storage, %zero64) : (buffer, i64, i64, buffer, i64) -> (i64)
+    }
+  }
+  func.return
+}
+
+func.def public inline @text.lookup_key_equal(%json: buffer, %begin: i64, %length: i64, %key: buffer) -> (i1) {
+  %bounded_begin = scalar.assume %begin [range(%begin, 0, 9223372036854775807)] : i64
+  %bounded_length = scalar.assume %length [range(%length, 0, 9223372036854775807)] : i64
+  %start = index.cast %bounded_begin : i64 to offset
+  %size = index.cast %bounded_length : i64 to offset
+  %escaped = func.call @text.has_escape(%json, %start, %size) : (buffer, offset, offset) -> (i1)
+  %matches = scf.if %escaped -> (i1) {
+    %decoded = func.call @text.decode(%json, %begin, %length) : (buffer, i64, i64) -> (buffer)
+    %equal = func.call @text.equal(%decoded, %key) : (buffer, buffer) -> (i1)
+    scf.yield %equal : i1
+  } else {
+    %key_size = buffer.length %key
+    %same_size = index.cmp eq, %size, %key_size : offset
+    %equal = scf.if %same_size -> (i1) {
+      %origin = index.constant 0 : offset
+      %cmp = buffer.compare %json[%start], %key[%origin], %size
+      %zero32 = scalar.constant 0 : i32
+      %same = scalar.cmpi eq, %cmp, %zero32 : i32
+      scf.yield %same : i1
+    } else {
+      %false = scalar.constant false : i1
+      scf.yield %false : i1
+    }
+    scf.yield %equal : i1
+  }
+  func.return %matches : i1
+}
+
+// The caller retains the exact immutable source and its native member table.
+func.def public inline @text.lookup_members_span(%json: buffer, %members: buffer, %count_value: i64, %key: buffer) -> (i64, i64, i64, i1) {
+  %origin = index.constant 0 : offset
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %zero64 = scalar.constant 0 : i64
+  %false = scalar.constant false : i1
+  %bounded = scalar.assume %count_value [range(%count_value, 0, 2147483647)] : i64
+  %count = index.cast %bounded : i64 to index
+  %records = buffer.view %members[%origin] : buffer -> view<[%count]x5xi64>
+  func.call @text.validate_lookup_keys(%json, %members, %count_value) : (buffer, buffer, i64)
+  %row, %found = scf.while(%remaining = %count : index, %found = %false : i1) -> (index, i1) {
+    %available = index.cmp ugt, %remaining, %zero : index
+    %absent = scalar.cmpi eq, %found, %false : i1
+    %more = scalar.andi %available, %absent : i1
+    scf.condition %more, %remaining, %found : i1, index, i1
+  } do(%remaining: index, %found: i1) {
+    %row = index.sub %remaining, %one : index
+    %i = index.assume %row [range(%row, 0, 2147483646), lt(%row, %count)] : index
+    %kb = view.load %records[%i, 0] : view<[%count]x5xi64> -> i64
+    %kl = view.load %records[%i, 1] : view<[%count]x5xi64> -> i64
+    %matches = func.call @text.lookup_key_equal(%json, %kb, %kl, %key) : (buffer, i64, i64, buffer) -> (i1)
+    scf.yield %row, %matches : index, i1
+  }
+  %begin, %length, %kind = scf.if %found -> (i64, i64, i64) {
+    %i = index.assume %row [range(%row, 0, 2147483646), lt(%row, %count)] : index
+    %value_begin = view.load %records[%i, 2] : view<[%count]x5xi64> -> i64
+    %value_length = view.load %records[%i, 3] : view<[%count]x5xi64> -> i64
+    %value_kind = view.load %records[%i, 4] : view<[%count]x5xi64> -> i64
+    scf.yield %value_begin, %value_length, %value_kind : i64, i64, i64
+  } else {
+    scf.yield %zero64, %zero64, %zero64 : i64, i64, i64
+  }
+  func.return %begin, %length, %kind, %found : i64, i64, i64, i1
+}
+
+func.def public inline @text.lookup_members(%json: buffer, %members: buffer, %count: i64, %key: buffer) -> (buffer, i64, i1) {
+  %begin, %length, %kind, %found = func.call @text.lookup_members_span(%json, %members, %count, %key) : (buffer, buffer, i64, buffer) -> (i64, i64, i64, i1)
+  %raw = scf.if %found -> (buffer) {
+    %value = func.call @text.range(%json, %begin, %length) : (buffer, i64, i64) -> (buffer)
+    scf.yield %value : buffer
+  } else {
+    %empty = global.load @text.empty : buffer
+    scf.yield %empty : buffer
+  }
+  func.return %raw, %kind, %found : buffer, i64, i1
+}
+
+func.def public inline @text.lookup(%json: buffer, %key: buffer) -> (buffer, i64, i1) {
+  %members, %type, %count = func.call @members(%json) : (buffer) -> (buffer, i32, i64)
+  %value, %kind, %found = func.call @text.lookup_members(%json, %members, %count, %key) : (buffer, buffer, i64, buffer) -> (buffer, i64, i1)
+  func.return %value, %kind, %found : buffer, i64, i1
+}
+
+func.def public inline @text.string(%json: buffer, %key: buffer) -> (buffer, i1) {
+  %members, %type, %count = func.call @members(%json) : (buffer) -> (buffer, i32, i64)
+  %begin, %length, %kind, %found = func.call @text.lookup_members_span(%json, %members, %count, %key) : (buffer, buffer, i64, buffer) -> (i64, i64, i64, i1)
+  %zero64 = scalar.constant 0 : i64
+  %string = scalar.cmpi eq, %kind, %zero64 : i64
+  %present = scalar.andi %found, %string : i1
+  %result = scf.if %present -> (buffer) {
+    %decoded = func.call @text.decode_json_span(%json, %begin, %length) : (buffer, i64, i64) -> (buffer)
+    scf.yield %decoded : buffer
+  } else {
+    %empty = global.load @text.empty : buffer
+    scf.yield %empty : buffer
+  }
+  func.return %result, %present : buffer, i1
+}
+
+func.def public inline @text.at(%text: buffer, %position: offset, %marker: buffer) -> (i1) {
+  %zero = index.constant 0 : offset
+  %length = buffer.length %text
+  %size = buffer.length %marker
+  %in_range = index.cmp ule, %position, %length : offset
+  %result = scf.if %in_range -> (i1) {
+    %remaining = index.sub %length, %position : offset
+    %fits = index.cmp ule, %size, %remaining : offset
+    %matched = scf.if %fits -> (i1) {
+      %cmp = buffer.compare %text[%position], %marker[%zero], %size
+      %zero32 = scalar.constant 0 : i32
+      %equal = scalar.cmpi eq, %cmp, %zero32 : i32
+      scf.yield %equal : i1
+    } else {
+      %false = scalar.constant false : i1
+      scf.yield %false : i1
+    }
+    scf.yield %matched : i1
+  } else {
+    %false = scalar.constant false : i1
+    scf.yield %false : i1
+  }
+  func.return %result : i1
+}
+
+func.def @text.space_width(%text: buffer, %position: offset, %end: offset) -> (offset) {
+  %zero = index.constant 0 : offset
+  %one = index.constant 1 : offset
+  %two = index.constant 2 : offset
+  %three = index.constant 3 : offset
+  %b0 = buffer.load.i8.u %text[%position]
+  %c9 = scalar.constant 9 : i32
+  %c13 = scalar.constant 13 : i32
+  %c28 = scalar.constant 28 : i32
+  %c32 = scalar.constant 32 : i32
+  %lo = scalar.cmpi uge, %b0, %c9 : i32
+  %hi = scalar.cmpi ule, %b0, %c13 : i32
+  %tab = scalar.andi %lo, %hi : i1
+  %lo2 = scalar.cmpi uge, %b0, %c28 : i32
+  %hi2 = scalar.cmpi ule, %b0, %c32 : i32
+  %ascii2 = scalar.andi %lo2, %hi2 : i1
+  %ascii = scalar.ori %tab, %ascii2 : i1
+  %width = scf.if %ascii -> (offset) {
+    scf.yield %one : offset
+  } else {
+    %remaining = index.sub %end, %position : offset
+    %has_two = index.cmp uge, %remaining, %two : offset
+    %multibyte = scf.if %has_two -> (offset) {
+      %p1 = index.add %position, %one : offset
+      %b1 = buffer.load.i8.u %text[%p1]
+      %c194 = scalar.constant 194 : i32
+      %c133 = scalar.constant 133 : i32
+      %c160 = scalar.constant 160 : i32
+      %lead = scalar.cmpi eq, %b0, %c194 : i32
+      %nel = scalar.cmpi eq, %b1, %c133 : i32
+      %nbsp = scalar.cmpi eq, %b1, %c160 : i32
+      %tail = scalar.ori %nel, %nbsp : i1
+      %two_space = scalar.andi %lead, %tail : i1
+      %two_result = scf.if %two_space -> (offset) {
+        scf.yield %two : offset
+      } else {
+        %has_three = index.cmp uge, %remaining, %three : offset
+        %three_result = scf.if %has_three -> (offset) {
+          %p2 = index.add %position, %two : offset
+          %b2 = buffer.load.i8.u %text[%p2]
+          %c128 = scalar.constant 128 : i32
+          %c129 = scalar.constant 129 : i32
+          %c138 = scalar.constant 138 : i32
+          %c154 = scalar.constant 154 : i32
+          %c159 = scalar.constant 159 : i32
+          %c168 = scalar.constant 168 : i32
+          %c169 = scalar.constant 169 : i32
+          %c175 = scalar.constant 175 : i32
+          %c225 = scalar.constant 225 : i32
+          %c226 = scalar.constant 226 : i32
+          %c227 = scalar.constant 227 : i32
+          %a0 = scalar.cmpi eq, %b0, %c225 : i32
+          %a1 = scalar.cmpi eq, %b1, %c154 : i32
+          %a2 = scalar.cmpi eq, %b2, %c128 : i32
+          %aa = scalar.andi %a0, %a1 : i1
+          %a = scalar.andi %aa, %a2 : i1
+          %b0ok = scalar.cmpi eq, %b0, %c226 : i32
+          %b1ok = scalar.cmpi eq, %b1, %c128 : i32
+          %runlo = scalar.cmpi uge, %b2, %c128 : i32
+          %runhi = scalar.cmpi ule, %b2, %c138 : i32
+          %run = scalar.andi %runlo, %runhi : i1
+          %line = scalar.cmpi eq, %b2, %c168 : i32
+          %paragraph = scalar.cmpi eq, %b2, %c169 : i32
+          %narrow = scalar.cmpi eq, %b2, %c175 : i32
+          %lp = scalar.ori %line, %paragraph : i1
+          %r0 = scalar.ori %run, %lp : i1
+          %r1 = scalar.ori %r0, %narrow : i1
+          %bb = scalar.andi %b0ok, %b1ok : i1
+          %b = scalar.andi %bb, %r1 : i1
+          %c1ok = scalar.cmpi eq, %b1, %c129 : i32
+          %c2ok = scalar.cmpi eq, %b2, %c159 : i32
+          %cc = scalar.andi %b0ok, %c1ok : i1
+          %c = scalar.andi %cc, %c2ok : i1
+          %d0ok = scalar.cmpi eq, %b0, %c227 : i32
+          %dd = scalar.andi %d0ok, %b1ok : i1
+          %d = scalar.andi %dd, %a2 : i1
+          %ab = scalar.ori %a, %b : i1
+          %cd = scalar.ori %c, %d : i1
+          %match = scalar.ori %ab, %cd : i1
+          %result = scf.select %match, %three, %zero : offset
+          scf.yield %result : offset
+        } else {
+          scf.yield %zero : offset
+        }
+        scf.yield %three_result : offset
+      }
+      scf.yield %two_result : offset
+    } else {
+      scf.yield %zero : offset
+    }
+    scf.yield %multibyte : offset
+  }
+  func.return %width : offset
+}
+
+// Caller supplies an existing UTF8 character position before end. Share the
+// Unicode whitespace table with finite string operations without copying it.
+func.def public @text.whitespace_width(%text: buffer, %position: offset, %end: offset) -> (offset) {
+  %width = func.call @text.space_width(%text, %position, %end) : (buffer, offset, offset) -> (offset)
+  func.return %width : offset
+}
+
+func.def public inline @text.trim(%text: buffer) -> (buffer) {
+  %zero = index.constant 0 : offset
+  %one = index.constant 1 : offset
+  %length = buffer.length %text
+  %begin = scf.while(%position = %zero : offset) -> (offset) {
+    %active = index.cmp ult, %position, %length : offset
+    %width = scf.if %active -> (offset) {
+      %width = func.call @text.space_width(%text, %position, %length) : (buffer, offset, offset) -> (offset)
+      scf.yield %width : offset
+    } else {
+      scf.yield %zero : offset
+    }
+    %space = index.cmp ne, %width, %zero : offset
+    scf.condition %space, %position : i1, offset
+  } do(%position: offset) {
+    %width = func.call @text.space_width(%text, %position, %length) : (buffer, offset, offset) -> (offset)
+    %next = index.add %position, %width : offset
+    scf.yield %next : offset
+  }
+  %position, %end = scf.while(%position = %begin : offset, %end = %begin : offset) -> (offset, offset) {
+    %active = index.cmp ult, %position, %length : offset
+    scf.condition %active, %position, %end : i1, offset, offset
+  } do(%position: offset, %end: offset) {
+    %width = func.call @text.space_width(%text, %position, %length) : (buffer, offset, offset) -> (offset)
+    %space = index.cmp ne, %width, %zero : offset
+    %step = scf.select %space, %width, %one : offset
+    %next = index.add %position, %step : offset
+    %next_end = scf.select %space, %end, %next : offset
+    scf.yield %next, %next_end : offset, offset
+  }
+  %size = index.sub %end, %begin : offset
+  %result = buffer.alloca<private> align(1) %size : buffer
+  buffer.copy %text[%begin], %result[%zero], %size
+  func.return %result : buffer
+}
+
+// Strip only LF at selected ends; preserve spaces, tabs and every UTF8 byte.
+func.def public @text.trim_lf(%text: buffer, %left: i1, %right: i1) -> (buffer) {
+  %zero = index.constant 0 : offset
+  %one = index.constant 1 : offset
+  %size = buffer.length %text
+  %false = scalar.constant false : i1
+  %lf = scalar.constant 10 : i32
+  %begin = scf.while(%p = %zero : offset) -> (offset) {
+    %has = index.cmp ult, %p, %size : offset
+    %active = scalar.andi %has, %left : i1
+    %advance = scf.if %active -> (i1) {
+      %byte = buffer.load.i8.u %text[%p]
+      %match = scalar.cmpi eq, %byte, %lf : i32
+      scf.yield %match : i1
+    } else {
+      scf.yield %false : i1
+    }
+    scf.condition %advance, %p : i1, offset
+  } do(%p: offset) {
+    %next = index.add %p, %one : offset
+    scf.yield %next : offset
+  }
+  %end = scf.while(%p = %size : offset) -> (offset) {
+    %has = index.cmp ugt, %p, %begin : offset
+    %active = scalar.andi %has, %right : i1
+    %advance = scf.if %active -> (i1) {
+      %at = index.sub %p, %one : offset
+      %byte = buffer.load.i8.u %text[%at]
+      %match = scalar.cmpi eq, %byte, %lf : i32
+      scf.yield %match : i1
+    } else {
+      scf.yield %false : i1
+    }
+    scf.condition %advance, %p : i1, offset
+  } do(%p: offset) {
+    %next = index.sub %p, %one : offset
+    scf.yield %next : offset
+  }
+  %size_out = index.sub %end, %begin : offset
+  %start64 = index.cast %begin : offset to i64
+  %size64 = index.cast %size_out : offset to i64
+  %result = func.call @text.range(%text, %start64, %size64) : (buffer, i64, i64) -> (buffer)
+  func.return %result : buffer
+}
+
+// Shared bounded delimiter search and end-offset slicing.
+func.def public @text.find(%text: buffer, %start: offset, %marker: buffer) -> (offset, i1) {
+  %length = buffer.length %text
+  %one = index.constant 1 : offset
+  %p = scf.while(%p = %start : offset) -> (offset) {
+    %has = index.cmp ult, %p, %length : offset
+    %advance = scf.if %has -> (i1) {
+      %found = func.call @text.at(%text, %p, %marker) : (buffer, offset, buffer) -> (i1)
+      %false = scalar.constant false : i1
+      %more = scalar.cmpi eq, %found, %false : i1
+      scf.yield %more : i1
+    } else {
+      %false = scalar.constant false : i1
+      scf.yield %false : i1
+    }
+    scf.condition %advance, %p : i1, offset
+  } do(%p: offset) {
+    %next = index.add %p, %one : offset
+    scf.yield %next : offset
+  }
+  %found = index.cmp ult, %p, %length : offset
+  func.return %p, %found : offset, i1
+}
+
+func.def public inline @text.slice(%text: buffer, %begin: offset, %end: offset) -> (buffer) {
+  %length = index.sub %end, %begin : offset
+  %b = index.cast %begin : offset to i64
+  %n = index.cast %length : offset to i64
+  %result = func.call @text.range(%text, %b, %n) : (buffer, i64, i64) -> (buffer)
+  func.return %result : buffer
+}

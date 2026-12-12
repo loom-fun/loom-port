@@ -1,0 +1,49 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+# Shared build rules are loaded by Loom Port's native packages.
+load("@hrx_system//build_tools/bazel:cc.bzl", "cc_binary")
+load("@rules_python//python:defs.bzl", "py_test")
+
+exports_files(glob(["*.bzl"]))
+
+exports_files([
+    "release_tools.py",
+])
+
+py_test(
+    name = "python_packaging_test",
+    srcs = [
+        "python_packaging_support.py",
+        "python_packaging_test.py",
+    ],
+)
+
+py_test(
+    name = "release_tools_test",
+    srcs = [
+        "release_tools.py",
+        "release_tools_test.py",
+    ],
+)
+
+exports_files([
+    "patches/hrx-command-compile-cache.patch",
+    "patches/hrx-unreachable-low-calls.patch",
+    "patches/hrx-wide-ssa-encoding.patch",
+    "patches/hrx-prepare-memory-limit.patch",
+    "patches/hrx-text-optional-storage.patch",
+])
+
+cc_binary(
+    name = "pack_loom_assets",
+    srcs = ["pack_loom_assets.cc"],
+    cxxopts = [
+        "-std=c++17",
+        "-fexceptions",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//lib/loom:asset_bundle_format",
+        "@zstd",
+    ],
+)

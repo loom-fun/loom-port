@@ -1,0 +1,11 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "implementation_sources",
+    srcs = [
+        "//lib/programs/decoder:routed_ffn.loom",
+        "//lib/kernels/publication:epoch_two_stops.loom",
+    ],
+)

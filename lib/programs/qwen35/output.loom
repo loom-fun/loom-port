@@ -1,0 +1,96 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Curated ordinary Qwen0.8B closure from the legacy pipeline at0aed77a.
+template.decl @llm.projection.pack_input(%policy: index, %launch_rows: index, %row_capacity: index, %input_width: index, %row_origin: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %input: buffer, %packed: buffer)
+
+template.decl @llm.projection.project_packed(%policy: index, %weight_tag: index, %launch_rows: index, %row_capacity: index, %input_width: index, %output_width: index, %weight_bytes: index, %row_origin: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %packed: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer)
+
+config.decl @loom_port.model.tie_word_embeddings : index
+
+config.decl @qwen.model.argmax_partial_row_bytes : index
+
+config.decl @qwen.model.logits_row_bytes : index
+
+config.decl @loom_port.model.output_weight_bytes : index
+
+config.decl @loom_port.model.output_tag : index
+
+config.decl @qwen.model.hidden_q8_row_bytes : index
+
+config.decl @loom_port.model.vocabulary_size : index
+
+config.decl @qwen.model.hidden_row_bytes : index
+
+config.decl @loom_port.model.hidden_size : index
+
+config.decl @loom_port.model.rms_epsilon : f32
+
+config.decl @ggml.linear_q6k_q8_1_x4.token_capacity : index
+
+config.decl @ggml.linear_q6k_q8_1_x4.output_capacity : index
+
+template.decl @qwen38.rmsnorm_f32.row(%input_row_count: index, %input_row: index, %output_origin: offset, %epsilon: f32, %input: buffer, %weight: buffer, %output: buffer)
+
+kernel.decl @qwen38_greedy_argmax_partial_rows_f32(%token_count0$42: index, %output_size$43: index) launch(%token_count0$44: index, %output_size$45: index, %logits: buffer, %partial_logits: buffer, %partial_token_ids: buffer)
+
+kernel.decl @qwen38_greedy_argmax_reduce_rows_f32(%token_count0$49: index, %output_size$50: index) launch(%token_count0$51: index, %output_size$52: index, %partial_logits: buffer, %partial_token_ids: buffer, %token_ids: buffer)
+
+kernel.decl @ggml_quantize_q8_1_x4_f32(%rows$56: index, %width$57: index) launch(%rows$58: index, %width$59: index, %input: buffer, %output: buffer)
+
+kernel.decl @qwen38_output_normalize_q8() launch(%epoch: buffer, %epsilon: f32, %input: buffer, %weight: buffer, %output: buffer)
+
+kernel.decl @qwen38_output_normalize_spans(%output_capacity: index) launch(%epoch: buffer, %epsilon: f32, %input: buffer, %weight: buffer, %output: buffer)
+
+// One private row retains the selected ordinal and canonical per-format arithmetic.
+// Selected capacity remains1; the epoch owns all public output publication.
+command.def @loom_port.qwen.head(%token_capacity: index, %output_capacity: index) launch(%parameters: buffer, %residual: buffer, %epoch: buffer, %selected_ids: buffer) where [range(%token_capacity, 1, 512), range(%output_capacity, 1, 1)] {
+  %one = index.constant 1 : index
+  %hidden = config.get @loom_port.model.hidden_size : index
+  %vocab = config.get @loom_port.model.vocabulary_size : index
+  %origin = index.constant 0 : offset
+  %hidden_row = config.get @qwen.model.hidden_row_bytes : index
+  %q8_row = config.get @qwen.model.hidden_q8_row_bytes : index
+  %logits_row = config.get @qwen.model.logits_row_bytes : index
+  %partial_row = config.get @qwen.model.argmax_partial_row_bytes : index
+  %norm_bytes = index.cast %hidden_row : index to offset
+  %q8_bytes = index.cast %q8_row : index to offset
+  %logit_bytes = index.cast %logits_row : index to offset
+  %partial_bytes = index.cast %partial_row : index to offset
+  %q8 = buffer.alloca<global> align(256) %q8_bytes : buffer
+  %logits = buffer.alloca<global> align(256) %logit_bytes : buffer
+  %partial_logits = buffer.alloca<global> align(256) %partial_bytes : buffer
+  %partial_ids = buffer.alloca<global> align(256) %partial_bytes : buffer
+  %epsilon = config.get @loom_port.model.rms_epsilon : f32
+  %gamma = command.parameter %parameters, "output_norm.weight" : view<[%hidden]xf32>
+  %output_bytes = config.get @loom_port.model.output_weight_bytes : index
+  %tie = config.get @loom_port.model.tie_word_embeddings : index
+  %zero = index.constant 0 : index
+  %tied = index.cmp ne, %tie, %zero : index
+  %weight = scf.if %tied -> (view<[%output_bytes]xi8>) {
+    %shared = command.parameter %parameters, "token_embd.weight" : view<[%output_bytes]xi8>
+    scf.yield %shared : view<[%output_bytes]xi8>
+  } else {
+    %separate = command.parameter %parameters, "output.weight" : view<[%output_bytes]xi8>
+    scf.yield %separate : view<[%output_bytes]xi8>
+  }
+  %canonical = index.constant 1 : index
+  %fixed_count = scalar.constant 1 : i32
+  %limit = index.constant 8192 : index
+  %block = index.constant 128 : index
+  %remainder = index.rem %hidden, %block : index
+  %aligned = index.cmp eq, %remainder, %zero : index
+  %bounded = index.cmp ule, %hidden, %limit : index
+  %fused = scalar.andi %aligned, %bounded : i1
+  scf.if %fused {
+    kernel.launch @qwen38_output_normalize_q8(%epoch, %epsilon, %residual, %gamma, %q8) : (buffer, f32, buffer, view<[%hidden]xf32>, buffer)
+  } else {
+    %normalized = buffer.alloca<global> align(256) %norm_bytes : buffer
+    kernel.launch @qwen38_output_normalize_spans[%one](%epoch, %epsilon, %residual, %gamma, %normalized) : [index](buffer, f32, buffer, view<[%hidden]xf32>, buffer)
+    template.apply<@llm.projection.pack_input>(%canonical, %one, %one, %hidden, %zero, %fixed_count, %origin, %epoch, %normalized, %q8) : (index, index, index, index, index, i32, offset, buffer, buffer, buffer)
+  }
+  %output_tag = config.get @loom_port.model.output_tag : index
+  template.apply<@llm.projection.project_packed>(%canonical, %output_tag, %one, %one, %hidden, %vocab, %output_bytes, %zero, %fixed_count, %origin, %epoch, %q8, %weight, %logits) : (index, index, index, index, index, index, index, index, i32, offset, buffer, buffer, view<[%output_bytes]xi8>, buffer)
+  kernel.launch @qwen38_greedy_argmax_partial_rows_f32[%one, %vocab](%one, %vocab, %logits, %partial_logits, %partial_ids) : [index, index](index, index, buffer, buffer, buffer)
+  kernel.launch @qwen38_greedy_argmax_reduce_rows_f32[%one, %vocab](%one, %vocab, %partial_logits, %partial_ids, %selected_ids) : [index, index](index, index, buffer, buffer, buffer)
+  command.return
+}

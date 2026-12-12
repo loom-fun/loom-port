@@ -1,0 +1,1158 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE", "loom_checks", "loom_provider_checks")
+
+package(default_visibility = ["//visibility:public"])
+
+# Sparse independent anchors and repeat-safe public selected-expert replay.
+[genrule(
+    name = "subject_" + stage + "_c" + str(capacity) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "subjects.py",
+    ],
+    outs = ["subject_" + stage + "_c" + str(capacity) + ".loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location subjects.py) $(location fixtures.py) $@ " + stage + " " + str(capacity),
+) for stage in [
+    "selected",
+    "down",
+    "router",
+] for capacity in [
+    1,
+    17,
+]]
+
+[loom_checks(
+    name = "subject_" + stage + "_c" + str(capacity),
+    checks = [":subject_" + stage + "_c" + str(capacity) + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+    tags = ["manual"],
+) for stage in [
+    "selected",
+    "down",
+    "router",
+] for capacity in [
+    1,
+    17,
+]]
+
+filegroup(
+    name = "real_weight_generator",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "real_weight_fixtures.py",
+    ],
+)
+
+# Actual immutable inputs are supplied externally; these are the same public
+# production/observer providers used by the bounded maintained checks below.
+[loom_merge(
+    name = "real_weight_provider_" + format,
+    testonly = True,
+    srcs = [
+        ":observed_stages",
+        "//lib/kernels/decoder:implementation_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/programs/ffn:rms_routed_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/kernels/projection:f32_rows.loom",
+        "//lib/programs/projection:prepared_rows_sources",
+        "//lib/programs/projection/testing:fixture_config.loom",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+# The family adapter and these checks call the same production composition.
+[genrule(
+    name = "rms_routed_c" + str(capacity) + "_q" + str(tag) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "rms_routed_fixtures.py",
+    ],
+    outs = ["rms_routed_c" + str(capacity) + "_q" + str(tag) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location rms_routed_fixtures.py) $(location fixtures.py) $@ " + str(capacity) + " " + str(tag),
+) for capacity in [
+    1,
+    8,
+    17,
+] for tag in [
+    12,
+    14,
+]]
+
+[loom_merge(
+    name = "rms_routed_provider_" + form,
+    testonly = True,
+    srcs = [
+        "//lib/kernels/decoder:implementation_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/ffn:rms_routed_sources",
+        "//lib/platforms/amdgpu/gfx11/experts:grouped_generic_sources",
+        "//lib/kernels/projection:all_sources",
+        "//lib/kernels/elementwise:geglu_row.loom",
+        "//lib/kernels/epoch:active_rows.loom",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/kernels/projection:block32_launch.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+genrule(
+    name = "observed_stages",
+    testonly = True,
+    srcs = [
+        "observe.py",
+        "//lib/kernels/routing:softmax_top8.loom",
+        "//lib/kernels/experts:indexed.loom",
+    ],
+    outs = ["observed_stages.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location observe.py) $(location //lib/kernels/routing:softmax_top8.loom) $(location //lib/kernels/experts:indexed.loom) $@",
+)
+
+# Semantic modules bound the pinned bytecode SSA width without duplicating
+# provider math. Each stage/capacity emits its existing scenario subset once.
+[genrule(
+    name = stage + "_c" + str(capacity) + "_fixtures",
+    testonly = True,
+    srcs = ["fixtures.py"],
+    outs = [stage + "_c" + str(capacity) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@ " + stage + " " + str(capacity),
+) for stage in [
+    "router",
+    "pack",
+    "combine",
+    "indexed",
+    "composition",
+] for capacity in [
+    1,
+    8,
+    16,
+    17,
+]]
+
+genrule(
+    name = "activation_fixtures",
+    testonly = True,
+    srcs = ["fixtures.py"],
+    outs = ["activation_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@ activation",
+)
+
+genrule(
+    name = "format_wire_fixtures",
+    testonly = True,
+    srcs = ["fixtures.py"],
+    outs = ["format_wire_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@ formats_wire",
+)
+
+_GATE_FORMATS = [
+    12,
+    13,
+    14,
+    8,
+]
+
+_DOWN_FORMATS = _GATE_FORMATS + [6]
+
+[genrule(
+    name = "format_pair_g" + str(gate) + "_u" + str(up) + "_fixtures",
+    testonly = True,
+    srcs = ["fixtures.py"],
+    outs = ["format_pair_g" + str(gate) + "_u" + str(up) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@ formats_pair " + str(gate) + " " + str(up),
+) for gate in _GATE_FORMATS for up in _GATE_FORMATS]
+
+[genrule(
+    name = "format_down_q" + str(tag) + "_fixtures",
+    testonly = True,
+    srcs = ["fixtures.py"],
+    outs = ["format_down_q" + str(tag) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@ formats_down " + str(tag),
+) for tag in _DOWN_FORMATS]
+
+_COMPOSITIONS = [
+    (13, 8, 14),
+    (14, 13, 8),
+    (8, 14, 6),
+    (12, 8, 13),
+]
+
+[genrule(
+    name = "format_composition_" + str(gate) + "_" + str(up) + "_" + str(down) + "_fixtures",
+    testonly = True,
+    srcs = ["fixtures.py"],
+    outs = ["format_composition_" + str(gate) + "_" + str(up) + "_" + str(down) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@ formats_composition " + str(gate) + " " + str(up) + " " + str(down),
+) for gate, up, down in _COMPOSITIONS]
+
+_TAIL_CASES = [
+    ("pair_g13_u8_c17", "formats_pair 13 8 17"),
+    ("down_q6_c17", "formats_down 6 17"),
+    ("composition_13_8_14_c17", "formats_composition 13 8 14 17"),
+]
+
+[genrule(
+    name = "format_" + name + "_fixtures",
+    testonly = True,
+    srcs = ["fixtures.py"],
+    outs = ["format_" + name + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@ " + arguments,
+) for name, arguments in _TAIL_CASES]
+
+loom_provider_checks(
+    name = "routed_activation",
+    checks = [":activation_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+    provider_srcs = [
+        ":observed_stages",
+        "//lib/platforms/amdgpu/gfx11/experts:grouped_generic_sources",
+        "//lib/kernels/projection:all_sources",
+        "//lib/kernels/elementwise:geglu_row.loom",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/kernels/projection:block32_launch.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+        "activation.loom",
+        "formats.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/ffn:direct_routed_sources",
+        "//lib/kernels/elementwise:decoder_residual.loom",
+        "//lib/kernels/elementwise:residual_row.loom",
+        "//lib/kernels/epoch:active_rows.loom",
+        "//lib/programs/ffn/testing:reset_bytes.loom",
+    ],
+)
+
+# Exercise the R8 route at active 64 and its R2 fallback with the same weights.
+genrule(
+    name = "indexed_r8_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "geometry_fixtures.py",
+    ],
+    outs = ["indexed_r8_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location geometry_fixtures.py) $(location fixtures.py) $@ composition 64 12 12 14 --shape=2048,768,128,8",
+)
+
+loom_provider_checks(
+    name = "indexed_r8",
+    args = ["--sanitizer=access"],
+    checks = [":indexed_r8_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    parity = True,
+    provider_name = "indexed_r8_provider",
+    provider_srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/experts:indexed_r8.loom",
+        "//lib/programs/ffn:direct_routed_sources",
+        "//lib/platforms/amdgpu/gfx11/experts:grouped_generic_sources",
+        "//lib/kernels/projection:all_sources",
+        "//lib/kernels/elementwise:geglu_row.loom",
+        "//lib/kernels/epoch:active_rows.loom",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/kernels/projection:block32_launch.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+    ],
+)
+
+cc_test(
+    name = "materialization_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["materialization_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        ":direct_routed",
+        ":direct_routed_text",
+    ],
+    linkstatic = True,
+    shard_count = 6,
+    deps = [
+        "//lib/loom_port/testing:prepared_linker_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+# Finite G1 geometry: reuse the existing independent pack/codec/oracle machinery.
+_G1_CASES = [
+    ("router_c1", "router 1"),
+    ("router_c17", "router 17"),
+    ("pack_c1", "pack 1"),
+    ("pack_c17", "pack 17"),
+    ("pair_c1", "pair 1 12 12"),
+    ("down_c1", "down 1 12"),
+] + [
+    (
+        "composition_" + str(gate) + "_" + str(up) + "_" + str(down),
+        "composition 1 " + str(gate) + " " + str(up) + " " + str(down),
+    )
+    for gate, up, down in _COMPOSITIONS
+] + [
+    ("id_bounds", "id_bounds 1 12"),
+    ("pair_c17", "pair 17 12 12"),
+    ("down_c17", "down 17 12"),
+    ("composition_c17", "composition 17 12 12 12"),
+    ("composition_c512", "composition 512 12 12 12"),
+]
+
+[genrule(
+    name = "g1_" + name + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "geometry_fixtures.py",
+    ],
+    outs = ["g1_" + name + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location geometry_fixtures.py) $(location fixtures.py) $@ " + arguments,
+) for name, arguments in _G1_CASES]
+
+exports_files(["fixtures.py"])
+
+# G2a: the same numerical helper bodies with72-group/28-group finite geometry.
+_G2A_CASES = [
+    ("router_c1", "router 1"),
+    ("router_c17", "router 17"),
+    ("pack_c1", "pack 1"),
+    ("pack_c17", "pack 17"),
+    ("combine_c17", "combine 17"),
+    ("pair_c1", "pair 1 12 12"),
+] + [
+    (
+        "down_q" + str(tag),
+        "down 1 " + str(tag),
+    )
+    for tag in [
+        8,
+        6,
+    ]
+] + [
+    (
+        "composition_" + str(gate) + "_" + str(up) + "_" + str(down),
+        "composition 1 " + str(gate) + " " + str(up) + " " + str(down),
+    )
+    for gate, up, down in [
+        (12, 12, 8),
+        (12, 14, 8),
+        (12, 14, 6),
+        (12, 13, 6),
+        (12, 12, 6),
+        (14, 8, 8),
+    ]
+] + [
+    ("id_bounds", "id_bounds 1 8"),
+    ("pair_c17", "pair 17 12 13"),
+    ("down_c17", "down 17 6"),
+    ("composition_c17", "composition 17 12 13 6"),
+]
+
+[genrule(
+    name = "g2a_" + name + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "geometry_fixtures.py",
+    ],
+    outs = ["g2a_" + name + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location geometry_fixtures.py) $(location fixtures.py) $@ " + arguments + " --g2a",
+) for name, arguments in _G2A_CASES]
+
+# Independent fixed-logit and projection-to-selection contracts remain separate.
+[genrule(
+    name = "sigmoid_" + policy + "_" + mode + "_c" + str(capacity) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "real_weight_fixtures.py",
+        "sigmoid_fixtures.py",
+    ],
+    outs = ["sigmoid_" + policy + "_" + mode + "_c" + str(capacity) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location sigmoid_fixtures.py) $(location fixtures.py) $(location real_weight_fixtures.py) $@ " + policy + " " + mode + " " + str(capacity),
+) for policy in [
+    "lfm",
+    "flint",
+    "laguna",
+] for mode in [
+    "fixed",
+    "projected",
+] for capacity in [
+    1,
+    17,
+    512,
+]]
+
+[loom_merge(
+    name = "sigmoid_provider_" + format,
+    testonly = True,
+    srcs = [
+        "//lib/kernels/projection:f32_rows.loom",
+        "sigmoid.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/ffn:routed_selection_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+cc_test(
+    name = "sigmoid_materialization_test",
+    size = "small",
+    srcs = ["sigmoid_materialization_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/ffn:routed_selection",
+        "//lib/programs/ffn:routed_selection_text",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:native_linking",
+        "//tools/model:gguf_catalog",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+genrule(
+    name = "sigmoid_clamp_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "real_weight_fixtures.py",
+        "sigmoid_fixtures.py",
+    ],
+    outs = ["sigmoid_clamp_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location sigmoid_fixtures.py) $(location fixtures.py) $(location real_weight_fixtures.py) $@ flint clamp 1",
+)
+
+loom_checks(
+    name = "sigmoid_clamp",
+    checks = [":sigmoid_clamp_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "sigmoid_provider",
+)
+
+# Finite selected-expert packets; routing policy remains a separate operation.
+_G2B_CASES = [
+    ("pack_c1", "pack 1"),
+    ("pack_c17", "pack 17"),
+    ("combine_c1", "combine 1"),
+    ("combine_c17", "combine 17"),
+    ("pair_c1", "pair 1 12 12"),
+] + [
+    (
+        "composition_" + str(gate) + "_" + str(up) + "_" + str(down),
+        "composition 1 " + str(gate) + " " + str(up) + " " + str(down),
+    )
+    for gate, up, down in [
+        (12, 12, 12),
+        (12, 12, 14),
+        (14, 8, 8),
+    ]
+] + [
+    ("id_bounds", "id_bounds 1 14"),
+    ("pair_c17", "pair 17 12 13"),
+    ("down_c17", "down 17 14"),
+    ("composition_c17", "composition 17 12 12 14"),
+]
+
+_G2B_DOWNS = [(
+    "down_q" + str(tag),
+    "down 1 " + str(tag),
+) for tag in _DOWN_FORMATS]
+
+[genrule(
+    name = "g2b_" + profile + "_" + name + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "geometry_fixtures.py",
+    ],
+    outs = ["g2b_" + profile + "_" + name + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location geometry_fixtures.py) $(location fixtures.py) $@ " + arguments + " --g2b-" + profile,
+) for profile in [
+    "top4",
+    "top6",
+] for name, arguments in (_G2B_CASES + (_G2B_DOWNS if profile == "top4" else [("down_c1", "down 1 12")]))]
+
+# G2c uses the shared three-wave schedule and the same independent oracles.
+_G2C_CASES = [
+    ("router_c1", "router 1"),
+    ("router_c17", "router 17"),
+    ("pack_c1", "pack 1"),
+    ("pack_c17", "pack 17"),
+    ("combine_c17", "combine 17"),
+] + [
+    (
+        "pair_g" + str(gate) + "_u" + str(up),
+        "pair 1 " + str(gate) + " " + str(up),
+    )
+    for gate in _GATE_FORMATS
+    for up in _GATE_FORMATS
+] + [
+    (
+        "composition_" + str(gate) + "_" + str(up) + "_" + str(down),
+        "composition 1 " + str(gate) + " " + str(up) + " " + str(down),
+    )
+    for gate, up, down in [
+        (12, 14, 14),
+        (12, 14, 13),
+        (12, 14, 12),
+        (12, 12, 12),
+        (12, 12, 14),
+        (14, 8, 8),
+    ]
+] + [
+    ("id_bounds", "id_bounds 1 14"),
+    ("pair_c17", "pair 17 12 13"),
+    ("down_c17", "down 17 14"),
+    ("composition_c17", "composition 17 12 12 14"),
+]
+
+[genrule(
+    name = "g2c_" + name + "_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "geometry_fixtures.py",
+    ],
+    outs = ["g2c_" + name + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location geometry_fixtures.py) $(location fixtures.py) $@ " + arguments + " --g2c",
+) for name, arguments in _G2C_CASES]
+
+# Shared-branch output seeds the same ordered expert combination.
+_SEEDED_CASES = [
+    ("combine_t4_c1", "seeded_combine 1 --g2b-top4"),
+    ("combine_t4_c17", "seeded_combine 17 --g2b-top4"),
+    ("combine_t6_c1", "seeded_combine 1 --g2b-top6"),
+    ("combine_t6_c17", "seeded_combine 17 --g2b-top6"),
+    ("combine_t8_c1", "seeded_combine 1"),
+    ("combine_t8_c17", "seeded_combine 17"),
+    ("composition_q4_c1", "composition 1 12 12 12 --g2b-top6 --seeded"),
+    ("composition_q4_c17", "composition 17 12 12 12 --g2b-top6 --seeded"),
+    ("composition_q8_c1", "composition 1 8 8 8 --g2b-top6 --seeded"),
+    ("composition_q8_c17", "composition 17 8 8 8 --g2b-top6 --seeded"),
+    ("composition_mixed_c1", "composition 1 12 14 8 --g2b-top6 --seeded"),
+]
+
+[genrule(
+    name = "seeded_" + name + "_fixtures",
+    testonly = True,
+    srcs = [
+        "geometry_fixtures.py",
+        "fixtures.py",
+    ],
+    outs = ["seeded_" + name + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location geometry_fixtures.py) $(location fixtures.py) $@ " + arguments,
+) for name, arguments in _SEEDED_CASES]
+
+# BF16 physical router storage reuses the independent sigmoid oracle.
+[genrule(
+    name = "sigmoid_bf16_c" + str(capacity) + "_fixtures",
+    srcs = [
+        "fixtures.py",
+        "real_weight_fixtures.py",
+        "sigmoid_fixtures.py",
+    ],
+    outs = ["sigmoid_bf16_c" + str(capacity) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location sigmoid_fixtures.py) $(location fixtures.py) $(location real_weight_fixtures.py) $@ flint projected_bf16 " + str(capacity),
+) for capacity in [
+    1,
+    17,
+]]
+
+[loom_merge(
+    name = "sigmoid_bf16_provider_" + format,
+    testonly = True,
+    srcs = [
+        "sigmoid.loom",
+        "//lib/kernels/projection:f32_rows.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/ffn:routed_selection_encoded.loom",
+        "//lib/programs/ffn:routed_selection_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+cc_test(
+    name = "mxfp4_materialization_test",
+    size = "small",
+    srcs = ["mxfp4_materialization_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/platforms/amdgpu/gfx11/projection/testing/raw_bulk:finite_fragment.loom",
+        "//lib/programs/ffn:grouped_half_experts",
+        "//lib/programs/ffn:grouped_half_experts_text",
+        "//lib/platforms/amdgpu/gfx11/experts:grouped_half_implementation",
+        "//lib/platforms/amdgpu/gfx11/experts:grouped_half_implementation_text",
+        "//lib/programs/ffn:mxfp4_biased_experts",
+        "//lib/programs/ffn:mxfp4_biased_experts_text",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:native_linking",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+[loom_merge(
+    name = "softmax_provider_" + form,
+    testonly = True,
+    srcs = [
+        "//lib/kernels/projection:f32_rows.loom",
+        "//lib/kernels/routing:softmax_top8.loom",
+        "softmax.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/ffn:routed_selection_sources",
+    ],
+    output_format = form,
+) for form in [
+    "text",
+    "bc",
+]]
+
+[genrule(
+    name = "softmax_" + mode + "_c" + str(capacity) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "softmax_fixtures.py",
+        "fixtures.py",
+        "real_weight_fixtures.py",
+    ],
+    outs = ["softmax_" + mode + "_c" + str(capacity) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location softmax_fixtures.py) $(location fixtures.py) $(location real_weight_fixtures.py) $@ " + mode + " " + str(capacity),
+) for mode in [
+    "fixed",
+    "projected",
+    "probability_corrected",
+] for capacity in [
+    1,
+    17,
+]]
+
+genrule(
+    name = "combine_gptoss_fixtures",
+    testonly = True,
+    srcs = ["fixtures.py"],
+    outs = ["combine_gptoss_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@ combine_gptoss",
+)
+
+loom_provider_checks(
+    name = "combine_gptoss",
+    checks = [":combine_gptoss_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "combine_gptoss_provider",
+    provider_srcs = [
+        "//lib/kernels/elementwise:decoder_residual.loom",
+        "//lib/kernels/elementwise:residual_row.loom",
+        "//lib/kernels/epoch:active_rows.loom",
+        "//lib/kernels/experts:common.loom",
+        "//lib/kernels/routing:weighted_top8.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/ffn/testing:reset_bytes.loom",
+    ],
+)
+
+# Non-checkpoint 256/top8 shapes exercise the actual routed composition and
+# frozen independent scalar oracles, including highest-column and inactive rows.
+[genrule(
+    name = "capability_" + name + "_c" + str(capacity) + "_fixtures",
+    testonly = True,
+    srcs = [
+        "geometry_fixtures.py",
+        "fixtures.py",
+    ],
+    outs = ["capability_" + name + "_c" + str(capacity) + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location geometry_fixtures.py) $(location fixtures.py) $@ composition " + str(capacity) + " 12 12 " + str(tag) + " --shape=" + shape,
+) for name, shape, tag in [
+    ("2048_768", "2048,768", 12),
+    ("2304_768", "2304,768", 8),
+] for capacity in [
+    1,
+    17,
+]]
+
+cc_test(
+    name = "bf16_materialization_test",
+    size = "small",
+    srcs = ["bf16_materialization_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/kernels/experts/testing:bf16_ffn_provider_text",
+        "//lib/kernels/experts/testing:bf16_ffn_provider_bc",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:native_linking",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+# Shared-minimum storage-backed launch grids, including skipped dirty outputs.
+genrule(
+    name = "small_grid_fixtures",
+    testonly = True,
+    srcs = ["fixtures.py"],
+    outs = ["small_grid_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@ small_grid && $(execpath @hrx_system//loom/src/loom/tools/loom-format) --in-place $@",
+    tools = ["@hrx_system//loom/src/loom/tools/loom-format"],
+)
+
+loom_checks(
+    name = "small_grid",
+    checks = [":small_grid_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    parity = True,
+    provider_name = "provider",
+)
+
+# A new legal operation geometry, including a non-top8 packet and widened down N.
+genrule(
+    name = "structural_geometry_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "geometry_fixtures.py",
+    ],
+    outs = ["structural_geometry_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location geometry_fixtures.py) $(location fixtures.py) $@ composition 17 12 13 14 --shape=2560,768,64,4 && $(execpath @hrx_system//loom/src/loom/tools/loom-format) --in-place $@",
+    tools = ["@hrx_system//loom/src/loom/tools/loom-format"],
+)
+
+loom_checks(
+    name = "structural_geometry",
+    checks = [":structural_geometry_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+)
+
+cc_test(
+    name = "grouped_generic_materialization_test",
+    size = "small",
+    srcs = ["grouped_generic_materialization_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        ":grouped_generic_experts",
+        ":grouped_generic_experts_text",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:native_linking",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+_SELECTED_GENERIC_GENERATORS = [
+    "//lib/programs/ffn:grouped_generic_experts.loom",
+    "//lib/kernels/experts/testing:grouped_generic_fixtures.py",
+    "//lib/kernels/experts/testing:grouped_half_fixtures.py",
+    "//lib/kernels/experts/testing:baseline_fixtures.py",
+    "fixtures.py",
+    "//lib/programs/projection/testing/matrix:scenario_helpers",
+]
+
+genrule(
+    name = "selected_generic_fixtures",
+    testonly = True,
+    srcs = ["selected_generic_fixtures.py"] + _SELECTED_GENERIC_GENERATORS,
+    outs = ["selected_generic_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location selected_generic_fixtures.py) $(locations " + ") $(locations ".join(_SELECTED_GENERIC_GENERATORS) + ") $@ && $(execpath @hrx_system//loom/src/loom/tools/loom-format) --in-place $@",
+    tools = ["@hrx_system//loom/src/loom/tools/loom-format"],
+)
+
+loom_checks(
+    name = "selected_generic",
+    checks = [":selected_generic_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+)
+
+# Limit each module to related cases sharing a provider. Isolate the largest
+# capacities so the pinned bytecode compiler and hardware runner stay bounded.
+_DEFAULT_CAPACITIES = [
+    1,
+    8,
+    16,
+    17,
+]
+
+_ROUTES = [
+    "combine",
+    "indexed",
+    "composition",
+]
+
+_FORMAT_PAIR_GROUPS = [
+    [
+        12,
+        13,
+    ],
+    [
+        14,
+        8,
+    ],
+]
+
+_PAIRS = ["pair_g" + str(gate) + "_u" + str(up) for gate in _GATE_FORMATS for up in _GATE_FORMATS]
+
+_BASELINE_COMPOSITION = ["composition_" + str(g) + "_" + str(u) + "_" + str(d) for g, u, d in _COMPOSITIONS]
+
+_BATCHES = [
+    (
+        "routed_" + stage,
+        "provider",
+        [stage + "_c" + str(c) for c in _DEFAULT_CAPACITIES],
+    )
+    for stage in _ROUTES
+] + [
+    (
+        "routed_route_and_pack",
+        "provider",
+        [
+            stage + "_c" + str(c)
+            for stage in [
+                "router",
+                "pack",
+            ]
+            for c in _DEFAULT_CAPACITIES
+        ],
+    ),
+] + [
+    (
+        "routed_format_pair_q" + str(gates[0]),
+        "provider",
+        ["format_pair_g" + str(gate) + "_u" + str(up) for gate in gates for up in _GATE_FORMATS],
+    )
+    for gates in _FORMAT_PAIR_GROUPS
+] + [
+    (
+        "routed_format_down",
+        "provider",
+        ["format_down_q" + str(tag) for tag in _DOWN_FORMATS],
+    ),
+    (
+        "routed_format_composition",
+        "provider",
+        ["format_" + case for case in _BASELINE_COMPOSITION] + ["format_" + case for case, _ in _TAIL_CASES],
+    ),
+    (
+        "routed_g1_stages",
+        "provider",
+        ["g1_" + case for case, _ in _G1_CASES if not case.startswith("composition")],
+    ),
+    (
+        "routed_g1_composition",
+        "provider",
+        ["g1_" + case for case, _ in _G1_CASES if case.startswith("composition") and case != "composition_c512"],
+    ),
+    (
+        "routed_g2a_stages",
+        "provider",
+        ["g2a_" + case for case, _ in _G2A_CASES if not case.startswith("composition")],
+    ),
+    (
+        "routed_g2a_composition",
+        "provider",
+        ["g2a_" + case for case, _ in _G2A_CASES if case.startswith("composition")],
+    ),
+    (
+        "routed_g2b_top4_down",
+        "provider",
+        ["g2b_top4_" + case for case, _ in _G2B_DOWNS],
+    ),
+    (
+        "routed_g2c_stages",
+        "provider",
+        ["g2c_" + case for case, _ in _G2C_CASES if case not in _PAIRS and not case.startswith("composition")],
+    ),
+    (
+        "routed_g2c_composition_q4_gate",
+        "provider",
+        ["g2c_" + case for case, _ in _G2C_CASES if case.startswith("composition_12_")],
+    ),
+    (
+        "routed_g2c_composition_mixed_and_tail",
+        "provider",
+        ["g2c_" + case for case, _ in _G2C_CASES if case.startswith("composition") and not case.startswith("composition_12_")],
+    ),
+] + [
+    (
+        "routed_g2b_" + profile + "_" + kind,
+        "provider",
+        ["g2b_" + profile + "_" + case for case, _ in _G2B_CASES if case.startswith("composition") == (kind == "composition")] +
+        (["g2b_top6_down_c1"] if profile == "top6" and kind == "stages" else []),
+    )
+    for profile in [
+        "top4",
+        "top6",
+    ]
+    for kind in [
+        "stages",
+        "composition",
+    ]
+] + [
+    (
+        "routed_g2c_pair_q" + str(gates[0]),
+        "provider",
+        ["g2c_pair_g" + str(gate) + "_u" + str(up) for gate in gates for up in _GATE_FORMATS],
+    )
+    for gates in _FORMAT_PAIR_GROUPS
+] + [
+    (
+        "rms_routed",
+        "rms_routed_provider",
+        ["rms_routed_c" + str(c) + "_q" + str(tag) for tag in [
+            12,
+            14,
+        ] for c in [
+            1,
+            8,
+            17,
+        ]],
+    ),
+] + [
+    (
+        "seeded_" + stage,
+        "provider",
+        ["seeded_" + case for case, _ in _SEEDED_CASES if case.startswith(stage)],
+    )
+    for stage in [
+        "combine",
+        "composition",
+    ]
+] + [
+    (
+        "sigmoid_" + policy + suffix,
+        "sigmoid_provider",
+        ["sigmoid_" + policy + "_" + mode + "_c" + str(c) for mode in [
+            "fixed",
+            "projected",
+        ] for c in capacities],
+    )
+    for policy in [
+        "lfm",
+        "flint",
+        "laguna",
+    ]
+    for suffix, capacities in [
+        (
+            "",
+            [
+                1,
+                17,
+            ],
+        ),
+        (
+            "_c512",
+            [512],
+        ),
+    ]
+] + [
+    (
+        "sigmoid_bf16",
+        "sigmoid_bf16_provider",
+        [
+            "sigmoid_bf16_c1",
+            "sigmoid_bf16_c17",
+        ],
+    ),
+    (
+        "softmax",
+        "softmax_provider",
+        ["softmax_" + mode + "_c" + str(c) for mode in [
+            "fixed",
+            "projected",
+            "probability_corrected",
+        ] for c in [
+            1,
+            17,
+        ]],
+    ),
+    (
+        "routed_capability",
+        "provider",
+        ["capability_" + shape + "_c" + str(c) for shape in [
+            "2048_768",
+            "2304_768",
+        ] for c in [
+            1,
+            17,
+        ]],
+    ),
+]
+
+[genrule(
+    name = name + "_batch",
+    testonly = True,
+    srcs = ["fixtures.py"] + [":" + case + "_fixtures" for case in cases],
+    outs = [name + "_batch.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location fixtures.py) $@ batch " + " ".join(["$(location :" + case + "_fixtures)" for case in cases]),
+) for name, _, cases in _BATCHES]
+
+[loom_checks(
+    name = name,
+    checks = [":" + name + "_batch"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = provider,
+) for name, provider, _ in _BATCHES]
+
+[loom_checks(
+    name = name,
+    checks = [":" + case + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+) for name, case in [
+    ("routed_format_wire", "format_wire"),
+    ("routed_g1_composition_c512", "g1_composition_c512"),
+]]
+
+# Preserve the documented single-subject benchmark modules independently of
+# the batched default correctness products.
+_BENCHMARK_CHECKS = [
+    (
+        "sigmoid_" + policy + "_fixed_c" + str(capacity),
+        "sigmoid_" + policy + "_fixed_c" + str(capacity),
+        "sigmoid_provider",
+    )
+    for policy in [
+        "lfm",
+        "flint",
+        "laguna",
+    ]
+    for capacity in [
+        1,
+        17,
+    ]
+] + [
+    (
+        "softmax_fixed_c" + str(capacity),
+        "softmax_fixed_c" + str(capacity),
+        "softmax_provider",
+    )
+    for capacity in [
+        1,
+        17,
+    ]
+] + [
+    (
+        prefix + str(capacity),
+        fixture + str(capacity),
+        "provider",
+    )
+    for prefix, fixture in [
+        ("routed_g2b_top6_combine_c", "g2b_top6_combine_c"),
+        ("routed_combine_c", "combine_c"),
+        ("seeded_combine_t4_c", "seeded_combine_t4_c"),
+        ("seeded_combine_t6_c", "seeded_combine_t6_c"),
+        ("seeded_combine_t8_c", "seeded_combine_t8_c"),
+    ]
+    for capacity in [
+        1,
+        17,
+    ]
+]
+
+[loom_checks(
+    name = name,
+    checks = [":" + fixture + "_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = provider,
+    tags = ["manual"],
+) for name, fixture, provider in _BENCHMARK_CHECKS]
+
+genrule(
+    name = "grouped_residual_fixtures",
+    testonly = True,
+    srcs = [
+        "fixtures.py",
+        "grouped_residual_fixtures.py",
+    ],
+    outs = ["grouped_residual_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location grouped_residual_fixtures.py) $(location fixtures.py) $@",
+)
+
+loom_checks(
+    name = "grouped_residual",
+    checks = [":grouped_residual_fixtures"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "provider",
+)
+
+[loom_merge(
+    name = "direct_routed" + ("_text" if format == "text" else ""),
+    testonly = True,
+    srcs = [
+        "//lib/programs/ffn:direct_routed_sources",
+        "//lib/platforms/amdgpu/gfx11/experts:grouped_generic_sources",
+        "//lib/kernels/projection:all_sources",
+        "//lib/kernels/elementwise:geglu_row.loom",
+        "//lib/kernels/epoch:active_rows.loom",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/kernels/projection:block32_launch.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+    ],
+    output_format = format,
+) for format in [
+    "bc",
+    "text",
+]]
+
+[loom_merge(
+    name = "grouped_generic_experts" + ("_text" if form == "text" else ""),
+    testonly = True,
+    srcs = [
+        "//lib/programs/ffn:grouped_generic_program_sources",
+        "//lib/platforms/amdgpu/gfx11/experts:grouped_generic_sources",
+        "//lib/kernels/projection:all_sources",
+        "//lib/kernels/elementwise:geglu_row.loom",
+        "//lib/kernels/epoch:active_rows.loom",
+        "//lib/kernels/experts:bf16_sources",
+        "//lib/kernels/projection:block32_launch.loom",
+        "//lib/kernels/quantization:q8_1_x4.loom",
+    ],
+    output_format = form,
+) for form in [
+    "bc",
+    "text",
+]]

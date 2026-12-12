@@ -1,0 +1,131 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("//build_tools:loom_merge.bzl", "loom_merge")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "asymmetric_window.loom",
+    "affine_layer.loom",
+    "project_fused_qkv.loom",
+    "model.loom",
+    "layer.loom",
+    "ffn.loom",
+    "scaled_ffn.loom",
+    "postnorm_layer.loom",
+    "centered_parallel_layer.loom",
+    "plain_swiglu.loom",
+    "routed_ffn.loom",
+    "shared_routed_ffn.loom",
+    "dense_ffn.loom",
+    "attention_workspace.loom",
+    "windowed_h128.loom",
+    "attention.loom",
+    "prepare_qkv.loom",
+    "prepare_qkv_rotary.loom",
+    "prepare_qkv_factored.loom",
+    "attention_gqa2.loom",
+    "attention_prefill.loom",
+    "attention_split.loom",
+    "sink_attention.loom",
+])
+
+# The route policy can link without the complete ordinary prefill adapter.
+loom_merge(
+    name = "attention_prefill_config",
+    srcs = ["attention_prefill_config.loom"],
+)
+
+filegroup(
+    name = "implementation_sources",
+    srcs = [
+        "attention.loom",
+        "//lib/programs/attention:decode_scalar.loom",
+    ],
+)
+
+filegroup(
+    name = "qk_rope_store_sources",
+    srcs = [
+        "qk_rope_store.loom",
+        "//lib/kernels/attention:proportional_rotary.loom",
+        "//lib/kernels/attention:qk_rope_store.loom",
+    ],
+)
+
+exports_files(["padded_attention.loom"])
+
+filegroup(
+    name = "padded_attention_sources",
+    srcs = [
+        "padded_attention.loom",
+        "padded_split.loom",
+        "//lib/programs/attention:decode_wide.loom",
+        "//lib/kernels/attention:padded_split.loom",
+        "//lib/kernels/attention:padded_rows.loom",
+        ":qk_rope_store_sources",
+        "//lib/kernels/decoder:implementation_sources",
+    ],
+)
+
+[loom_merge(
+    name = "padded_attention" + ("_text" if format == "text" else ""),
+    srcs = [
+        ":padded_attention_sources",
+        "//lib/kernels/attention:decode_state.loom",
+    ],
+    output_format = format,
+) for format in [
+    "bc",
+    "text",
+]]
+
+exports_files(["scaled_attention.loom"])
+
+filegroup(
+    name = "scaled_attention_sources",
+    srcs = [
+        "scaled_attention.loom",
+        "//lib/programs/attention:decode_wide.loom",
+        "//lib/kernels/attention:scaled_rows.loom",
+        "//lib/kernels/attention:padded_split.loom",
+        "//lib/kernels/attention:padded_rows.loom",
+        "//lib/kernels/attention:proportional_rotary.loom",
+        "//lib/kernels/decoder:implementation_sources",
+    ],
+)
+
+exports_files([
+    "adjacent_ffn.loom",
+    "adjacent_layer.loom",
+])
+
+# Providers for the adjacent-rotary decoder's configured graph and fixtures.
+filegroup(
+    name = "adjacent_provider_sources",
+    srcs = [
+        "//lib/serving:model_config.loom",
+        "//lib/kernels/decoder:rows.loom",
+        "//lib/kernels/elementwise:decoder_residual.loom",
+        "//lib/kernels/attention:normalization.loom",
+        "//lib/kernels/attention:rotary.loom",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+        "//lib/programs/ffn:gate_up_sources",
+        "//lib/kernels/normalization:active_rmsnorm.loom",
+        "//lib/kernels/normalization:rmsnorm_row.loom",
+        "//lib/kernels/elementwise:residual_row.loom",
+        "//lib/kernels/epoch:active_rows.loom",
+        "//lib/kernels/elementwise:ffn_launches.loom",
+        "//lib/kernels/epoch:count.loom",
+        "//lib/kernels/selection:greedy_argmax.loom",
+        "//lib/kernels/publication:two_stops.loom",
+        "//lib/kernels/attention:adjacent_prepare.loom",
+        "//lib/kernels/attention:adjacent_native.loom",
+        "//lib/kernels/attention:adjacent_rotary.loom",
+        "//lib/kernels/attention:core.loom",
+        "//lib/kernels/attention:kv_position.loom",
+        "//lib/kernels/attention:materialized_pv.loom",
+        "//lib/kernels/embedding:epoch_f32_sources",
+    ],
+)

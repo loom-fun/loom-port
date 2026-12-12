@@ -1,0 +1,408 @@
+[
+  {
+    "id": "supplied-date-absent-call-error",
+    "source": "{{ strftime_now('%Y-%m-%d') }}",
+    "environment": {},
+    "error_contains": "undefined"
+  },
+  {
+    "id": "supplied-date-nonmapping-call-error",
+    "source": "{{ strftime_now('%Y-%m-%d') }}",
+    "environment": {
+      "__loom_port_strftime_now": []
+    },
+    "error_contains": "undefined"
+  },
+  {
+    "id": "supplied-date-missing-format-error",
+    "source": "{{ strftime_now('%Y-%m-%d') }}",
+    "environment": {
+      "__loom_port_strftime_now": {
+        "result": "date"
+      }
+    },
+    "error_contains": "unsupported supplied date format"
+  },
+  {
+    "id": "supplied-date-nonstring-format-error",
+    "source": "{{ strftime_now('%Y-%m-%d') }}",
+    "environment": {
+      "__loom_port_strftime_now": {
+        "format": 7,
+        "result": "date"
+      }
+    },
+    "error_contains": "unsupported supplied date format"
+  },
+  {
+    "id": "supplied-date-missing-result-error",
+    "source": "{{ strftime_now('%Y-%m-%d') }}",
+    "environment": {
+      "__loom_port_strftime_now": {
+        "format": "%Y-%m-%d"
+      }
+    },
+    "error_contains": "supplied date result must be a string"
+  },
+  {
+    "id": "supplied-date-nonstring-result-error",
+    "source": "{{ strftime_now('%Y-%m-%d') }}",
+    "environment": {
+      "__loom_port_strftime_now": {
+        "format": "%Y-%m-%d",
+        "result": false
+      }
+    },
+    "error_contains": "supplied date result must be a string"
+  },
+  {
+    "id": "supplied-date-empty-result",
+    "source": "{{ strftime_now('%Y-%m-%d') }}",
+    "environment": {
+      "__loom_port_strftime_now": {
+        "format": "%Y-%m-%d",
+        "result": ""
+      }
+    }
+  },
+  {
+    "id": "supplied-date-explicit-input-skips-invalid-provider",
+    "source": "{% if current_date %}{{ current_date }}{% else %}{{ strftime_now('%Y-%m-%d') }}{% endif %}",
+    "environment": {
+      "current_date": "caller date",
+      "__loom_port_strftime_now": {
+        "format": null,
+        "result": false
+      }
+    }
+  },
+  {
+    "id": "supplied-date-absent-provider-source-fallback",
+    "source": "{% if strftime_now is defined %}{{ strftime_now('%Y-%m-%d') }}{% else %}source fallback{% endif %}",
+    "environment": {
+      "__loom_port_strftime_now": null
+    }
+  },
+  {
+    "id": "supplied-date-mapping-is-defined-before-field-validation",
+    "source": "{{ strftime_now is defined }}",
+    "environment": {
+      "__loom_port_strftime_now": {}
+    }
+  },
+  {
+    "id": "supplied-date-uninvoked-macro-skips-invalid-provider",
+    "source": "{% macro unused() %}{{ strftime_now('%Y-%m-%d') }}{% endmacro %}kept",
+    "environment": {
+      "__loom_port_strftime_now": {}
+    }
+  },
+  {
+    "id": "supplied-date-or-skips-invalid-provider",
+    "source": "{{ 'explicit' or strftime_now('%Y-%m-%d') }}",
+    "environment": {
+      "__loom_port_strftime_now": {}
+    }
+  },
+  {
+    "id": "supplied-date-two-literals-one-provider-mismatch",
+    "source": "{{ strftime_now('%Y-%m-%d') }}{{ strftime_now('%d %B %Y') }}",
+    "environment": {
+      "__loom_port_strftime_now": {
+        "format": "%Y-%m-%d",
+        "result": "2057-10-09"
+      }
+    },
+    "error_contains": "unsupported supplied date format"
+  },
+  {
+    "id": "supplied-date-full-month-literal",
+    "source": "{{ strftime_now('%d %B %Y') }}",
+    "environment": {
+      "__loom_port_strftime_now": {
+        "format": "%d %B %Y",
+        "result": "09 October 2057"
+      }
+    }
+  },
+  {
+    "id": "supplied-date-iso-keyword-literal",
+    "source": "{{ strftime_now(format='%Y-%m-%d') }}",
+    "environment": {
+      "__loom_port_strftime_now": {
+        "format": "%Y-%m-%d",
+        "result": "2057-10-09"
+      }
+    }
+  },
+  {
+    "id": "supplied-date-opaque-literal",
+    "source": "{{ strftime_now('opaque-%Q') }}",
+    "environment": {
+      "__loom_port_strftime_now": {
+        "format": "opaque-%Q",
+        "result": "supplied text"
+      }
+    }
+  },
+  {
+    "id": "supplied-date-format-error-precedes-result-error",
+    "source": "{{ strftime_now('%Y-%m-%d') }}",
+    "environment": {
+      "__loom_port_strftime_now": {
+        "format": "wrong",
+        "result": 7
+      }
+    },
+    "error_contains": "unsupported supplied date format"
+  },
+  {
+    "id": "supplied-date-invalid-fields-lazy-branch",
+    "source": "{% if call %}{{ strftime_now('%Y-%m-%d') }}{% else %}untaken{% endif %}",
+    "environment": {
+      "call": false,
+      "__loom_port_strftime_now": {
+        "format": 7,
+        "result": null
+      }
+    }
+  },
+  {
+    "id": "plain-user-fallback-date",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "Hello"}], "add_generation_prompt": true}
+  },
+  {
+    "id": "generation-disabled",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "Hello"}], "add_generation_prompt": false}
+  },
+  {
+    "id": "generation-undefined",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "Hello"}]}
+  },
+  {
+    "id": "system-and-multiple-turns",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "system", "content": "  Be concise.\n"}, {"role": "user", "content": " One "}, {"role": "assistant", "content": " First "}, {"role": "user", "content": " Two "}], "date_string": "03 Feb 2041", "add_generation_prompt": true}
+  },
+  {
+    "id": "unicode-content-trim",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "system", "content": "\u2003Règles 世界\u00a0"}, {"role": "user", "content": "\u2003 Héllo 🌍\u00a0"}], "add_generation_prompt": true}
+  },
+  {
+    "id": "explicit-empty-date",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "date"}], "date_string": "", "add_generation_prompt": true}
+  },
+  {
+    "id": "deterministic-date-callable",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "date"}], "__loom_port_strftime_now": {"format": "%d %b %Y", "result": "09 Oct 2057"}, "add_generation_prompt": true}
+  },
+  {
+    "id": "explicit-date-precedes-callable",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "date"}], "date_string": "14 Jan 2032", "__loom_port_strftime_now": {"format": "%d %b %Y", "result": "09 Oct 2057"}, "add_generation_prompt": true}
+  },
+  {
+    "id": "tools-null",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "Hello"}], "tools": null, "add_generation_prompt": true}
+  },
+  {
+    "id": "tools-empty-user-placement",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "Hello"}], "tools": [], "add_generation_prompt": true}
+  },
+  {
+    "id": "tools-empty-system-placement",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "Hello"}], "tools": [], "tools_in_user_message": false, "add_generation_prompt": true}
+  },
+  {
+    "id": "nested-tool-schema-user-placement",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "system", "content": "Use available tools."}, {"role": "user", "content": "Where?"}], "tools": [{"type": "function", "function": {"name": "lookup", "description": "A \"quoted\" café\nroute", "parameters": {"type": "object", "properties": {"city": {"type": "string"}, "limits": {"type": "array", "items": {"type": "integer"}}}, "required": ["city"], "additionalProperties": false}}}], "add_generation_prompt": true}
+  },
+  {
+    "id": "multiple-tools-system-placement",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "Which?"}], "tools": [{"name": "first", "parameters": {}}, {"name": "second", "parameters": {"z": [], "a": null, "ok": true, "n": 7}}], "tools_in_user_message": false, "add_generation_prompt": true}
+  },
+  {
+    "id": "custom-tools-overrides-tools",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "choose"}], "tools": [{"name": "ignored"}], "custom_tools": [{"name": "chosen", "parameters": {"order": ["z", "a"]}}], "tools_in_user_message": false, "add_generation_prompt": true}
+  },
+  {
+    "id": "custom-tools-null-overrides-tools",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "choose"}], "tools": [{"name": "ignored"}], "custom_tools": null, "add_generation_prompt": true}
+  },
+  {
+    "id": "assistant-tool-call-and-result",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "lookup"}, {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "lookup", "arguments": {"z": 3, "city": "Zürich", "flags": [true, false, null]}}}]}, {"role": "tool", "content": {"result": [1, "two"], "ok": true}}, {"role": "assistant", "content": "Done"}], "add_generation_prompt": true}
+  },
+  {
+    "id": "tool-result-string-is-json-quoted",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "tool", "content": "result\n\"quoted\""}], "add_generation_prompt": true}
+  },
+  {
+    "id": "ipython-result-array",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "ipython", "content": ["a", 1, false, null]}], "add_generation_prompt": true}
+  },
+  {
+    "id": "tool-result-integer-coercion",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "tool", "content": 42}], "add_generation_prompt": true}
+  },
+  {
+    "id": "empty-messages-no-tools",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [], "add_generation_prompt": true},
+    "error_contains": "has no element 0"
+  },
+  {
+    "id": "system-only-tools-requires-user",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "system", "content": "System"}], "tools": [{"name": "f"}], "add_generation_prompt": true},
+    "error_contains": "Cannot put tools in the first user message"
+  },
+  {
+    "id": "tool-calls-empty-rejected",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "assistant", "content": "", "tool_calls": []}], "add_generation_prompt": true},
+    "error_contains": "only supports single tool-calls"
+  },
+  {
+    "id": "tool-calls-multiple-rejected",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "one", "arguments": {}}}, {"function": {"name": "two", "arguments": {}}}]}], "add_generation_prompt": true},
+    "error_contains": "only supports single tool-calls"
+  },
+  {
+    "id": "mutation-source-prose",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "Hi"}], "add_generation_prompt": true},
+    "mutations": [{"find": "Cutting Knowledge Date: December 2023", "replace": "Cutting Knowledge Date: January 2042"}]
+  },
+  {
+    "id": "mutation-source-conditional",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "Hi"}], "add_generation_prompt": true},
+    "mutations": [{"find": "{{- bos_token }}", "replace": "{{- bos_token }}{% if add_generation_prompt %}GENERATING{% endif %}"}]
+  },
+  {
+    "id": "mutation-source-whitespace",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "Hi"}], "add_generation_prompt": true},
+    "mutations": [{"find": "{{- bos_token }}", "replace": "VISIBLE \n{{ bos_token }}"}]
+  },
+  {
+    "id": "undefined-null-and-short-circuit",
+    "source": "{{ missing }}|{{ missing is defined }}|{{ value is none }}|{{ absent or 'fallback' }}|{% if false and missing.field %}bad{% endif %}",
+    "environment": {"value": null}
+  },
+  {
+    "id": "if-assignment-and-loop-local-scope",
+    "source": "{% set value = 'before' %}{% if enabled %}{% set value = 'after' %}{% endif %}{{ value }}|{% for item in items %}{% set value = item %}{{ value }}{% endfor %}|{{ value }}",
+    "environment": {"enabled": true, "items": ["a", "b"]}
+  },
+  {
+    "id": "unicode-length-negative-index-slice",
+    "source": "{{ word|length }}|{{ word[-1] }}|{{ word[1:3] }}|{{ word|trim }}",
+    "environment": {"word": "\u2003é界🌍\u00a0"}
+  },
+  {
+    "id": "date-intrinsic-absent-direct-call",
+    "source": "{{ strftime_now('%d %b %Y') }}",
+    "environment": {},
+    "error_contains": "strftime_now"
+  },
+  {
+    "id": "distinctive-template-error",
+    "source": "{% if reject %}{{ raise_exception('compiler proof deliberate failure') }}{% endif %}",
+    "environment": {"reject": true},
+    "error_contains": "compiler proof deliberate failure"
+  },
+  {
+    "id": "filter-precedence-and-negated-tests",
+    "source": "{{ 'x' + content|trim + 'y' }}|{{ not tools is none }}|{{ not absent is defined }}",
+    "environment": {"content": " content ", "tools": []}
+  },
+  {
+    "id": "tuple-list-dict-and-closing-delimiter",
+    "source": "{{ {'a':1}|tojson}}|{{ ('x','y')|length }}|{{ ['z','a']|tojson(indent=4) }}",
+    "environment": {}
+  },
+  {
+    "id": "lstrip-only-at-physical-line-prefix",
+    "source": "{{ value }}   {% if enabled %}Y{% endif %}\nTAIL\n",
+    "environment": {"value": "X", "enabled": true}
+  },
+  {
+    "id": "crlf-normalization-and-trailing-newline",
+    "source": "A\r\n{% if true %}\r\nB\r\n{% endif %}\r\n",
+    "environment": {}
+  },
+  {
+    "id": "explicit-delimiter-unicode-whitespace-trim",
+    "source": "A\u2003{{- value -}}\u00a0B",
+    "environment": {"value": "X"}
+  },
+  {
+    "id": "original-tool-schema-floats-and-negative-zero",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "Bound the input."}], "tools": [{"name": "bounded", "parameters": {"type": "number", "minimum": -0.0, "maximum": 1.5}}], "tools_in_user_message": false, "add_generation_prompt": true}
+  },
+  {
+    "id": "original-tool-arguments-floats-and-negative-zero",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "Call it."}, {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "bounded", "arguments": {"positive": 1.5, "negative_zero": -0.0}}}]}], "add_generation_prompt": true}
+  },
+  {
+    "id": "integer-zero-truthiness",
+    "source": "{{ value or 'fallback' }}|{{ value and 'present' }}",
+    "environment": {"value": 0}
+  },
+  {
+    "id": "negative-zero-truthiness",
+    "source": "{{ value or 'fallback' }}|{{ value and 'present' }}",
+    "environment": {"value": -0.0}
+  },
+  {
+    "id": "nonzero-number-truthiness",
+    "source": "{{ value or 'fallback' }}|{{ value and 'present' }}",
+    "environment": {"value": 1.5}
+  },
+  {
+    "id": "trailing-comment-newline",
+    "source": "A{# trailing comment #}\n",
+    "environment": {}
+  },
+  {
+    "id": "leading-zero-integer-spelling",
+    "source": "{{ 00 }}|{{ 000 }}",
+    "environment": {}
+  },
+  {
+    "id": "comment-after-physical-line-and-final-newline",
+    "source": "A\n{# trailing comment #}\n",
+    "environment": {}
+  },
+  {
+    "id": "comment-after-physical-line-and-two-final-newlines",
+    "source": "A\n{# trailing comment #}\n\n",
+    "environment": {}
+  },
+  {
+    "id": "safe-mixed-numeric-equality",
+    "source": "{{ left == right }}",
+    "environment": {"left": 9007199254740992, "right": 9007199254740992.0}
+  },
+  {
+    "id": "unsafe-mixed-numeric-equality-rejected",
+    "source": "{{ left == right }}",
+    "environment": {"left": 9007199254740993, "right": 9007199254740992.0},
+    "native_unsupported": "mixed numeric comparison beyond exact integer range",
+    "native_error_contains": "invalid template value or operation"
+  },
+  {
+    "id": "container-equality-ignores-key-order",
+    "source": "{{ left == right }}",
+    "environment": {"left": {"a": 1, "b": 2}, "right": {"b": 2, "a": 1}}
+  },
+  {
+    "id": "original-tool-result-missing-content",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "q"}, {"role": "tool"}], "add_generation_prompt": true},
+    "error_contains": "not JSON serializable"
+  },
+  {
+    "id": "original-ipython-result-missing-content",
+    "environment": {"bos_token": "<|begin_of_text|>", "messages": [{"role": "user", "content": "q"}, {"role": "ipython"}], "add_generation_prompt": true},
+    "error_contains": "not JSON serializable"
+  },
+  {
+    "id": "undefined-is-iterable-and-empty-loop",
+    "source": "{{ missing is iterable }}|{% for item in missing %}unexpected{% else %}empty{% endfor %}",
+    "environment": {}
+  }
+]

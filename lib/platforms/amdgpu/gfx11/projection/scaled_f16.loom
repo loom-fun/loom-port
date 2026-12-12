@@ -1,0 +1,107 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Complete 64x64 single-projection K loop, shared by compatible half codecs.
+// The codec owns block stride and half rounding. The caller selects static
+// fragment read-ahead/unroll; staging, barriers, outer K64 and stores stay fixed.
+template.decl @ggml.qk.row_bytes(%tag: index, %width: index) -> (offset)
+
+template.decl @ggml.qk.f16_fma16(%tag: index, %weight: buffer, %row_origin: offset, %column: index) -> (vector<16xf16>)
+
+template.decl @llm.platform.gfx11.mma_f16_16x32x64(%lhs_stride: index, %rhs_stride: index, %depth: index, %factor: index, %lhs: view<16x[%lhs_stride]xf16>, %rhs: view<32x[%rhs_stride]xf16>, %initial0: vector<8xf32>, %initial1: vector<8xf32>) -> (vector<8xf32>, vector<8xf32>)
+
+template.decl @llm.platform.projection.scaled_f16.base64_coordinates(%rows: index, %n: index) -> (index, index, index, index, index)
+
+template.decl @llm.platform.projection.scaled_f16.base64_stage_coordinates(%workitem: index, %row_origin: index, %out_origin: index, %rows: index, %n: index) -> (index, index, index, index)
+
+// Eight wave32 subgroups cover one 64x64 output tile.
+template.def<@llm.platform.projection.scaled_f16.base64_coordinates> device @llm_scaled_f16_base64_coordinates(%rows: index, %n: index) -> (index, index, index, index, index) {
+  %c2 = index.constant 2 : index
+  %c16 = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %c64 = index.constant 64 : index
+  %row_tile_count = index.div %rows, %c64 : index
+  %out_tile_count = index.div %n, %c64 : index
+  %row_group_id = kernel.workgroup.id<y> : index
+  %out_group_id = kernel.workgroup.id<x> : index
+  %row_group = index.assume %row_group_id [lt(%row_group_id, %row_tile_count)] : index
+  %out_group = index.assume %out_group_id [lt(%out_group_id, %out_tile_count)] : index
+  %workitem_id = kernel.workitem.id<x> : index
+  %workitem = index.assume %workitem_id [range(%workitem_id, 0, 255)] : index
+  %subgroup = kernel.subgroup.id : index
+  %bounded_subgroup = index.assume %subgroup [range(%subgroup, 0, 7)] : index
+  %wave_row_group = index.div %bounded_subgroup, %c2 : index
+  %wave_out_group = index.rem %bounded_subgroup, %c2 : index
+  %wave_row = index.mul %wave_row_group, %c16 : index
+  %wave_out = index.mul %wave_out_group, %c32 : index
+  %row_origin = index.mul %row_group, %c64 : index
+  %out_origin = index.mul %out_group, %c64 : index
+  template.return %workitem, %wave_row, %wave_out, %row_origin, %out_origin : index, index, index, index, index
+}
+
+template.def<@llm.platform.projection.scaled_f16.base64_stage_coordinates> device @llm_scaled_f16_base64_stage_coordinates(%workitem: index, %row_origin: index, %out_origin: index, %rows: index, %n: index) -> (index, index, index, index) {
+  %c4 = index.constant 4 : index
+  %c16 = index.constant 16 : index
+  // Thread t stages 16 values: row t/4, columns (t%4)*16.
+  %stage_row = index.div %workitem, %c4 : index
+  %stage_quarter = index.rem %workitem, %c4 : index
+  %stage_col = index.mul %stage_quarter, %c16 : index
+  %x_row = index.add %row_origin, %stage_row : index
+  %bounded_x_row = index.assume %x_row [lt(%x_row, %rows)] : index
+  %w_out_row = index.add %out_origin, %stage_row : index
+  %bounded_w_out_row = index.assume %w_out_row [lt(%w_out_row, %n)] : index
+  template.return %stage_row, %stage_col, %bounded_x_row, %bounded_w_out_row : index, index, index, index
+}
+
+template.decl @llm.platform.projection.scaled_f16.body(%tag: index, %depth: index, %factor: index, %rows_arg: index, %k_arg: index, %n_arg: index, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %y: buffer)
+
+template.decl @llm.platform.projection.scaled_f16.strided_body(%tag: index, %depth: index, %factor: index, %accumulation: index, %rows_arg: index, %k_arg: index, %n_arg: index, %row_bytes: offset, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %y: buffer)
+
+// Retain the legacy K256 codec granularity and public body contract.
+template.def<@llm.platform.projection.scaled_f16.body> device @llm_platform_projection_scaled_f16_body(%tag: index, %depth: index, %factor: index, %rows_arg: index, %k_arg: index, %n_arg: index, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %y: buffer) where [range(%depth, 1, 4), range(%factor, 1, 4)] {
+  %k = index.assume %k_arg [range(%k_arg, 256, 65536), multiple_of(%k_arg, 256)] : index
+  %row_bytes = template.apply<@ggml.qk.row_bytes>(%tag, %k) : (index, index) -> (offset)
+  %accumulation = index.constant 0 : index
+  template.apply<@llm.platform.projection.scaled_f16.strided_body>(%tag, %depth, %factor, %accumulation, %rows_arg, %k, %n_arg, %row_bytes, %count, %x, %scales, %w, %y) : (index, index, index, index, index, index, index, offset, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+// Internal callers derive/check the physical row stride before entering the
+// single numerical body; K64 traversal need not imply a K256 wire layout.
+template.decl @llm.platform.projection.scaled_f16.product_store(%reject_invalid: index, %tag: index, %depth: index, %factor: index, %accumulation: index, %tile_rows_arg: index, %tile_cols_arg: index, %logical_capacity: index, %rows_arg: index, %k_arg: index, %n_arg: index, %row_bytes: offset, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %y: buffer)
+
+template.def<@llm.platform.projection.scaled_f16.strided_body> device @llm_platform_projection_scaled_f16_strided_body(%tag: index, %depth: index, %factor: index, %accumulation: index, %rows_arg: index, %k_arg: index, %n_arg: index, %row_bytes: offset, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %y: buffer) where [range(%depth, 1, 4), range(%factor, 1, 4)] {
+  %tile = index.constant 64 : index
+  %reject_invalid_count = index.constant 0 : index
+  template.apply<@llm.platform.projection.scaled_f16.product_store>(%reject_invalid_count, %tag, %depth, %factor, %accumulation, %tile, %tile, %rows_arg, %rows_arg, %k_arg, %n_arg, %row_bytes, %count, %x, %scales, %w, %y) : (index, index, index, index, index, index, index, index, index, index, index, offset, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+// Residual output policy is restricted to the canonical64x64 single product.
+template.decl @llm.platform.projection.scaled_f16.panel_epilogue_product_store(%reject_invalid: index, %epilogue: index, %products: index, %tag: index, %up_tag: index, %depth: index, %factor: index, %accumulation: index, %tile_rows_arg: index, %tile_cols_arg: index, %logical_capacity: index, %rows_arg: index, %k_arg: index, %n_arg: index, %row_bytes: offset, %up_row_bytes: offset, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %up: buffer, %y: buffer)
+
+template.decl @llm.platform.projection.scaled_f16.epilogue_body(%epilogue: index, %tag: index, %depth: index, %factor: index, %logical_capacity: index, %rows_arg: index, %k_arg: index, %n_arg: index, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %y: buffer)
+
+template.def<@llm.platform.projection.scaled_f16.epilogue_body> device @llm_platform_projection_scaled_f16_epilogue_body(%epilogue: index, %tag: index, %depth: index, %factor: index, %logical_capacity: index, %rows_arg: index, %k_arg: index, %n_arg: index, %count: buffer, %x: buffer, %scales: buffer, %w: buffer, %y: buffer) where [range(%epilogue, 0, 1), range(%depth, 1, 4), range(%factor, 1, 4)] {
+  %k = index.assume %k_arg [range(%k_arg, 256, 65536), multiple_of(%k_arg, 256)] : index
+  %row_bytes = template.apply<@ggml.qk.row_bytes>(%tag, %k) : (index, index) -> (offset)
+  %single = index.constant 1 : index
+  %tile = index.constant 64 : index
+  %accumulation = index.constant 0 : index
+  %reject_invalid_count = index.constant 0 : index
+  template.apply<@llm.platform.projection.scaled_f16.panel_epilogue_product_store>(%reject_invalid_count, %epilogue, %single, %tag, %tag, %depth, %factor, %accumulation, %tile, %tile, %logical_capacity, %rows_arg, %k, %n_arg, %row_bytes, %row_bytes, %count, %x, %scales, %w, %w, %y) : (index, index, index, index, index, index, index, index, index, index, index, index, index, index, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+// Both launches share an immutable signed count. A partial or malformed count
+// uses the original 64x64 path, including its existing publication semantics.
+func.def public readonly inline @llm.platform.projection.full_count_rows(%rows: index, %count: buffer) -> (index, index) {
+  %origin = index.constant 0 : offset
+  %zero = index.constant 0 : index
+  %expected = index.cast %rows : index to i32
+  %control = buffer.view %count[%origin] : buffer -> view<3xi32>
+  %active = view.load %control[%zero] : view<3xi32> -> i32
+  %full = scalar.cmpi eq, %active, %expected : i32
+  %full_rows = scf.select %full, %rows, %zero : index
+  %fallback_rows = scf.select %full, %zero, %rows : index
+  func.return %full_rows, %fallback_rows : index, index
+}

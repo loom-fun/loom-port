@@ -1,0 +1,70 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Curated from the legacy pipeline work on attention_common.loom.
+// Independently maintained by Loom Port; ordinary Qwen text attention.
+
+// Model geometry is supplied by the selected architecture catalog.
+config.decl @loom_port.model.head_size : index
+
+config.decl @qwen.model.rope_half : index
+
+config.decl @loom_port.model.rope_log_step : f32
+
+config.decl @qwen.model.rope_size : index
+
+template.decl @qwen38.attention.rope_text_value(%position: i32, %lane0: index, %normalized_head: buffer) -> (f32)
+
+// Shared Qwen3.8-27B text-attention helpers.
+// Rotates one value from a normalized 256-wide Q/K head. Text positions use
+// identical temporal, height, and width coordinates, reducing the model's
+// interleaved MRoPE to a 64-wide NEOX rotation. The first 64 values use pairs
+// separated by 32; the remaining 192 values pass through.
+// Prefix NEOX rotation over contiguous F32 head values. The caller supplies
+// a complete head (128 or 256 lanes), 2*rope_half=rope_size<=head_size, and
+// the F32 logarithmic frequency step. Values after rope_size pass through.
+// This helper does not normalize Q/K or impose a model position convention.
+template.decl @llm.attention.rope_neox_value(%head_size: index, %rope_half: index, %rope_size: index, %log_frequency_step: f32, %position: i32, %lane0: index, %head_data: buffer) -> (f32)
+
+template.def<@qwen38.attention.rope_text_value> device @qwen38_attention_rope_text_value(%position: i32, %lane0: index, %normalized_head: buffer) -> (f32) {
+  %head_size = config.get @loom_port.model.head_size : index
+  %rope_half = config.get @qwen.model.rope_half : index
+  %rope_size = config.get @qwen.model.rope_size : index
+  %log_step = config.get @loom_port.model.rope_log_step : f32
+  %result = template.apply<@llm.attention.rope_neox_value>(%head_size, %rope_half, %rope_size, %log_step, %position, %lane0, %normalized_head) : (index, index, index, f32, i32, index, buffer) -> (f32)
+  template.return %result : f32
+}
+
+// Exact scalar online-softmax state update. The caller owns the QK reduction
+// and causal/cache traversal; accumulation order and F32 flags stay unchanged.
+func.decl @llm_attention_online_softmax_update(%old_max: f32, %old_sum: f32, %old_acc: f32, %score: f32, %value: f32) -> (f32, f32, f32)
+
+// Scalar F32 attention over prepared Q and contiguous token-major F16 K/V.
+// query_width=query_heads*head_size, cache_width=key_heads*head_size;
+// query_heads is a positive multiple of key_heads (including 8 KV heads).
+// Each workgroup owns one complete 128- or 256-wide head. Its size equals
+// head_size so the existing workgroup QK reduction has exactly one value/lane.
+// Cache capacity is in tokens; 0<=position<capacity, and all tokens through
+// position are valid. Q/K normalization and RoPE happen before this operation.
+// has_gate=false reads no gate storage and publishes plain attention in F32.
+template.decl @llm.attention.decode_f32(%query_heads: index, %key_heads: index, %head_size: index, %query_width: index, %cache_width: index, %cache_capacity: index, %attention_scale: f32, %position_i32: i32, %head0: index, %lane0: index, %has_gate: i1, %query: buffer, %gate: buffer, %key_cache: buffer, %value_cache: buffer, %output: buffer)
+
+// Explicit-row scalar attention. Physical storage may be dense or native
+// 64-token pages; logical positions always define the causal prefix and RoPE.
+// One workgroup owns one head, with head_size workitems. Origins are bytes;
+// caller supplies disjoint Q/output rows and native-owned valid page maps.
+// No gate buffer is read when has_gate=false. F16 K/V widen once to F32.
+func.decl @qwen38_kv_position(%logical_capacity: index, %map: buffer, %map_origin: offset, %position: index, %pool_capacity: index) -> (index)
+
+template.decl @llm.attention.row_f32(%query_heads: index, %key_heads: index, %head_size: index, %query_width: index, %cache_width: index, %logical_capacity: index, %pool_capacity: index, %map_origin: offset, %query_origin: offset, %output_origin: offset, %key_origin: offset, %value_origin: offset, %map: buffer, %attention_scale: f32, %position_i32: i32, %head0: index, %lane0: index, %has_gate: i1, %query: buffer, %gate: buffer, %key_cache: buffer, %value_cache: buffer, %output: buffer)
+
+template.def<@llm.attention.decode_f32> device @llm_attention_decode_f32(%query_heads: index, %key_heads: index, %head_size: index, %query_width: index, %cache_width: index, %cache_capacity: index, %attention_scale: f32, %position_i32: i32, %head0: index, %lane0: index, %has_gate: i1, %query: buffer, %gate: buffer, %key_cache: buffer, %value_cache: buffer, %output: buffer) {
+  %pool_capacity = index.constant 0 : index
+  %zero_origin = index.constant 0 : offset
+  template.apply<@llm.attention.row_f32>(%query_heads, %key_heads, %head_size, %query_width, %cache_width, %cache_capacity, %pool_capacity, %zero_origin, %zero_origin, %zero_origin, %zero_origin, %zero_origin, %query, %attention_scale, %position_i32, %head0, %lane0, %has_gate, %query, %gate, %key_cache, %value_cache, %output) : (index, index, index, index, index, index, index, offset, offset, offset, offset, offset, buffer, f32, i32, index, index, i1, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}
+
+// One workitem supplies one head component; the whole workgroup owns exactly
+// one complete head. Q/K normalization policy belongs to the caller: callers
+// without Q/K normalization use their raw projection and omit this operation.
+template.decl @llm.attention.head_rms_value(%raw: f32, %head_divisor: f32, %epsilon: f32, %lane: index, %head_size: index, %norm_weight: buffer) -> (f32)

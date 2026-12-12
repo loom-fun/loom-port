@@ -6,3 +6,7 @@ build_tools/** text=auto eol=lf
 *.loom text eol=lf
 *.bzl text eol=lf
 *.sh text eol=lf
+
+# Preserve unified-diff context markers and exact upstream template fixtures.
+*.patch whitespace=-blank-at-eol
+lib/text/testing/fixtures/chat_templates/minimax/44ec5484.jinja whitespace=-blank-at-eol

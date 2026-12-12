@@ -1,0 +1,58 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "iree_cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+_CXXOPTS = select({
+    "@hrx_system//build_tools/bazel:cc_compiler_clang_cl": ["/std:c++17"],
+    "@hrx_system//build_tools/bazel:cc_compiler_msvc": ["/std:c++17"],
+    "//conditions:default": ["-std=c++17"],
+})
+
+iree_cc_library(
+    name = "model_types",
+    hdrs = [
+        "gguf_catalog.h",
+        "model_descriptor.h",
+        "architectures/qwen35moe_capabilities.h",
+    ],
+    cxxopts = _CXXOPTS,
+)
+
+iree_cc_library(
+    name = "gguf_catalog",
+    srcs = ["gguf_catalog.cc"],
+    cxxopts = _CXXOPTS,
+    deps = [
+        ":model_types",
+    ],
+)
+
+iree_cc_library(
+    name = "model_descriptor",
+    srcs = [
+        "model_descriptor.cc",
+        "architecture_spec.cc",
+        "dflash_descriptor.cc",
+        "semantic_hooks.cc",
+        "architectures/qwen4exp.cc",
+        "model_descriptor_internal.h",
+    ],
+    hdrs = [
+        "tensor_names.h",
+        "dflash_descriptor.h",
+        "architecture_spec.h",
+        "architectures/qwen4exp.h",
+    ],
+    cxxopts = _CXXOPTS,
+    deps = [":gguf_catalog"],
+)
+
+iree_cc_library(
+    name = "text_metadata",
+    srcs = ["text_metadata.cc"],
+    hdrs = ["text_metadata.h"],
+    cxxopts = _CXXOPTS,
+    deps = [":gguf_catalog"],
+)

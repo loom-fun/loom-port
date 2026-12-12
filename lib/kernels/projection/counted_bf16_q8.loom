@@ -1,0 +1,88 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+target.decl @llm.platform.target.wave32
+
+func.decl @llm.epoch.recurrent_token_count(%count: buffer, %capacity: index) -> (index)
+
+func.decl pure @llm.epoch.recurrent_token_workers(%capacity: index, %groups: index, %units: index) -> (index)
+
+func.decl @ggml.q8_0.bf16_partial(%width: index, %input_origin: offset, %weight_origin: offset, %lane: index, %stride: index, %input: buffer, %weight: buffer) -> (f32)
+
+template.decl @ggml.q8_0.bf16_pair_sum(%width: index, %pair: index, %first: index, %end: index, %weight_origin: offset, %lane: index, %stride: index, %input: buffer, %weight: buffer) -> (vector<[%pair]xf32>)
+
+kernel.def target(@llm.platform.target.wave32) @llm.projection.counted_bf16_q8_direct(%rows: index, %columns: index) {
+  %four = index.constant 4 : index
+  %tail = index.constant 3 : index
+  %padded = index.add %columns, %tail : index
+  %groups = index.div %padded, %four : index
+  %units = target.execution.unit.count : index
+  %workers = func.call pure @llm.epoch.recurrent_token_workers(%rows, %groups, %units) : (index, index, index) -> (index)
+  %threads = index.constant 128 : index
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%groups, %workers, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%width_arg: index, %columns_arg: index, %capacity: index, %weight_base: offset, %count_arg: buffer, %input_arg: buffer, %weight_arg: buffer, %output_arg: buffer) {
+  %count, %input, %weight, %output = buffer.assume.noalias %count_arg, %input_arg, %weight_arg, %output_arg : buffer, buffer, buffer, buffer
+  %K = index.assume %width_arg [range(%width_arg, 32, 32768), multiple_of(%width_arg, 32)] : index
+  %N = index.assume %columns_arg [range(%columns_arg, 1, 32768)] : index
+  %T = index.assume %capacity [range(%capacity, 1, 32768)] : index
+  %end = func.call @llm.epoch.recurrent_token_count(%count, %T) : (buffer, index) -> (index)
+  %group = kernel.workgroup.id<x> : index
+  %wave = kernel.subgroup.id : index
+  %four = index.constant 4 : index
+  %row = index.madd %group, %four, %wave : index
+  %live_row = index.cmp ult, %row, %N : index
+  scf.if %live_row {
+    %lane = kernel.subgroup.lane.id : index
+    %step = index.constant 32 : index
+    %block_bytes = index.constant 34 : offset
+    %two = index.constant 2 : offset
+    %blocks = index.div %K, %step : index
+    %row_bytes = index.scale %blocks, %block_bytes : index, offset -> offset
+    %row_origin = index.scale %row, %row_bytes : index, offset -> offset
+    %wo = index.add %weight_base, %row_origin : offset
+    %input_bytes = index.scale %K, %two : index, offset -> offset
+    %first = kernel.workgroup.id<y> : index
+    %stride = kernel.workgroup.count<y> : index
+    %o = index.constant 0 : offset
+    %out = buffer.view %output[%o] : buffer -> view<[%T]x[%N]xbf16>
+    %pair = index.constant 2 : index
+    %eight = index.constant 8 : index
+    %short = index.cmp ule, %end, %eight : index
+    %multiple = index.cmp uge, %end, %pair : index
+    %paired = scalar.andi %short, %multiple : i1
+    scf.if %paired {
+      %start = index.mul %first, %pair : index
+      %skip = index.mul %stride, %pair : index
+      %zero = index.constant 0 : index
+      %one = index.constant 1 : index
+      %leader = index.cmp eq, %lane, %zero : index
+      scf.for %base = [%start to %end step %skip] {
+        %sums = template.apply<@ggml.q8_0.bf16_pair_sum>(%K, %pair, %base, %end, %wo, %lane, %step, %input, %weight) : (index, index, index, index, offset, index, index, buffer, buffer) -> (vector<[%pair]xf32>)
+        scf.if %leader {
+          scf.for %i = [%zero to %pair step %one] unroll {
+            %token = index.add %base, %i : index
+            %live = index.cmp ult, %token, %end : index
+            scf.if %live {
+              %sum = vector.extract %sums[%i] : vector<[%pair]xf32> -> f32
+              %packed = scalar.fptrunc %sum : f32 to bf16
+              view.store %packed, %out[%token, %row] : bf16, view<[%T]x[%N]xbf16>
+            }
+          }
+        }
+      }
+    } else {
+      scf.for %token = [%first to %end step %stride] {
+        %io = index.scale %token, %input_bytes : index, offset -> offset
+        %partial = func.call @ggml.q8_0.bf16_partial(%K, %io, %wo, %lane, %step, %input, %weight) : (index, offset, offset, index, index, buffer, buffer) -> (f32)
+        %sum = kernel.subgroup.reduce<addf> %partial : f32
+        %z = index.constant 0 : index
+        %leader = index.cmp eq, %lane, %z : index
+        scf.if %leader {
+          %packed = scalar.fptrunc %sum : f32 to bf16
+          view.store %packed, %out[%token, %row] : bf16, view<[%T]x[%N]xbf16>
+        }
+      }
+    }
+  }
+  kernel.return
+}

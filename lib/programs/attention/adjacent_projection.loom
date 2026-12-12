@@ -1,0 +1,193 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Maintained decoder attention sequence. Numerical providers own arithmetic,
+// active-row guards, mapped cache addressing and precision-policy selection.
+template.decl @llm.projection.policy_qkv(%profile: index, %rows: index, %hidden: index, %q_size: index, %kv: index, %q_tag: index, %k_tag: index, %v_tag: index, %q_bytes: index, %k_bytes: index, %v_bytes: index, %count: buffer, %normalized: buffer, %q_weight: view<[%q_bytes]xi8>, %k_weight: view<[%k_bytes]xi8>, %v_weight: view<[%v_bytes]xi8>, %q: buffer, %k: buffer, %v: buffer)
+
+template.decl @llm.projection.bulk_prepared(%policy: index, %rows: index, %capacity: index, %input_width: index, %output_width: index, %tag: index, %weight_bytes: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %input: buffer, %packed: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer)
+
+template.decl @llm.projection.policy_rows(%profile: index, %rows: index, %input_width: index, %output_width: index, %tag: index, %weight_bytes: index, %count: buffer, %input: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer)
+
+func.decl pure @loom_port.config.layer_attention(%layer: index) -> (index, index, index, index, index, index, index, index)
+
+config.def @llm.platform.attention.llama_fused_rope = 0 : %enabled: index where [range(%enabled, 0, 1)]
+
+config.def @llm.platform.attention.llama_direct_value_cache = 0 : %enabled: index where [range(%enabled, 0, 1)]
+
+kernel.decl @llama32_rotary_publish_kv(%row_capacity: index) launch(%direct_value: index, %layer: index, %cache_base: offset, %control_origin: offset, %map_origin: offset, %control: buffer, %map: buffer, %factors: buffer, %q: buffer, %k: buffer, %v: buffer, %query: buffer, %cache: buffer)
+
+kernel.decl @llama32_rotary_query(%token_capacity0: index) launch(%control_kind: index, %control_origin: offset, %token_begin: index, %control: buffer, %factors: buffer, %projection: buffer, %query: buffer)
+
+kernel.decl @llama32_publish_kv(%token_capacity0: index) launch(%layer0: index, %cache_base: offset, %control_kind: index, %control_origin: offset, %token_begin: index, %map_origin: offset, %control: buffer, %map: buffer, %factors: buffer, %key: buffer, %value: buffer, %cache: buffer)
+
+template.decl @loom_port.llama.attend_rows(%layer: index, %phase: index, %rows: index, %control_origin: offset, %cache_base: offset, %map_origin: offset, %control: buffer, %map: buffer, %query: buffer, %cache: buffer, %attended: buffer)
+
+kernel.decl @llama32_attention_residual(%token_capacity0: index) launch(%control_kind: index, %control_origin: offset, %token_begin: index, %control: buffer, %projected: buffer, %residual: buffer)
+
+kernel.decl @llama32_unit_rope_factors() launch(%factors: buffer)
+
+command.def @loom_port.llama.attention(%layer: index, %phase: index, %rows: index, %control_origin: offset) launch(%parameters: buffer, %normalized: buffer, %residual: buffer, %count: buffer, %control: buffer, %map: buffer, %cache: buffer) where [range(%rows, 1, 512), range(%phase, 0, 1)] {
+  %no = scalar.constant false : i1
+  command.launch @loom_port.llama.attention_body[%layer, %phase, %rows, %control_origin, %no, %no](%parameters, %normalized, %residual, %count, %control, %map, %cache) : [index, index, index, offset, i1, i1](buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.decl @loom_port.llama.ffn_post_add(%layer: index, %phase: index, %rows: index, %control_origin: offset) launch(%parameters: buffer, %residual: buffer, %count: buffer, %control: buffer, %addend: buffer)
+
+command.def @loom_port.llama.attention_body(%layer: index, %phase: index, %rows: index, %control_origin: offset, %continuation: i1, %packed_input: i1) launch(%parameters: buffer, %normalized: buffer, %residual: buffer, %count: buffer, %control: buffer, %map: buffer, %cache: buffer) where [range(%rows, 1, 512), range(%phase, 0, 1)] {
+  %hidden = config.get @loom_port.model.hidden_size : index
+  %q_heads = config.get @loom_port.model.query_heads : index
+  %head_size = config.get @loom_port.model.head_size : index
+  %q_size = index.mul %q_heads, %head_size : index
+  %kv = config.get @loom_port.model.kv_size : index
+  %cache_base = config.get @loom_port.attention.cache_base : offset
+  %map_origin = config.get @loom_port.attention.map_origin : offset
+  %q_tag, %k_tag, %v_tag, %o_tag, %q_bytes, %k_bytes, %v_bytes, %o_bytes = func.call pure @loom_port.config.layer_attention(%layer) : (index) -> (index, index, index, index, index, index, index, index)
+  %zero = index.constant 0 : index
+  %origin = index.constant 0 : offset
+  %prefill = index.cmp eq, %phase, %zero : index
+  %small = func.call pure @llm.projection.matrix_is_small(%rows) : (index) -> (i1)
+  %no = scalar.constant false : i1
+  %large = scalar.cmpi eq, %small, %no : i1
+  %promoted = scalar.andi %prefill, %large : i1
+  %has_factors = config.get @loom_port.model.has_rope_frequencies : index
+  %from_tensor = index.cmp ne, %has_factors, %zero : index
+  %two = index.constant 2 : index
+  %factor_count = index.div %head_size, %two : index
+  %factors = scf.if %from_tensor -> (view<[%factor_count]xf32>) {
+    %checkpoint = command.parameter %parameters, "rope_freqs.weight" : view<[%factor_count]xf32>
+    scf.yield %checkpoint : view<[%factor_count]xf32>
+  } else {
+    // The portable command schedule owns device scratch; global.load is a
+    // host-VM operation. Initialize the ordinary-RoPE identity in device memory.
+    %factor_word = index.constant 4 : offset
+    %factor_bytes = index.scale %factor_count, %factor_word : index, offset -> offset
+    %unit_buffer = buffer.alloca<global> align(256) %factor_bytes : buffer
+    kernel.launch @llama32_unit_rope_factors(%unit_buffer) : (buffer)
+    %units = buffer.view %unit_buffer[%origin] : buffer -> view<[%factor_count]xf32>
+    scf.yield %units : view<[%factor_count]xf32>
+  }
+  %four = index.constant 4 : offset
+  %q_elements = index.mul %rows, %q_size : index
+  %kv_elements = index.mul %rows, %kv : index
+  %q_storage_bytes = index.scale %q_elements, %four : index, offset -> offset
+  %kv_bytes = index.scale %kv_elements, %four : index, offset -> offset
+  %physical_rows, %q_weight, %k_weight, %v_weight, %o_weight, %q, %k, %v = scf.if %promoted -> (index, view<[%q_bytes]xi8>, view<[%k_bytes]xi8>, view<[%v_bytes]xi8>, view<[%o_bytes]xi8>, buffer, buffer, buffer) {
+    %P, %padded_q_bytes, %qw, %kw, %vw, %ow, %qp, %kp, %vp = template.apply<@llm.projection.matrix_attention_inputs>(%parameters, %layer, %rows, %q_size, %kv, %four, %q_bytes, %k_bytes, %v_bytes, %o_bytes) : (buffer, index, index, index, index, offset, index, index, index, index) -> (index, offset, view<[%q_bytes]xi8>, view<[%k_bytes]xi8>, view<[%v_bytes]xi8>, view<[%o_bytes]xi8>, buffer, buffer, buffer)
+    scf.yield %P, %qw, %kw, %vw, %ow, %qp, %kp, %vp : index, view<[%q_bytes]xi8>, view<[%k_bytes]xi8>, view<[%v_bytes]xi8>, view<[%o_bytes]xi8>, buffer, buffer, buffer
+  } else {
+    %q_weight = command.parameter %parameters, "blk.{}.attn_q.weight"[%layer] : view<[%q_bytes]xi8>
+    %k_weight = command.parameter %parameters, "blk.{}.attn_k.weight"[%layer] : view<[%k_bytes]xi8>
+    %v_weight = command.parameter %parameters, "blk.{}.attn_v.weight"[%layer] : view<[%v_bytes]xi8>
+    %o_weight = command.parameter %parameters, "blk.{}.attn_output.weight"[%layer] : view<[%o_bytes]xi8>
+    %ql = buffer.alloca<global> align(256) %q_storage_bytes : buffer
+    %kl = buffer.alloca<global> align(256) %kv_bytes : buffer
+    %vl = buffer.alloca<global> align(256) %kv_bytes : buffer
+    scf.yield %rows, %q_weight, %k_weight, %v_weight, %o_weight, %ql, %kl, %vl : index, view<[%q_bytes]xi8>, view<[%k_bytes]xi8>, view<[%v_bytes]xi8>, view<[%o_bytes]xi8>, buffer, buffer, buffer
+  }
+  %hidden_elements = index.mul %physical_rows, %hidden : index
+  %hidden_bytes = index.scale %hidden_elements, %four : index, offset -> offset
+  %query = buffer.alloca<global> align(256) %q_storage_bytes : buffer
+  %attended = buffer.alloca<global> align(256) %q_storage_bytes : buffer
+  %projected = buffer.alloca<global> align(256) %hidden_bytes : buffer
+  %rope_setting = config.get @llm.platform.attention.llama_fused_rope : index
+  %rope_enabled = index.cmp ne, %rope_setting, %zero : index
+  %rows512 = index.constant 512 : index
+  %head128 = index.constant 128 : index
+  %q32 = index.constant 32 : index
+  %kv1024 = index.constant 1024 : index
+  %c4096 = index.constant 4096 : index
+  %cache_capacity = config.get @loom_port.attention.cache_capacity : index
+  %pool_capacity = config.get @loom_port.attention.pool_capacity : index
+  %rows_fit = index.cmp eq, %rows, %rows512 : index
+  %head_fit = index.cmp eq, %head_size, %head128 : index
+  %query_fit = index.cmp eq, %q_heads, %q32 : index
+  %kv_fit = index.cmp eq, %kv, %kv1024 : index
+  %cache_fit = index.cmp eq, %cache_capacity, %c4096 : index
+  %pool_fit = index.cmp eq, %pool_capacity, %c4096 : index
+  %span_fit = scalar.andi %prefill, %rows_fit : i1
+  %heads_fit = scalar.andi %query_fit, %kv_fit : i1
+  %layout_fit = scalar.andi %cache_fit, %pool_fit : i1
+  %model_fit = scalar.andi %heads_fit, %head_fit : i1
+  %legacy_layout = scalar.andi %span_fit, %layout_fit : i1
+  %rows32 = index.constant 32 : index
+  %rows64 = index.constant 64 : index
+  %context_limit = index.constant 32768 : index
+  %short_min = index.cmp uge, %rows, %rows32 : index
+  %short_max = index.cmp ult, %rows, %rows64 : index
+  %short_rows = scalar.andi %short_min, %short_max : i1
+  %bounded_context = index.cmp ule, %cache_capacity, %context_limit : index
+  %short_layout = scalar.andi %short_rows, %bounded_context : i1
+  %bulk_layout = index.cmp uge, %rows, %rows64 : index
+  %widened_layout = scalar.ori %short_layout, %bulk_layout : i1
+  %available_layout = scalar.ori %legacy_layout, %widened_layout : i1
+  %workload_fit = scalar.andi %prefill, %available_layout : i1
+  %shape_fit = scalar.andi %model_fit, %workload_fit : i1
+  %fused = scalar.andi %rope_enabled, %shape_fit : i1
+  %value_setting = config.get @llm.platform.attention.llama_direct_value_cache : index
+  %q4 = index.constant 12 : index
+  %q6 = index.constant 14 : index
+  %key_q4 = index.cmp eq, %k_tag, %q4 : index
+  %query_q4 = index.cmp eq, %q_tag, %q4 : index
+  %value_q4 = index.cmp eq, %v_tag, %q4 : index
+  %value_q6 = index.cmp eq, %v_tag, %q6 : index
+  %value_fit = scalar.ori %value_q4, %value_q6 : i1
+  %qk_fit = scalar.andi %key_q4, %query_q4 : i1
+  %codecs_fit = scalar.andi %qk_fit, %value_fit : i1
+  %hidden_fit = index.cmp eq, %hidden, %c4096 : index
+  %projection_fit = scalar.andi %codecs_fit, %hidden_fit : i1
+  %legacy_fused = scalar.andi %fused, %legacy_layout : i1
+  %direct_fit = scalar.andi %projection_fit, %legacy_fused : i1
+  %direct_value = scf.select %direct_fit, %value_setting, %zero : index
+  %direct = index.cmp ne, %direct_value, %zero : index
+  scf.if %direct {
+    %plane_bytes = index.constant 8388608 : offset
+    %key_index = index.mul %layer, %two : index
+    %plane_offset = index.scale %key_index, %plane_bytes : index, offset -> offset
+    %key_plane = index.add %cache_base, %plane_offset : offset
+    %value_plane = index.add %key_plane, %plane_bytes : offset
+    template.apply<@llm.projection.llama_cache_qkv>(%rows, %hidden, %q_size, %kv, %q_tag, %k_tag, %v_tag, %q_bytes, %k_bytes, %v_bytes, %count, %normalized, %q_weight, %k_weight, %v_weight, %q, %k, %v, %value_plane, %control_origin, %map_origin, %control, %map, %cache) : (index, index, index, index, index, index, index, index, index, index, buffer, buffer, view<[%q_bytes]xi8>, view<[%k_bytes]xi8>, view<[%v_bytes]xi8>, buffer, buffer, buffer, offset, offset, offset, buffer, buffer, buffer)
+  } else {
+    scf.if %promoted {
+      template.apply<@llm.projection.matrix_qkv>(%rows, %hidden, %q_size, %kv, %q_tag, %k_tag, %v_tag, %q_bytes, %k_bytes, %v_bytes, %count, %normalized, %q_weight, %k_weight, %v_weight, %q, %k, %v) : (index, index, index, index, index, index, index, index, index, index, buffer, buffer, view<[%q_bytes]xi8>, view<[%k_bytes]xi8>, view<[%v_bytes]xi8>, buffer, buffer, buffer)
+    } else {
+      scf.if %packed_input {
+        %dynamic = scalar.constant -1 : i32
+        template.apply<@llm.projection.bulk_prepared>(%zero, %rows, %rows, %hidden, %q_size, %q_tag, %q_bytes, %dynamic, %origin, %count, %normalized, %normalized, %q_weight, %q) : (index, index, index, index, index, index, index, i32, offset, buffer, buffer, buffer, view<[%q_bytes]xi8>, buffer)
+        template.apply<@llm.projection.bulk_prepared>(%zero, %rows, %rows, %hidden, %kv, %k_tag, %k_bytes, %dynamic, %origin, %count, %normalized, %normalized, %k_weight, %k) : (index, index, index, index, index, index, index, i32, offset, buffer, buffer, buffer, view<[%k_bytes]xi8>, buffer)
+        template.apply<@llm.projection.bulk_prepared>(%zero, %rows, %rows, %hidden, %kv, %v_tag, %v_bytes, %dynamic, %origin, %count, %normalized, %normalized, %v_weight, %v) : (index, index, index, index, index, index, index, i32, offset, buffer, buffer, buffer, view<[%v_bytes]xi8>, buffer)
+      } else {
+        template.apply<@llm.projection.policy_qkv>(%zero, %rows, %hidden, %q_size, %kv, %q_tag, %k_tag, %v_tag, %q_bytes, %k_bytes, %v_bytes, %count, %normalized, %q_weight, %k_weight, %v_weight, %q, %k, %v) : (index, index, index, index, index, index, index, index, index, index, index, buffer, buffer, view<[%q_bytes]xi8>, view<[%k_bytes]xi8>, view<[%v_bytes]xi8>, buffer, buffer, buffer)
+      }
+    }
+  }
+  scf.if %fused {
+    kernel.launch @llama32_rotary_publish_kv[%rows](%direct_value, %layer, %cache_base, %control_origin, %map_origin, %control, %map, %factors, %q, %k, %v, %query, %cache) : [index](index, index, offset, offset, offset, buffer, buffer, view<[%factor_count]xf32>, buffer, buffer, buffer, buffer, buffer)
+  } else {
+    kernel.launch @llama32_rotary_query[%rows](%phase, %control_origin, %zero, %control, %factors, %q, %query) : [index](index, offset, index, buffer, view<[%factor_count]xf32>, buffer, buffer)
+    kernel.launch @llama32_publish_kv[%rows](%layer, %cache_base, %phase, %control_origin, %zero, %map_origin, %control, %map, %factors, %k, %v, %cache) : [index](index, offset, index, offset, index, offset, buffer, buffer, view<[%factor_count]xf32>, buffer, buffer, buffer)
+  }
+  // Publication precedes causal consumption; the provider clears inactive rows.
+  template.apply<@loom_port.llama.attend_rows>(%layer, %phase, %rows, %control_origin, %cache_base, %map_origin, %control, %map, %query, %cache, %attended) : (index, index, index, offset, offset, offset, buffer, buffer, buffer, buffer, buffer)
+  scf.if %promoted {
+    template.apply<@llm.projection.matrix>(%rows, %q_size, %hidden, %o_tag, %o_bytes, %count, %attended, %o_weight, %projected) : (index, index, index, index, index, buffer, buffer, view<[%o_bytes]xi8>, buffer)
+  } else {
+    template.apply<@llm.projection.policy_rows>(%zero, %rows, %q_size, %hidden, %o_tag, %o_bytes, %count, %attended, %o_weight, %projected) : (index, index, index, index, index, index, buffer, buffer, view<[%o_bytes]xi8>, buffer)
+  }
+  scf.if %continuation {
+    command.launch @loom_port.llama.ffn_post_add[%layer, %phase, %rows, %control_origin](%parameters, %residual, %count, %control, %projected) : [index, index, index, offset](buffer, buffer, buffer, buffer, buffer)
+  } else {
+    kernel.launch @llama32_attention_residual[%rows](%phase, %control_origin, %zero, %control, %projected, %residual) : [index](index, offset, index, buffer, buffer, buffer)
+  }
+  command.return
+}
+
+func.decl pure @llm.projection.matrix_is_small(%capacity: index) -> (i1)
+
+template.decl @llm.projection.matrix_attention_inputs(%parameters: buffer, %layer: index, %rows: index, %qwidth: index, %kv: index, %word: offset, %qb: index, %kb: index, %vb: index, %ob: index) -> (index, offset, view<[%qb]xi8>, view<[%kb]xi8>, view<[%vb]xi8>, view<[%ob]xi8>, buffer, buffer, buffer)
+
+template.decl @llm.projection.matrix_qkv(%capacity: index, %input_width: index, %query_width: index, %kv_width: index, %query_tag: index, %key_tag: index, %value_tag: index, %query_bytes: index, %key_bytes: index, %value_bytes: index, %count: buffer, %input: buffer, %query_weight: view<[%query_bytes]xi8>, %key_weight: view<[%key_bytes]xi8>, %value_weight: view<[%value_bytes]xi8>, %query: buffer, %key: buffer, %value: buffer)
+
+template.decl @llm.projection.matrix(%capacity: index, %input_width: index, %output_width: index, %tag: index, %weight_bytes: index, %count: buffer, %input: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer)
+
+template.decl @llm.projection.llama_cache_qkv(%capacity: index, %input_width: index, %query_width: index, %kv_width: index, %query_tag: index, %key_tag: index, %value_tag: index, %query_bytes: index, %key_bytes: index, %value_bytes: index, %count: buffer, %input: buffer, %query_weight: view<[%query_bytes]xi8>, %key_weight: view<[%key_bytes]xi8>, %value_weight: view<[%value_bytes]xi8>, %query: buffer, %key: buffer, %value: buffer, %value_plane: offset, %control_origin: offset, %map_origin: offset, %control: buffer, %map: buffer, %cache: buffer)

@@ -1,0 +1,157 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+kernel.decl @gemma3_ffn_consumer_count(%C: index) launch(%logical: index, %original: buffer, %checked: buffer)
+
+func.decl pure @llm.projection.regular_eligible(%C: index, %K: index, %N: index, %tag: index) -> (i1)
+
+template.decl @llm.projection.matrix_pair(%C: index, %K: index, %LN: index, %RN: index, %lt: index, %rt: index, %LB: index, %RB: index, %count: buffer, %input: buffer, %lw: view<[%LB]xi8>, %rw: view<[%RB]xi8>, %left: buffer, %right: buffer)
+
+func.decl pure @llm.projection.matrix_output_rows(%C: index) -> (index)
+
+template.decl @llm.projection.matrix(%C: index, %K: index, %N: index, %tag: index, %B: index, %count: buffer, %input: buffer, %weight: view<[%B]xi8>, %output: buffer)
+
+template.decl @llm.projection.pack_input(%policy: index, %launch_rows: index, %row_capacity: index, %input_width: index, %row_origin: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %input: buffer, %packed: buffer)
+
+template.decl @llm.projection.bulk_prepared(%policy: index, %rows: index, %capacity: index, %input_width: index, %output_width: index, %tag: index, %weight_bytes: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %input: buffer, %packed: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer)
+
+template.decl @llm.projection.policy_rows(%profile: index, %rows: index, %input_width: index, %output_width: index, %tag: index, %weight_bytes: index, %count: buffer, %input: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer)
+
+func.decl pure @llm.projection.policy(%profile: index, %tag: index) -> (index)
+
+kernel.decl @gemma3_rmsnorm_active_f32(%rows$24: index) launch(%rows$25: index, %begin: index, %origin: offset, %count: buffer, %input: buffer, %gamma: buffer, %output: buffer)
+
+kernel.decl @gemma3_residual(%rows: index) launch(%count: buffer, %source: buffer, %residual: buffer)
+
+func.decl pure @loom_port.config.layer_ffn(%layer: index) -> (index, index, index, index, index, index, index)
+
+func.decl pure @llm.projection.block32_pair_eligible(%rows: index, %capacity: index, %width: index, %columns: index, %alignment: index) -> (i1)
+
+template.decl @llm.projection.q5_0_geglu_packed(%input_width: index, %columns: index, %gate_bytes: index, %up_bytes: index, %count: buffer, %packed: buffer, %gate: view<[%gate_bytes]xi8>, %up: view<[%up_bytes]xi8>, %output: buffer)
+
+kernel.decl @gemma3_geglu(%rows: index, %width$46: index) launch(%width$47: index, %count: buffer, %gate: buffer, %up: buffer, %output: buffer)
+
+func.decl pure @llm.projection.q5_gated_m128_eligible(%rows: index, %k: index, %n: index, %gate: index, %up: index) -> (i1)
+
+template.decl @llm.projection.q5_gated_m128(%rows: index, %k: index, %n: index, %gb: index, %ub: index, %gelu: i1, %count: buffer, %input: buffer, %gate: view<[%gb]xi8>, %up: view<[%ub]xi8>, %output: buffer)
+
+template.decl @llm.gemma.geglu(%layer: index, %phase: index, %rows: index, %branch_norm: i1, %parameters: buffer, %residual: buffer, %count: buffer)
+
+command.def @loom_port.gemma3.ffn(%layer: index, %phase: index, %rows: index) launch(%parameters: buffer, %residual: buffer, %count: buffer) where [range(%rows, 1, 512), range(%phase, 0, 1)] {
+  %normalize = scalar.constant true : i1
+  template.apply<@llm.gemma.geglu>(%layer, %phase, %rows, %normalize, %parameters, %residual, %count) : (index, index, index, i1, buffer, buffer, buffer)
+  command.return
+}
+
+template.def<@llm.gemma.geglu> @llm_gemma_geglu(%layer: index, %phase: index, %rows: index, %branch_norm: i1, %parameters: buffer, %residual: buffer, %count: buffer) where [range(%rows, 1, 512), range(%phase, 0, 1)] {
+  %hidden = config.get @loom_port.model.hidden_size : index
+  %zero = index.constant 0 : index
+  %policy = index.constant 1 : index
+  %prefill = index.cmp eq, %phase, %zero : index
+  %padded = func.call pure @llm.projection.matrix_output_rows(%rows) : (index) -> (index)
+  %physical = scf.select %prefill, %padded, %rows : index
+  %origin = index.constant 0 : offset
+  %dynamic = scalar.constant -1 : i32
+  %word = index.constant 4 : offset
+  %block = index.constant 128 : index
+  %packed_block = index.constant 144 : offset
+  %f, %gt, %ut, %dt, %gb, %ub, %db = func.call pure @loom_port.config.layer_ffn(%layer) : (index) -> (index, index, index, index, index, index, index)
+  %pregamma = command.parameter %parameters, "blk.{}.ffn_norm.weight"[%layer] : view<[%hidden]xf32>
+  %gw = command.parameter %parameters, "blk.{}.ffn_gate.weight"[%layer] : view<[%gb]xi8>
+  %uw = command.parameter %parameters, "blk.{}.ffn_up.weight"[%layer] : view<[%ub]xi8>
+  %dw = command.parameter %parameters, "blk.{}.ffn_down.weight"[%layer] : view<[%db]xi8>
+  %normal_elements = index.mul %rows, %hidden : index
+  %normal_bytes = index.scale %normal_elements, %word : index, offset -> offset
+  %normal = buffer.alloca<global> align(256) %normal_bytes : buffer
+  %activated_elements = index.mul %rows, %f : index
+  %activated_bytes = index.scale %activated_elements, %word : index, offset -> offset
+  %activated = buffer.alloca<global> align(256) %activated_bytes : buffer
+  %down_elements = index.mul %physical, %hidden : index
+  %down_bytes = index.scale %down_elements, %word : index, offset -> offset
+  %down = buffer.alloca<global> align(256) %down_bytes : buffer
+  %gate_regular = func.call pure @llm.projection.regular_eligible(%rows, %hidden, %f, %gt) : (index, index, index, index) -> (i1)
+  %up_regular = func.call pure @llm.projection.regular_eligible(%rows, %hidden, %f, %ut) : (index, index, index, index) -> (i1)
+  %down_regular = func.call pure @llm.projection.regular_eligible(%rows, %f, %hidden, %dt) : (index, index, index, index) -> (i1)
+  %any_regular = scalar.ori %gate_regular, %up_regular : i1
+  %any_product = scalar.ori %any_regular, %down_regular : i1
+  %promoted = scalar.andi %prefill, %any_product : i1
+  // Typed products reject count>C. Bound only the retained legacy consumers;
+  // products and their preparation retain the original immutable count ABI.
+  %consumer_count = scf.if %promoted -> (buffer) {
+    %count_bytes = index.constant 12 : offset
+    %checked = buffer.alloca<global> align(256) %count_bytes : buffer
+    kernel.launch @gemma3_ffn_consumer_count[%rows](%rows, %count, %checked) : [index](index, buffer, buffer)
+    scf.yield %checked : buffer
+  } else {
+    scf.yield %count : buffer
+  }
+  kernel.launch @gemma3_rmsnorm_active_f32[%rows](%rows, %zero, %origin, %consumer_count, %residual, %pregamma, %normal) : [index](index, index, offset, buffer, buffer, view<[%hidden]xf32>, buffer)
+  %fused_shape = func.call pure @llm.projection.q5_gated_m128_eligible(%rows, %hidden, %f, %gt, %ut) : (index, index, index, index, index) -> (i1)
+  %fused = scalar.andi %prefill, %fused_shape : i1
+  scf.if %fused {
+    %gelu = scalar.constant true : i1
+    template.apply<@llm.projection.q5_gated_m128>(%rows, %hidden, %f, %gb, %ub, %gelu, %consumer_count, %normal, %gw, %uw, %activated) : (index, index, index, index, index, i1, buffer, buffer, view<[%gb]xi8>, view<[%ub]xi8>, buffer)
+  } else {
+    %gate_elements = index.mul %physical, %f : index
+    %gate_bytes = index.scale %gate_elements, %word : index, offset -> offset
+    %gate = buffer.alloca<global> align(256) %gate_bytes : buffer
+    %up_elements = index.mul %physical, %f : index
+    %up_bytes = index.scale %up_elements, %word : index, offset -> offset
+    %up = buffer.alloca<global> align(256) %up_bytes : buffer
+    %shared = scalar.andi %prefill, %any_regular : i1
+    %yes = scalar.constant true : i1
+    %use_packed = scalar.xori %shared, %yes : i1
+    %q5 = index.constant 6 : index
+    %gate_q5 = index.cmp eq, %gt, %q5 : index
+    %up_q5 = index.cmp eq, %ut, %q5 : index
+    %both_q5 = scalar.andi %gate_q5, %up_q5 : i1
+    %shape = func.call pure @llm.projection.block32_pair_eligible(%rows, %rows, %hidden, %f, %block) : (index, index, index, index, index) -> (i1)
+    %paired = scalar.andi %shape, %both_q5 : i1
+    %fuse_singleton = scalar.andi %use_packed, %paired : i1
+    scf.if %shared {
+      template.apply<@llm.projection.matrix_pair>(%rows, %hidden, %f, %f, %gt, %ut, %gb, %ub, %count, %normal, %gw, %uw, %gate, %up) : (index, index, index, index, index, index, index, index, buffer, buffer, view<[%gb]xi8>, view<[%ub]xi8>, buffer, buffer)
+    } else {
+      %gp = func.call pure @llm.projection.policy(%policy, %gt) : (index, index) -> (index)
+      %upolicy = func.call pure @llm.projection.policy(%policy, %ut) : (index, index) -> (index)
+      %raw_policy = index.constant 2 : index
+      %gr = index.cmp eq, %gp, %raw_policy : index
+      %ur = index.cmp eq, %upolicy, %raw_policy : index
+      %both_raw = scalar.andi %gr, %ur : i1
+      %packed = scf.if %both_raw -> (buffer) {
+        scf.yield %normal : buffer
+      } else {
+        %packed_row_groups = index.div %hidden, %block : index
+        %packed_groups = index.mul %rows, %packed_row_groups : index
+        %packed_bytes = index.scale %packed_groups, %packed_block : index, offset -> offset
+        %storage = buffer.alloca<global> align(256) %packed_bytes : buffer
+        template.apply<@llm.projection.pack_input>(%policy, %rows, %rows, %hidden, %zero, %dynamic, %origin, %count, %normal, %storage) : (index, index, index, index, index, i32, offset, buffer, buffer, buffer)
+        scf.yield %storage : buffer
+      }
+      scf.if %fuse_singleton {
+        template.apply<@llm.projection.q5_0_geglu_packed>(%hidden, %f, %gb, %ub, %consumer_count, %packed, %gw, %uw, %activated) : (index, index, index, index, buffer, buffer, view<[%gb]xi8>, view<[%ub]xi8>, buffer)
+      } else {
+        template.apply<@llm.projection.bulk_prepared>(%gp, %rows, %rows, %hidden, %f, %gt, %gb, %dynamic, %origin, %count, %normal, %packed, %gw, %gate) : (index, index, index, index, index, index, index, i32, offset, buffer, buffer, buffer, view<[%gb]xi8>, buffer)
+        template.apply<@llm.projection.bulk_prepared>(%upolicy, %rows, %rows, %hidden, %f, %ut, %ub, %dynamic, %origin, %count, %normal, %packed, %uw, %up) : (index, index, index, index, index, index, index, i32, offset, buffer, buffer, buffer, view<[%ub]xi8>, buffer)
+      }
+    }
+    %separate = scalar.xori %fuse_singleton, %yes : i1
+    scf.if %separate {
+      kernel.launch @gemma3_geglu[%rows, %f](%f, %consumer_count, %gate, %up, %activated) : [index, index](index, buffer, buffer, buffer, buffer)
+    }
+  }
+  %matrix_down = scalar.andi %prefill, %down_regular : i1
+  scf.if %matrix_down {
+    template.apply<@llm.projection.matrix>(%rows, %f, %hidden, %dt, %db, %count, %activated, %dw, %down) : (index, index, index, index, index, buffer, buffer, view<[%db]xi8>, buffer)
+  } else {
+    template.apply<@llm.projection.policy_rows>(%policy, %rows, %f, %hidden, %dt, %db, %count, %activated, %dw, %down) : (index, index, index, index, index, index, buffer, buffer, view<[%db]xi8>, buffer)
+  }
+  %result = scf.if %branch_norm -> (buffer) {
+    %postgamma = command.parameter %parameters, "blk.{}.post_ffw_norm.weight"[%layer] : view<[%hidden]xf32>
+    %post = buffer.alloca<global> align(256) %normal_bytes : buffer
+    kernel.launch @gemma3_rmsnorm_active_f32[%rows](%rows, %zero, %origin, %consumer_count, %down, %postgamma, %post) : [index](index, index, offset, buffer, buffer, view<[%hidden]xf32>, buffer)
+    scf.yield %post : buffer
+  } else {
+    scf.yield %down : buffer
+  }
+  kernel.launch @gemma3_residual[%rows](%consumer_count, %result, %residual) : [index](buffer, buffer, buffer)
+  template.return
+}

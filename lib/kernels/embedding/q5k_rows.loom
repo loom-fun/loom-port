@@ -1,0 +1,22 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Canonical F32 Q5_K gather. Decode through the existing owned K-block codec;
+// do not apply the Q6 embedding's separately qualified F16 rounding policy.
+template.decl @ggml.q5k.chunk(%weight: buffer, %row_byte_base: offset, %block: index, %group: index, %half: index) -> (vector<16xi8>, f32, f32)
+
+template.decl @llm.token_embedding_q5k_f32.row(%hidden_size: index, %row_bytes: index, %token: i32, %output_origin: offset, %weight: buffer, %output: buffer)
+
+template.decl @llm.embedding.k_block.chunk(%tag: index, %weight: buffer, %row_byte_base: offset, %block: index, %group: index, %half: index) -> (vector<16xi8>, f32, f32)
+
+template.decl @llm.embedding.k_block.row(%tag: index, %hidden_size: index, %row_bytes: index, %token: i32, %output_origin: offset, %weight: buffer, %output: buffer)
+
+template.def<@llm.embedding.k_block.chunk> device @llm_embedding_q5k_chunk(%tag: index, %weight: buffer, %weight_origin: offset, %block: index, %group: index, %half: index) -> (vector<16xi8>, f32, f32) where [eq(%tag, 13)] {
+  %codes, %scale, %minimum = template.apply<@ggml.q5k.chunk>(%weight, %weight_origin, %block, %group, %half) : (buffer, offset, index, index, index) -> (vector<16xi8>, f32, f32)
+  template.return %codes, %scale, %minimum : vector<16xi8>, f32, f32
+}
+
+template.def<@llm.token_embedding_q5k_f32.row> device @llm_token_embedding_q5k_f32_row(%hidden_size: index, %row_bytes: index, %token: i32, %output_origin: offset, %weight: buffer, %output: buffer) {
+  %tag = index.constant 13 : index
+  template.apply<@llm.embedding.k_block.row>(%tag, %hidden_size, %row_bytes, %token, %output_origin, %weight, %output) : (index, index, index, i32, offset, buffer, buffer)
+  template.return
+}

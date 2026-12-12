@@ -1,0 +1,104 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "cc_binary")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "implementation_sources",
+    srcs = [
+        "//lib/architectures/qwen35:backbone_sources",
+        "//lib/architectures/qwen35:epoch.loom",
+        "//lib/architectures/qwen35:model.loom",
+        "//lib/architectures/qwen35:shape_epoch_sources",
+        "//lib/programs/qwen35moe:implementation_sources",
+    ],
+)
+
+loom_merge(
+    name = "implementation",
+    srcs = [":implementation_sources"],
+)
+
+loom_merge(
+    name = "implementation_text",
+    testonly = True,
+    srcs = [":implementation_sources"],
+    output_format = "text",
+)
+
+loom_merge(
+    name = "prepare_library",
+    srcs = [
+        "//lib/architectures/qwen35:prepare.loom",
+        "//lib/architectures/qwen35:shape_prepare_source",
+    ],
+)
+
+loom_merge(
+    name = "execution",
+    srcs = [
+        "//lib/architectures/qwen35:control_core.loom",
+        "//lib/architectures/qwen35:control_submit.loom",
+        "//lib/architectures/qwen35:shape_control_source",
+        "//lib/serving:ordinary_plan.loom",
+        "//lib/serving:fixed_epoch_abi.loom",
+    ],
+)
+
+loom_merge(
+    name = "block_fixture",
+    testonly = True,
+    srcs = [
+        ":implementation",
+        "//lib/architectures/qwen35/testing:configured_block_roots.loom",
+        "//lib/architectures/qwen35moe/testing:extra_block_roots.loom",
+        "//lib/kernels/epoch:count.loom",
+    ],
+)
+
+# Actual production attention through residual, with an exclusive neutral tail.
+# This test cut never imports routed FFN bodies or reflects expert parameters.
+loom_merge(
+    name = "attention_only_fixture",
+    testonly = True,
+    srcs = [
+        "//lib/architectures/qwen35:backbone_sources",
+        "//lib/architectures/qwen35/testing:configured_block_roots.loom",
+        "//lib/architectures/qwen35moe/testing:neutral_ffn.loom",
+        "//lib/programs/projection:matrix_sources",
+    ],
+)
+
+cc_binary(
+    name = "emit_block_validation",
+    testonly = True,
+    srcs = ["//lib/architectures/qwen35moe/testing:emit_block_validation.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        ":attention_only_fixture",
+        ":block_fixture",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+        "//lib/platforms/amdgpu/gfx11:targets",
+    ],
+    deps = [
+        "//lib/loom_port:gguf_numerical_builder",
+        "//lib/loom_port:native_linking",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+loom_merge(
+    name = "backbone",
+    testonly = True,
+    srcs = [
+        "//lib/architectures/qwen35:backbone_sources",
+        "//lib/architectures/qwen35:epoch.loom",
+        "//lib/architectures/qwen35:model.loom",
+        "//lib/architectures/qwen35:shape_epoch_sources",
+    ],
+)

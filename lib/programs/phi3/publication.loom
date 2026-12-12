@@ -1,0 +1,19 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+func.decl @llm.epoch.valid_chunk(%rows: index, %capacity: index, %origin: offset, %epoch: buffer) -> (i1)
+
+template.decl @llm.publication.epoch_effective_stops(%epoch: buffer, %selected_ids: buffer, %output_ids: buffer)
+
+kernel.def @phi3_publish_epoch_id() {
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%one, %one, %one) workgroup_size(%one, %one, %one) : index
+} launch(%epoch: buffer, %selected_ids: buffer, %output_ids: buffer) {
+  %rows = config.get @loom_port.serving.token_capacity : index
+  %capacity = config.get @loom_port.attention.cache_capacity : index
+  %origin = index.constant 12 : offset
+  %valid = func.call @llm.epoch.valid_chunk(%rows, %capacity, %origin, %epoch) : (index, index, offset, buffer) -> (i1)
+  scf.if %valid {
+    template.apply<@llm.publication.epoch_effective_stops>(%epoch, %selected_ids, %output_ids) : (buffer, buffer, buffer)
+  }
+  kernel.return
+}

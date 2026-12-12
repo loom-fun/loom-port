@@ -1,0 +1,87 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+
+config.decl @qwen4exp.model.hidden_capacity_bytes : i64
+
+config.decl @qwen4exp.model.residual_streams : index
+
+config.decl @loom_port.dflash.feature_count : index
+
+config.decl @loom_port.dflash.hidden : index
+
+func.decl @llm.decoder.active_row(%row: index, %rows: index, %count: buffer) -> (i1)
+
+func.decl pure @loom_port.dflash.target_layer(%tap: index) -> (index)
+
+template.decl @qwen4exp.capture_layer_input(%capacity: index, %layer: index, %epoch: buffer, %residual: buffer)
+
+kernel.def @qwen4exp_dflash_capture_layer_input(%capacity: index) {
+  %hidden = config.get @loom_port.dflash.hidden : index
+  %tile = index.constant 1024 : index
+  %padding = index.constant 1023 : index
+  %rounded = index.add %hidden, %padding : index
+  %groups = index.div %rounded, %tile : index
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%groups, %capacity, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%capacity_arg: index, %tap_arg: index, %epoch: buffer, %residual: buffer) {
+  %capacity = index.assume %capacity_arg [range(%capacity_arg, 1, 512)] : index
+  %row_value = kernel.workgroup.id<y> : index
+  %row = index.assume %row_value [lt(%row_value, %capacity)] : index
+  %active = func.call @llm.decoder.active_row(%row, %capacity, %epoch) : (index, index, buffer) -> (i1)
+  scf.if %active {
+    %hidden = config.get @loom_port.dflash.hidden : index
+    %taps = config.get @loom_port.dflash.feature_count : index
+    %streams = config.get @qwen4exp.model.residual_streams : index
+    %tap = index.assume %tap_arg [lt(%tap_arg, %taps)] : index
+    %extent = config.get @qwen4exp.model.hidden_capacity_bytes : i64
+    %origin = index.constant 0 : offset
+    %feature_origin = index.cast %extent : i64 to offset
+    %source = buffer.view %residual[%origin] : buffer -> view<[%capacity]x[%streams]x[%hidden]xbf16>
+    %features = buffer.view %residual[%feature_origin] : buffer -> view<[%capacity]x[%taps]x[%hidden]xf32>
+    %thread = kernel.workitem.id<x> : index
+    %group = kernel.workgroup.id<x> : index
+    %threads = index.constant 256 : index
+    %four = index.constant 4 : index
+    %packet = index.madd %group, %threads, %thread : index
+    %column = index.mul %packet, %four : index
+    %end = index.add %column, %four : index
+    %inside = index.cmp ule, %end, %hidden : index
+    scf.if %inside {
+      // Match the donor layer input's left-to-right mean before this layer's
+      // PLE injection or hyperconnection mixing.
+      %zero = index.constant 0 : index
+      %one = index.constant 1 : index
+      %initial_bf16 = vector.load %source[%row, %zero, %column] : view<[%capacity]x[%streams]x[%hidden]xbf16> -> vector<4xbf16>
+      %initial = vector.extf %initial_bf16 : vector<4xbf16> to vector<4xf32>
+      %sum = scf.for %stream = [%one to %streams step %one](%acc = %initial : vector<4xf32>) -> (vector<4xf32>) unroll {
+        %values_bf16 = vector.load %source[%row, %stream, %column] : view<[%capacity]x[%streams]x[%hidden]xbf16> -> vector<4xbf16>
+        %values = vector.extf %values_bf16 : vector<4xbf16> to vector<4xf32>
+        %next = vector.addf %acc, %values : vector<4xf32>
+        scf.yield %next : vector<4xf32>
+      }
+      %streams_i32 = index.cast %streams : index to i32
+      %streams_f32 = scalar.uitofp %streams_i32 : i32 to f32
+      %unity = scalar.constant 1.0 : f32
+      %scale = scalar.divf %unity, %streams_f32 : f32
+      %scale_vector = vector.splat %scale : vector<4xf32>
+      %mean = vector.mulf %sum, %scale_vector : vector<4xf32>
+      vector.store %mean, %features[%row, %tap, %column] : vector<4xf32>, view<[%capacity]x[%taps]x[%hidden]xf32>
+    }
+  }
+  kernel.return
+}
+
+template.def<@qwen4exp.capture_layer_input> priority(10) @qwen4exp_capture_dflash_layer_input(%capacity: index, %layer: index, %epoch: buffer, %residual: buffer) {
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %taps = config.get @loom_port.dflash.feature_count : index
+  scf.for %tap = [%zero to %taps step %one] unroll {
+    %source = func.call pure @loom_port.dflash.target_layer(%tap) : (index) -> (index)
+    %capture = index.cmp eq, %layer, %source : index
+    scf.if %capture {
+      kernel.launch @qwen4exp_dflash_capture_layer_input[%capacity](%capacity, %tap, %epoch, %residual) : [index](index, index, buffer, buffer)
+    }
+  }
+  template.return
+}

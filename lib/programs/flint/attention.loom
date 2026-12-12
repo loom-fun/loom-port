@@ -1,0 +1,53 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Model-specific policy for the shared sink-attention stage.
+kernel.decl @llm.attention.prepare_qk_padded_h128(%C$47: index, %heads$48: index) launch(%C$49: index, %heads$50: index, %capacity: index, %pairs: index, %step: f32, %epsilon: f32, %co: offset, %io: offset, %oo: offset, %control: buffer, %input: buffer, %gamma: buffer, %output: buffer)
+
+kernel.decl @llm.decoder.publish_kv_h128(%rows: index, %heads: index) launch(%layer: index, %layers: index, %capacity: index, %pool: index, %cache_base: offset, %control_origin: offset, %map_origin: offset, %epoch: buffer, %map: buffer, %key: buffer, %value: buffer, %cache: buffer)
+
+func.decl pure @loom_port.config.layer_window(%layer: index) -> (index, index)
+
+template.decl @llm.attention.decode_sink_rows(%H: index, %rows: index, %qh: index, %kh: index, %capacity: index, %window: index, %pool: index, %scale: f32, %stride: offset, %ko: offset, %vo: offset, %mo: offset, %co: offset, %qo: offset, %oo: offset, %control: buffer, %map: buffer, %query: buffer, %cache: buffer, %sinks: view<[%qh]xf32>, %out: buffer)
+
+template.decl @llm.decoder.sink_attention.prepare_and_publish(%layer: index, %rows: index, %qwidth: index, %kv: index, %qh: index, %kh: index, %layers: index, %capacity: index, %pool: index, %cache_base: offset, %control_origin: offset, %map_origin: offset, %parameters: buffer, %count: buffer, %epoch: buffer, %map: buffer, %q: buffer, %k: buffer, %v: buffer, %query: buffer, %key: buffer, %cache: buffer) -> (index)
+
+template.decl @llm.decoder.sink_attention.attend(%rows: index, %qh: index, %kh: index, %capacity: index, %window: index, %pool: index, %scale: f32, %row_stride: offset, %ko: offset, %vo: offset, %map_origin: offset, %control_origin: offset, %zero: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %sinks: view<[%qh]xf32>, %attended: buffer)
+
+template.decl @llm.decoder.sink_attention.apply_output_bias(%layer: index, %rows: index, %hidden: index, %parameters: buffer, %count: buffer, %projected: buffer)
+
+template.decl @llm.decoder.prepare_qk_bulk_mode_h128(%rows: index, %qh: index, %kh: index, %capacity: index, %epsilon: f32, %step: f32, %yarn: i1, %yarn_pairs: index, %proportional: i1, %factor: f32, %low: f32, %high: f32, %amplitude: f32, %origin: offset, %epoch: buffer, %q: buffer, %k: buffer, %qgamma: view<128xf32>, %kgamma: view<128xf32>, %qo: buffer, %ko: buffer)
+
+template.def<@llm.decoder.sink_attention.prepare_and_publish> @flint.sink_attention.prepare_and_publish(%layer: index, %rows: index, %qwidth: index, %kv: index, %qh: index, %kh: index, %layers: index, %capacity: index, %pool: index, %cache_base: offset, %control_origin: offset, %map_origin: offset, %parameters: buffer, %count: buffer, %epoch: buffer, %map: buffer, %q: buffer, %k: buffer, %v: buffer, %query: buffer, %key: buffer, %cache: buffer) -> (index) {
+  %step = config.get @loom_port.model.rope_log_step : f32
+  %epsilon = config.get @loom_port.model.rms_epsilon : f32
+  %window, %pairs = func.call pure @loom_port.config.layer_window(%layer) : (index) -> (index, index)
+  %qn = command.parameter %parameters, "blk.{}.attn_q_norm.weight"[%layer] : view<128xf32>
+  %kn = command.parameter %parameters, "blk.{}.attn_k_norm.weight"[%layer] : view<128xf32>
+  %zero = index.constant 0 : offset
+  %bulk = index.constant 512 : index
+  %full = index.constant 64 : index
+  %large = index.cmp eq, %rows, %bulk : index
+  %whole_head = index.cmp eq, %pairs, %full : index
+  %staged = scalar.andi %large, %whole_head : i1
+  scf.if %staged {
+    %no = scalar.constant false : i1
+    %yes = scalar.constant true : i1
+    %unused = scalar.constant 0.0 : f32
+    template.apply<@llm.decoder.prepare_qk_bulk_mode_h128>(%rows, %qh, %kh, %capacity, %epsilon, %step, %no, %full, %yes, %unused, %unused, %unused, %unused, %control_origin, %epoch, %q, %k, %qn, %kn, %query, %key) : (index, index, index, index, f32, f32, i1, index, i1, f32, f32, f32, f32, offset, buffer, buffer, buffer, view<128xf32>, view<128xf32>, buffer, buffer)
+  } else {
+    kernel.launch @llm.attention.prepare_qk_padded_h128[%rows, %qh](%rows, %qh, %capacity, %pairs, %step, %epsilon, %control_origin, %zero, %zero, %epoch, %q, %qn, %query) : [index, index](index, index, index, index, f32, f32, offset, offset, offset, buffer, buffer, view<128xf32>, buffer)
+    kernel.launch @llm.attention.prepare_qk_padded_h128[%rows, %kh](%rows, %kh, %capacity, %pairs, %step, %epsilon, %control_origin, %zero, %zero, %epoch, %k, %kn, %key) : [index, index](index, index, index, index, f32, f32, offset, offset, offset, buffer, buffer, view<128xf32>, buffer)
+  }
+  kernel.launch @llm.decoder.publish_kv_h128[%rows, %kh](%layer, %layers, %capacity, %pool, %cache_base, %control_origin, %map_origin, %epoch, %map, %key, %v, %cache) : [index, index](index, index, index, index, offset, offset, offset, buffer, buffer, buffer, buffer, buffer)
+  template.return %window : index
+}
+
+template.def<@llm.decoder.sink_attention.attend> @flint.sink_attention.attend(%rows: index, %qh: index, %kh: index, %capacity: index, %window: index, %pool: index, %scale: f32, %row_stride: offset, %ko: offset, %vo: offset, %map_origin: offset, %control_origin: offset, %zero: offset, %epoch: buffer, %map: buffer, %query: buffer, %cache: buffer, %sinks: view<[%qh]xf32>, %attended: buffer) {
+  %H = index.constant 128 : index
+  template.apply<@llm.attention.decode_sink_rows>(%H, %rows, %qh, %kh, %capacity, %window, %pool, %scale, %row_stride, %ko, %vo, %map_origin, %control_origin, %zero, %zero, %epoch, %map, %query, %cache, %sinks, %attended) : (index, index, index, index, index, index, index, f32, offset, offset, offset, offset, offset, offset, offset, buffer, buffer, buffer, buffer, view<[%qh]xf32>, buffer)
+  template.return
+}
+
+template.def<@llm.decoder.sink_attention.apply_output_bias> @flint.sink_attention.apply_output_bias(%layer: index, %rows: index, %hidden: index, %parameters: buffer, %count: buffer, %projected: buffer) {
+  template.return
+}

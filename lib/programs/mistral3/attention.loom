@@ -1,0 +1,40 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+template.decl @llm.decoder.prepare_qkv(%layer: index, %rows: index, %control_origin: offset, %capacity: index, %qwidth: index, %kv: index, %qh: index, %kh: index, %rope_step: f32, %epsilon: f32, %parameters: buffer, %q: buffer, %k: buffer, %v: buffer, %query: buffer, %key: buffer, %count: buffer, %epoch: buffer)
+
+kernel.decl @mistral3.prepare_qk(%rows: index, %heads: index, %query: index) launch(%query_flag: index, %capacity: index, %rope_step: f32, %factor: f32, %low: f32, %high: f32, %amplitude: f32, %scale: f32, %original: index, %control_origin: offset, %epoch: buffer, %input: buffer, %output: buffer)
+
+template.def<@llm.decoder.prepare_qkv> @mistral3_prepare_qkv(%layer: index, %rows: index, %control_origin: offset, %capacity: index, %qwidth: index, %kv: index, %qh: index, %kh: index, %rope_step: f32, %epsilon: f32, %parameters: buffer, %q: buffer, %k: buffer, %v: buffer, %query: buffer, %key: buffer, %count: buffer, %epoch: buffer) where [range(%rows, 1, 512)] {
+  %factor = config.get @loom_port.model.rope_factor : f32
+  %low = config.get @loom_port.model.rope_correction_low : f32
+  %high = config.get @loom_port.model.rope_correction_high : f32
+  %amplitude = config.get @loom_port.model.rope_amplitude : f32
+  %scale = config.get @loom_port.model.temperature_scale : f32
+  %original = config.get @loom_port.model.temperature_original_context : index
+  %one = index.constant 1 : index
+  %zero = index.constant 0 : index
+  kernel.launch @mistral3.prepare_qk[%rows, %qh, %one](%one, %capacity, %rope_step, %factor, %low, %high, %amplitude, %scale, %original, %control_origin, %epoch, %q, %query) : [index, index, index](index, index, f32, f32, f32, f32, f32, f32, index, offset, buffer, buffer, buffer)
+  kernel.launch @mistral3.prepare_qk[%rows, %kh, %zero](%zero, %capacity, %rope_step, %factor, %low, %high, %amplitude, %scale, %original, %control_origin, %epoch, %k, %key) : [index, index, index](index, index, f32, f32, f32, f32, f32, f32, index, offset, buffer, buffer, buffer)
+  template.return
+}
+
+template.decl @llm.decoder.prepare_attention(%variant: index, %layer: index, %rows: index, %control_origin: offset, %capacity: index, %qwidth: index, %kv: index, %qh: index, %kh: index, %layers: index, %pool: index, %cache_base: offset, %map_origin: offset, %rope_step: f32, %epsilon: f32, %parameters: buffer, %q: buffer, %k: buffer, %v: buffer, %query: buffer, %count: buffer, %epoch: buffer, %map: buffer, %cache: buffer)
+
+kernel.decl @llm.attention.qk_rope_store_h128(%C: index, %QH: index, %KH: index, %policy: index) launch(%mode: index, %qh: index, %kh: index, %capacity: index, %pool: index, %pairs: index, %step: f32, %epsilon: f32, %factor: f32, %low: f32, %high: f32, %amplitude: f32, %original: index, %scale: f32, %stride: offset, %key_origin: offset, %value_origin: offset, %control_origin: offset, %map_origin: offset, %count: buffer, %epoch: buffer, %map: buffer, %q: buffer, %k: buffer, %v: buffer, %q_parameter: buffer, %k_parameter: buffer, %v_bias: buffer, %query: buffer, %cache: buffer)
+
+func.decl @llm.decoder.qk_store_cache_layout(%layer: index, %pool: index, %capacity: index, %kv: index, %cache_base: offset) -> (offset, offset, offset)
+
+template.def<@llm.decoder.prepare_attention> @mistral3_prepare_attention(%variant: index, %layer: index, %rows: index, %control_origin: offset, %capacity: index, %qwidth: index, %kv: index, %qh: index, %kh: index, %layers: index, %pool: index, %cache_base: offset, %map_origin: offset, %rope_step: f32, %epsilon: f32, %parameters: buffer, %q: buffer, %k: buffer, %v: buffer, %query: buffer, %count: buffer, %epoch: buffer, %map: buffer, %cache: buffer) where [eq(%variant, 3)] {
+  %stride, %key_origin, %value_origin = func.call @llm.decoder.qk_store_cache_layout(%layer, %pool, %capacity, %kv, %cache_base) : (index, index, index, index, offset) -> (offset, offset, offset)
+  %unused_index = index.constant 0 : index
+  %h = index.constant 128 : index
+  %mode = index.constant 3 : index
+  %factor = config.get @loom_port.model.rope_factor : f32
+  %low = config.get @loom_port.model.rope_correction_low : f32
+  %high = config.get @loom_port.model.rope_correction_high : f32
+  %amplitude = config.get @loom_port.model.rope_amplitude : f32
+  %original = config.get @loom_port.model.temperature_original_context : index
+  %scale = config.get @loom_port.model.temperature_scale : f32
+  kernel.launch @llm.attention.qk_rope_store_h128[%rows, %qh, %kh, %mode](%mode, %qh, %kh, %capacity, %pool, %unused_index, %rope_step, %epsilon, %factor, %low, %high, %amplitude, %original, %scale, %stride, %key_origin, %value_origin, %control_origin, %map_origin, %count, %epoch, %map, %q, %k, %v, %q, %k, %v, %query, %cache) : [index, index, index, index](index, index, index, index, index, index, f32, f32, f32, f32, f32, f32, index, f32, offset, offset, offset, offset, offset, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  template.return
+}

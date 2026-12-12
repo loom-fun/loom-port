@@ -1,0 +1,341 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Ordinary Q8 model endpoints. Logical IDs are distinct from stored rows.
+config.decl @loom_port.model.token_capacity : %v: index where [range(%v, 1, 32768)]
+
+config.decl @loom_port.model.vocabulary_size : %v: index where [range(%v, 256, 248320)]
+
+config.decl @loom_port.model.hidden_size : index
+
+config.decl @qwen4exp.model.packet_capacity : %v: index where [range(%v, 2, 32768)]
+
+target.decl @llm.platform.target.wave32
+
+func.decl @llm.epoch.recurrent_token_count(%epoch: buffer, %capacity: index) -> (index)
+
+func.decl @ggml.q8_0.values32(%weight: buffer, %row_origin: offset, %block: index) -> (vector<32xf32>)
+
+func.decl @ggml.q8_0.bf16_partial(%width: index, %input_origin: offset, %weight_origin: offset, %lane: index, %stride: index, %input: buffer, %weight: buffer) -> (f32)
+
+func.decl @ggml.q8_0.bf16_pair_partial(%width: index, %weight_origin: offset, %lane: index, %stride: index, %first: buffer, %second: buffer, %weight: buffer) -> (f32, f32)
+
+template.decl @qwen38.greedy_argmax_f32.row(%rows: index, %row: index, %columns: index, %thread: index, %logits: buffer, %ids: buffer)
+
+// Producer must reject nonlogical IDs. Defensively publish zeros for such an
+// active row rather than consuming padding or reading outside the source table.
+template.decl @qwen4exp.embedding_rows(%streams: index, %epoch_arg: buffer, %ids_arg: buffer, %weight_arg: buffer, %output_arg: buffer)
+
+template.def<@qwen4exp.embedding_rows> device @qwen4exp_embedding_rows(%streams: index, %epoch_arg: buffer, %ids_arg: buffer, %weight_arg: buffer, %output_arg: buffer) {
+  %epoch, %ids, %weight, %output = buffer.assume.noalias %epoch_arg, %ids_arg, %weight_arg, %output_arg : buffer, buffer, buffer, buffer
+  %T = config.get @loom_port.model.token_capacity : index
+  %end = func.call @llm.epoch.recurrent_token_count(%epoch, %T) : (buffer, index) -> (index)
+  %token = kernel.workgroup.id<x> : index
+  %block = kernel.workitem.id<x> : index
+  %width = config.get @loom_port.model.hidden_size : index
+  %K = index.constant 32 : index
+  %blocks = index.div %width, %K : index
+  %live_token = index.cmp ult, %token, %end : index
+  %live_block = index.cmp ult, %block, %blocks : index
+  %live = scalar.andi %live_token, %live_block : i1
+  scf.if %live {
+    %o = index.constant 0 : offset
+    %iv = buffer.view %ids[%o] : buffer -> view<[%T]xi32>
+    %raw = view.load %iv[%token] : view<[%T]xi32> -> i32
+    %value = index.cast %raw : i32 to index
+    %logical = config.get @loom_port.model.vocabulary_size : index
+    %zero32 = scalar.constant 0 : i32
+    %positive = scalar.cmpi sge, %raw, %zero32 : i32
+    %inside = index.cmp ult, %value, %logical : index
+    %valid = scalar.andi %positive, %inside : i1
+    %packed = scf.if %valid -> (vector<32xbf16>) {
+      %id = index.assume %value [range(%value, 0, 248319), lt(%value, %logical)] : index
+      %block_bytes = index.constant 34 : offset
+      %bytes = index.scale %blocks, %block_bytes : index, offset -> offset
+      %origin = index.scale %id, %bytes : index, offset -> offset
+      %decoded = func.call @ggml.q8_0.values32(%weight, %origin, %block) : (buffer, offset, index) -> (vector<32xf32>)
+      %bf = vector.fptrunc %decoded : vector<32xf32> to vector<32xbf16>
+      scf.yield %bf : vector<32xbf16>
+    } else {
+      %bf = vector.splatf 0.0 : vector<32xbf16>
+      scf.yield %bf : vector<32xbf16>
+    }
+    %out = buffer.view %output[%o] : buffer -> view<[%T]x[%streams]x[%width]xbf16>
+    %zero = index.constant 0 : index
+    %one = index.constant 1 : index
+    %channel = index.mul %block, %K : index
+    scf.for %stream = [%zero to %streams step %one] unroll {
+      vector.store %packed, %out[%token, %stream, %channel] : vector<32xbf16>, view<[%T]x[%streams]x[%width]xbf16>
+    }
+  }
+  template.return
+}
+
+kernel.def @qwen4exp_embedding() {
+  %T = config.get @loom_port.model.token_capacity : index
+  %threads = index.constant 128 : index
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%T, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%epoch_arg: buffer, %ids_arg: buffer, %weight_arg: buffer, %output_arg: buffer) {
+  %streams = index.constant 4 : index
+  template.apply<@qwen4exp.embedding_rows>(%streams, %epoch_arg, %ids_arg, %weight_arg, %output_arg) : (index, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def @qwen4exp_mtp_embedding() {
+  %T = config.get @loom_port.model.token_capacity : index
+  %threads = index.constant 128 : index
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%T, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%epoch_arg: buffer, %ids_arg: buffer, %weight_arg: buffer, %output_arg: buffer) {
+  %streams = index.constant 1 : index
+  template.apply<@qwen4exp.embedding_rows>(%streams, %epoch_arg, %ids_arg, %weight_arg, %output_arg) : (index, buffer, buffer, buffer, buffer)
+  kernel.return
+}
+
+// A selected head consumes exactly one requested last row. Header0/2 control
+// work/publication; a nonselected prefix chunk leaves selected buffers private.
+kernel.def @qwen4exp_select_head_row() {
+  %one = index.constant 1 : index
+  %threads = index.constant 128 : index
+  kernel.launch.config workgroups(%one, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%epoch_arg: buffer, %residual_arg: buffer, %count_arg: buffer, %selected_arg: buffer) {
+  %epoch, %residual, %count, %selected = buffer.assume.noalias %epoch_arg, %residual_arg, %count_arg, %selected_arg : buffer, buffer, buffer, buffer
+  %T = config.get @loom_port.model.token_capacity : index
+  %n = func.call @llm.epoch.recurrent_token_count(%epoch, %T) : (buffer, index) -> (index)
+  %o = index.constant 0 : offset
+  %e = buffer.view %epoch[%o] : buffer -> view<3xi32>
+  %request = view.load %e[2] : view<3xi32> -> i32
+  %zero32 = scalar.constant 0 : i32
+  %one32 = scalar.constant 1 : i32
+  %requested = scalar.cmpi sgt, %request, %zero32 : i32
+  %zero = index.constant 0 : index
+  %nonempty = index.cmp ugt, %n, %zero : index
+  %active = scalar.andi %requested, %nonempty : i1
+  %thread = kernel.workitem.id<x> : index
+  %leader = index.cmp eq, %thread, %zero : index
+  scf.if %leader {
+    %cv = buffer.view %count[%o] : buffer -> view<3xi32>
+    %word = scf.select %active, %one32, %zero32 : i32
+    view.store %word, %cv[0] : i32, view<3xi32>
+    view.store %word, %cv[1] : i32, view<3xi32>
+    view.store %word, %cv[2] : i32, view<3xi32>
+  }
+  scf.if %active {
+    %one = index.constant 1 : index
+    %last_value = index.sub %n, %one : index
+    %last = index.assume %last_value [range(%last_value, 0, 32767), lt(%last_value, %T)] : index
+    func.call @qwen4exp_copy_head_row(%T, %last, %thread, %residual, %selected) : (index, index, index, buffer, buffer)
+  }
+  kernel.return
+}
+
+func.def inline @qwen4exp_copy_head_row(%T: index, %row: index, %thread: index, %residual: buffer, %selected: buffer) {
+  %origin = index.constant 0 : offset
+  %width = config.get @loom_port.model.hidden_size : index
+  %channels_per_chunk = index.constant 2 : index
+  %chunks = index.div %width, %channels_per_chunk : index
+  %input = buffer.view %residual[%origin] : buffer -> view<[%T]x[%chunks]x8xbf16>
+  %out = buffer.view %selected[%origin] : buffer -> view<[%chunks]x8xbf16>
+  %stride = index.constant 128 : index
+  scf.for %chunk = [%thread to %chunks step %stride] {
+    %value = vector.load %input[%row, %chunk, 0] : view<[%T]x[%chunks]x8xbf16> -> vector<8xbf16>
+    vector.store %value, %out[%chunk, 0] : vector<8xbf16>, view<[%chunks]x8xbf16>
+  }
+  func.return
+}
+
+// The verifier's selection list maps prediction ordinals to target hidden rows.
+kernel.def @qwen4exp_select_verify_head_row() {
+  %one = index.constant 1 : index
+  %threads = index.constant 128 : index
+  kernel.launch.config workgroups(%one, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%step: index, %epoch: buffer, %residual: buffer, %count: buffer, %selected: buffer) {
+  %ordinal = index.assume %step [range(%step, 0, 7)] : index
+  %T = config.get @loom_port.model.token_capacity : index
+  %P = config.get @qwen4exp.model.packet_capacity : index
+  %origin = index.constant 0 : offset
+  %header = buffer.view %epoch[%origin] : buffer -> view<3xi32>
+  %requested = view.load %header[2] : view<3xi32> -> i32
+  %ordinal32 = index.cast %ordinal : index to i32
+  %live = scalar.cmpi slt, %ordinal32, %requested : i32
+  %thread = kernel.workitem.id<x> : index
+  %zero = index.constant 0 : index
+  %leader = index.cmp eq, %thread, %zero : index
+  %valid = scf.if %live -> (i1) {
+    %header_bytes = index.constant 12 : offset
+    %descriptor_size = index.constant 24 : offset
+    %descriptor_bytes = index.scale %P, %descriptor_size : index, offset -> offset
+    %selection_origin = index.add %header_bytes, %descriptor_bytes : offset
+    %selections = buffer.view %epoch[%selection_origin] : buffer -> view<[%P]xi32>
+    %selection = index.assume %ordinal [lt(%ordinal, %P)] : index
+    %row_word = view.load %selections[%selection] : view<[%P]xi32> -> i32
+    %row = index.cast %row_word : i32 to index
+    %n = func.call @llm.epoch.recurrent_token_count(%epoch, %T) : (buffer, index) -> (index)
+    %inside = index.cmp ult, %row, %n : index
+    scf.if %inside {
+      %bounded = index.assume %row [range(%row, 0, 32767), lt(%row, %T)] : index
+      func.call @qwen4exp_copy_head_row(%T, %bounded, %thread, %residual, %selected) : (index, index, index, buffer, buffer)
+    }
+    scf.yield %inside : i1
+  } else {
+    %false = scalar.constant false : i1
+    scf.yield %false : i1
+  }
+  scf.if %leader {
+    %view = buffer.view %count[%origin] : buffer -> view<3xi32>
+    %word = scalar.extui %valid : i1 to i32
+    view.store %word, %view[0] : i32, view<3xi32>
+    view.store %word, %view[1] : i32, view<3xi32>
+    view.store %word, %view[2] : i32, view<3xi32>
+  }
+  kernel.return
+}
+
+kernel.def @qwen4exp_publish_verify_head() {
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%one, %one, %one) workgroup_size(%one, %one, %one) : index
+} launch(%step: index, %count: buffer, %id: buffer, %predictions: buffer) {
+  %origin = index.constant 0 : offset
+  %header = buffer.view %count[%origin] : buffer -> view<3xi32>
+  %ready = view.load %header[0] : view<3xi32> -> i32
+  %zero32 = scalar.constant 0 : i32
+  %valid = scalar.cmpi ne, %ready, %zero32 : i32
+  scf.if %valid {
+    %P = config.get @qwen4exp.model.packet_capacity : index
+    %slot = index.assume %step [range(%step, 0, 7), lt(%step, %P)] : index
+    %input = buffer.view %id[%origin] : buffer -> view<1xi32>
+    %result = buffer.view %predictions[%origin] : buffer -> view<[%P]xi32>
+    %value = view.load %input[0] : view<1xi32> -> i32
+    view.store %value, %result[%slot] : i32, view<[%P]xi32>
+  }
+  kernel.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @qwen4exp_vocabulary() {
+  %V = config.get @loom_port.model.vocabulary_size : index
+  %four = index.constant 4 : index
+  %tail = index.constant 3 : index
+  %padded = index.add %V, %tail : index
+  %groups = index.div %padded, %four : index
+  %one = index.constant 1 : index
+  %threads = index.constant 128 : index
+  kernel.launch.config workgroups(%groups, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%count_arg: buffer, %mixed_arg: buffer, %weight_arg: buffer, %logits_arg: buffer) {
+  %count, %mixed, %weight, %logits = buffer.assume.noalias %count_arg, %mixed_arg, %weight_arg, %logits_arg : buffer, buffer, buffer, buffer
+  %o = index.constant 0 : offset
+  %header = buffer.view %count[%o] : buffer -> view<3xi32>
+  %word = view.load %header[0] : view<3xi32> -> i32
+  %zero32 = scalar.constant 0 : i32
+  %active = scalar.cmpi sgt, %word, %zero32 : i32
+  %V = config.get @loom_port.model.vocabulary_size : index
+  %group = kernel.workgroup.id<x> : index
+  %wave = kernel.subgroup.id : index
+  %four = index.constant 4 : index
+  %row = index.madd %group, %four, %wave : index
+  %inside = index.cmp ult, %row, %V : index
+  %live = scalar.andi %active, %inside : i1
+  scf.if %live {
+    %width = config.get @loom_port.model.hidden_size : index
+    %stride = index.constant 32 : index
+    %blocks = index.div %width, %stride : index
+    %block_bytes = index.constant 34 : offset
+    %bytes = index.scale %blocks, %block_bytes : index, offset -> offset
+    %origin = index.scale %row, %bytes : index, offset -> offset
+    %lane = kernel.subgroup.lane.id : index
+    %part = func.call @ggml.q8_0.bf16_partial(%width, %o, %origin, %lane, %stride, %mixed, %weight) : (index, offset, offset, index, index, buffer, buffer) -> (f32)
+    func.call @qwen4exp_store_vocabulary_row(%row, %lane, %live, %part, %logits) : (index, index, i1, f32, buffer)
+  }
+  kernel.return
+}
+
+// Verify two selected rows with one scan of the output weights.
+kernel.def target(@llm.platform.target.wave32) @qwen4exp_verify_vocabulary_pair() {
+  %V = config.get @loom_port.model.vocabulary_size : index
+  %four = index.constant 4 : index
+  %tail = index.constant 3 : index
+  %padded = index.add %V, %tail : index
+  %groups = index.div %padded, %four : index
+  %one = index.constant 1 : index
+  %threads = index.constant 128 : index
+  kernel.launch.config workgroups(%groups, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%count0: buffer, %count1: buffer, %mixed0: buffer, %mixed1: buffer, %weight: buffer, %logits0: buffer, %logits1: buffer) {
+  %o = index.constant 0 : offset
+  %V = config.get @loom_port.model.vocabulary_size : index
+  %group = kernel.workgroup.id<x> : index
+  %wave = kernel.subgroup.id : index
+  %four = index.constant 4 : index
+  %row = index.madd %group, %four, %wave : index
+  %inside = index.cmp ult, %row, %V : index
+  scf.if %inside {
+    %flags0 = buffer.view %count0[%o] : buffer -> view<3xi32>
+    %flags1 = buffer.view %count1[%o] : buffer -> view<3xi32>
+    %word0 = view.load %flags0[0] : view<3xi32> -> i32
+    %word1 = view.load %flags1[0] : view<3xi32> -> i32
+    %zero32 = scalar.constant 0 : i32
+    %live0 = scalar.cmpi sgt, %word0, %zero32 : i32
+    %live1 = scalar.cmpi sgt, %word1, %zero32 : i32
+    %active = scalar.ori %live0, %live1 : i1
+    scf.if %active {
+      %width = config.get @loom_port.model.hidden_size : index
+      %stride = index.constant 32 : index
+      %blocks = index.div %width, %stride : index
+      %block_bytes = index.constant 34 : offset
+      %bytes = index.scale %blocks, %block_bytes : index, offset -> offset
+      %origin = index.scale %row, %bytes : index, offset -> offset
+      %lane = kernel.subgroup.lane.id : index
+      %both = scalar.andi %live0, %live1 : i1
+      %part0, %part1 = scf.if %both -> (f32, f32) {
+        %first, %second = func.call @ggml.q8_0.bf16_pair_partial(%width, %origin, %lane, %stride, %mixed0, %mixed1, %weight) : (index, offset, index, index, buffer, buffer, buffer) -> (f32, f32)
+        scf.yield %first, %second : f32, f32
+      } else {
+        %activation = scf.select %live0, %mixed0, %mixed1 : buffer
+        %part = func.call @ggml.q8_0.bf16_partial(%width, %o, %origin, %lane, %stride, %activation, %weight) : (index, offset, offset, index, index, buffer, buffer) -> (f32)
+        %zero = scalar.constant 0.0 : f32
+        %first = scf.select %live0, %part, %zero : f32
+        %second = scf.select %live1, %part, %zero : f32
+        scf.yield %first, %second : f32, f32
+      }
+      func.call @qwen4exp_store_vocabulary_row(%row, %lane, %live0, %part0, %logits0) : (index, index, i1, f32, buffer)
+      func.call @qwen4exp_store_vocabulary_row(%row, %lane, %live1, %part1, %logits1) : (index, index, i1, f32, buffer)
+    }
+  }
+  kernel.return
+}
+
+func.def inline @qwen4exp_store_vocabulary_row(%row: index, %lane: index, %live: i1, %part: f32, %logits: buffer) {
+  scf.if %live {
+    %sum = kernel.subgroup.reduce<addf> %part : f32
+    %zero = index.constant 0 : index
+    %leader = index.cmp eq, %lane, %zero : index
+    scf.if %leader {
+      %V = config.get @loom_port.model.vocabulary_size : index
+      %o = index.constant 0 : offset
+      %bf = scalar.fptrunc %sum : f32 to bf16
+      %published = scalar.extf %bf : bf16 to f32
+      %view = buffer.view %logits[%o] : buffer -> view<1x[%V]xf32>
+      %inside = index.assume %row [lt(%row, %V)] : index
+      view.store %published, %view[0, %inside] : f32, view<1x[%V]xf32>
+    }
+  }
+  func.return
+}
+
+kernel.def target(@llm.platform.target.wave32) @qwen4exp_greedy() {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%one, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%count: buffer, %logits: buffer, %ids: buffer) {
+  %o = index.constant 0 : offset
+  %header = buffer.view %count[%o] : buffer -> view<3xi32>
+  %word = view.load %header[0] : view<3xi32> -> i32
+  %zero32 = scalar.constant 0 : i32
+  %active = scalar.cmpi sgt, %word, %zero32 : i32
+  scf.if %active {
+    %V = config.get @loom_port.model.vocabulary_size : index
+    %one = index.constant 1 : index
+    %zero = index.constant 0 : index
+    %thread = kernel.workitem.id<x> : index
+    template.apply<@qwen38.greedy_argmax_f32.row>(%one, %zero, %V, %thread, %logits, %ids) : (index, index, index, index, buffer, buffer)
+  }
+  kernel.return
+}

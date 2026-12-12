@@ -1,0 +1,28 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+template.decl @llm.platform.mma.logical.acfba6679be0(%lhs: vector<16xf16>, %rhs: vector<16xf16>, %accumulator: vector<8xf32>) -> (vector<8xf32>)
+
+// Finite cancellation-sensitive WMMA arithmetic; callers own finite admission.
+func.def inline @llm_gfx11_nonnegative_f16_parts(%v: vector<16xf16>) -> (vector<16xf16>, vector<16xf16>) {
+  %z = vector.splatf 0.0 : vector<16xf16>
+  %m = vector.absf %v : vector<16xf16>
+  %negative = vector.cmpf olt, %v, %z : vector<16xf16> -> vector<16xi1>
+  %p = vector.select %negative, %z, %m : vector<16xf16>
+  %n = vector.select %negative, %m, %z : vector<16xf16>
+  func.return %p, %n : vector<16xf16>, vector<16xf16>
+}
+
+func.def inline @llm_gfx11_nonnegative_mma_partial(%ap: vector<16xf16>, %an: vector<16xf16>, %bp: vector<16xf16>, %bn: vector<16xf16>, %initial: vector<8xf32>) -> (vector<8xf32>) {
+  %c16 = index.constant 16 : index
+  %z = vector.splatf 0.0 : vector<8xf32>
+  %zero = vector.fragment<init> %z shape [%c16, %c16] : vector<8xf32>
+  %pp = template.apply<@llm.platform.mma.logical.acfba6679be0>(%ap, %bp, %zero) : (vector<16xf16>, vector<16xf16>, vector<8xf32>) -> (vector<8xf32>)
+  %pn = template.apply<@llm.platform.mma.logical.acfba6679be0>(%ap, %bn, %zero) : (vector<16xf16>, vector<16xf16>, vector<8xf32>) -> (vector<8xf32>)
+  %np = template.apply<@llm.platform.mma.logical.acfba6679be0>(%an, %bp, %zero) : (vector<16xf16>, vector<16xf16>, vector<8xf32>) -> (vector<8xf32>)
+  %nn = template.apply<@llm.platform.mma.logical.acfba6679be0>(%an, %bn, %zero) : (vector<16xf16>, vector<16xf16>, vector<8xf32>) -> (vector<8xf32>)
+  %positive = vector.addf %pp, %nn : vector<8xf32>
+  %negative = vector.addf %pn, %np : vector<8xf32>
+  %contribution = vector.subf %positive, %negative : vector<8xf32>
+  %next = vector.addf %initial, %contribution : vector<8xf32>
+  func.return %next : vector<8xf32>
+}

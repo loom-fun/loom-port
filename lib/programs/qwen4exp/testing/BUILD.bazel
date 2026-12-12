@@ -1,0 +1,182 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE", "loom_provider_checks")
+
+_PROJECTION_PROVIDERS = [
+    "//lib/platforms/amdgpu/gfx11:wmma_abi.loom",
+    "//lib/platforms/amdgpu/gfx11/projection/testing/raw_bulk:finite_fragment.loom",
+    "//lib/platforms/amdgpu/gfx11/projection:sources",
+    "//lib/programs/projection:packed_sources",
+    "//lib/programs/projection:prepared_rows_sources",
+    "//lib/kernels/projection:scaled_f16.loom",
+    "//lib/kernels/projection:scaled_f16_policy.loom",
+    "//lib/kernels/epoch:active_rows.loom",
+    "//lib/kernels/experts:bf16_sources",
+]
+
+loom_provider_checks(
+    name = "hyperconnection",
+    checks = ["hyperconnection_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "hyperconnection_provider",
+    provider_srcs = [
+        "config.loom",
+        "//lib/programs/qwen4exp:hyperconnection_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ] + _PROJECTION_PROVIDERS,
+)
+
+loom_provider_checks(
+    name = "ple_hash",
+    checks = ["ple_hash_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "ple_hash_provider",
+    provider_srcs = [
+        "ple_hash_config.loom",
+        "//lib/kernels/qwen:ple_hash.loom",
+        "//lib/architectures/qwen4exp:recurrent_packet.loom",
+        "//lib/kernels/epoch:recurrent_counts.loom",
+    ],
+)
+
+loom_provider_checks(
+    name = "ple_chain",
+    checks = ["ple_chain_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "ple_chain_provider",
+    provider_srcs = [
+        "ple_chain_config.loom",
+        "//lib/programs/qwen4exp:ple_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ] + _PROJECTION_PROVIDERS,
+)
+
+loom_provider_checks(
+    name = "model_io",
+    checks = ["model_io_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "model_io_provider",
+    provider_srcs = [
+        "model_io_config.loom",
+        "//lib/programs/qwen4exp:model_io_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ],
+)
+
+loom_provider_checks(
+    name = "sparse",
+    checks = ["sparse_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "sparse_provider",
+    provider_srcs = [
+        "sparse_config.loom",
+        "//lib/programs/qwen4exp:sparse_attention_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ] + _PROJECTION_PROVIDERS,
+)
+
+loom_provider_checks(
+    name = "sparse_numeric",
+    checks = ["sparse_numeric_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "sparse_numeric_provider",
+    provider_srcs = [
+        "sparse_numeric_config.loom",
+        "//lib/programs/qwen4exp:sparse_attention_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ] + _PROJECTION_PROVIDERS,
+)
+
+loom_provider_checks(
+    name = "sparse_state",
+    checks = ["sparse_state_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "sparse_state_provider",
+    provider_srcs = [
+        "sparse_config.loom",
+        "//lib/architectures/qwen4exp:recurrent_packet.loom",
+        "//lib/kernels/epoch:recurrent_counts.loom",
+        "//lib/kernels/attention/qsa:indexer.loom",
+        "//lib/kernels/attention/qsa:packet.loom",
+        "//lib/kernels/attention/qsa:rotary.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ],
+)
+
+cc_test(
+    name = "sparse_materialization_test",
+    size = "small",
+    srcs = ["sparse_materialization_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        ":sparse_provider_text",
+        ":sparse_provider_bc",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:native_linking",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+loom_provider_checks(
+    name = "sparse_index",
+    checks = ["sparse_index_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "sparse_index_provider",
+    provider_srcs = [
+        "sparse_numeric_config.loom",
+        "//lib/programs/qwen4exp:sparse_attention_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ] + _PROJECTION_PROVIDERS,
+)
+
+loom_provider_checks(
+    name = "sparse_append",
+    checks = ["sparse_append_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "sparse_append_provider",
+    provider_srcs = [
+        "sparse_config.loom",
+        "//lib/programs/qwen4exp:sparse_attention_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ] + _PROJECTION_PROVIDERS,
+)
+
+loom_provider_checks(
+    name = "ple_q8_lookup",
+    checks = ["ple_q8_lookup_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    provider_name = "ple_q8_lookup_provider",
+    provider_srcs = [
+        "//lib/architectures/qwen4exp:recurrent_packet.loom",
+        "//lib/kernels/epoch:recurrent_counts.loom",
+        "//lib/kernels/projection:iq4_nl.loom",
+        "//lib/kernels/projection:iq4_xs.loom",
+        "//lib/kernels/projection:q8_values.loom",
+        "//lib/kernels/qwen:ple_hash.loom",
+        "//lib/kernels/qwen:ple_lookup.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ],
+)
+
+loom_provider_checks(
+    name = "ple_file_iq4_lookup",
+    checks = ["ple_file_iq4_lookup_checks.loom"],
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    parity = True,
+    provider_name = "ple_file_iq4_lookup_provider",
+    provider_srcs = [
+        "//lib/architectures/qwen4exp:recurrent_packet.loom",
+        "//lib/kernels/epoch:recurrent_counts.loom",
+        "//lib/kernels/projection:iq4_nl.loom",
+        "//lib/kernels/projection:iq4_xs.loom",
+        "//lib/kernels/projection:q8_values.loom",
+        "//lib/kernels/qwen:ple_hash.loom",
+        "//lib/kernels/qwen:ple_lookup.loom",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+    ],
+)

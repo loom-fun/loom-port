@@ -1,0 +1,136 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Curated from the legacy pipeline work on quantize_q8_1_x4.loom at0aed77a.
+// Independently maintained ordinary canonical Qwen closure.
+template.decl @ggml.quantize_q8_1_x4.group_body(%publish_output: i1, %group_count0: index, %group0: index, %input: buffer, %output: buffer)
+
+// Defines GGML's block_q8_1_x4 physical-layout accessors and packs contiguous
+// F32 activations into that layout. Four logical 32-element Q8_1 blocks share
+// one 144-byte physical group:
+//
+//   struct block_q8_1_x4 {
+//     f16 ds[4][2];   // per-block (scale, quantized_sum * scale)
+//     i32 qs[4][8];   // four signed i8 values per packed word
+//   };
+template.decl @ggml.quantize_q8_1_x4.group_body_policy(%native_estimate: i1, %mmq_estimate: i1, %publish_output: i1, %group_count0: index, %group0: index, %input: buffer, %output: buffer)
+
+kernel.def export("ggml_quantize_q8_1_x4_f32") @ggml_quantize_q8_1_x4_f32(%token_count: index, %input_size: index) {
+  %bounded_token_count = index.assume %token_count [range(%token_count, 1, 2048)] : index
+  %bounded_input_size = index.assume %input_size [range(%input_size, 128, 36864), multiple_of(%input_size, 128)] : index
+  %unit = index.constant 1 : index
+  %workgroup_size = index.constant 32 : index
+  %elements_per_group = index.constant 128 : index
+  %element_count = index.mul %bounded_token_count, %bounded_input_size : index
+  %group_count = index.div %element_count, %elements_per_group : index
+  kernel.launch.config workgroups(%group_count, %unit, %unit) workgroup_size(%workgroup_size, %unit, %unit) : index
+} launch(%token_count: index, %input_size: index, %input: buffer, %output: buffer) {
+  %group_capacity = config.get @ggml.quantize_q8_1_x4.group_capacity : index
+  %bounded_token_count = index.assume %token_count [range(%token_count, 1, 2048)] : index
+  %bounded_input_size = index.assume %input_size [range(%input_size, 128, 36864), multiple_of(%input_size, 128)] : index
+  %elements_per_group = index.constant 128 : index
+  %element_count = index.mul %bounded_token_count, %bounded_input_size : index
+  %group_count0 = index.div %element_count, %elements_per_group : index
+  %group_count = index.assume %group_count0 [range(%group_count0, 1, 524288), le(%group_count0, %group_capacity)] : index
+  %group0 = kernel.workgroup.id<x> : index
+  %group = index.assume %group0 [lt(%group0, %group_capacity)] : index
+  %publish_output = scalar.constant true : i1
+  template.apply<@ggml.quantize_q8_1_x4.group_body>(%publish_output, %group_count, %group, %input, %output) : (i1, index, index, buffer, buffer)
+  kernel.return
+}
+
+// This check-only inspector keeps the production packer ABI exact while
+// exposing packed words and heterogeneous metadata as comparable tensors.
+config.decl @ggml.quantize_q8_1_x4.group_capacity : %value: index where [range(%value, 1, 524288)]
+
+// Loads one logical 32-element Q8_1 block from the four-way physical packing.
+// `row_byte_base` addresses the first x4 group for one activation row.
+template.def<@ggml.quantize_q8_1_x4.group_body> device @ggml_quantize_q8_1_x4_group_body(%publish_output: i1, %group_count0: index, %group0: index, %input: buffer, %output: buffer) {
+  %native_estimate = scalar.constant false : i1
+  %mmq_estimate = scalar.constant false : i1
+  template.apply<@ggml.quantize_q8_1_x4.group_body_policy>(%native_estimate, %mmq_estimate, %publish_output, %group_count0, %group0, %input, %output) : (i1, i1, i1, index, index, buffer, buffer)
+  template.return
+}
+
+func.decl pure @ggml.q8_1_x4.groups_per_row(%width: index) -> (index)
+
+template.decl @ggml.quantize_q8_1_x4.values_policy(%native_estimate: i1, %mmq_estimate: i1, %publish_output: i1, %participates: i1, %group_count0: index, %group0: index, %lane0: index, %input_values: vector<4xf32>, %output: buffer)
+
+// The counted path owns every canonical packet. Inactive rows and padded
+// blocks get the same +0 values as the separate F32 preparation path.
+template.decl @ggml.quantize_q8_1_x4.counted_prefix_values(%strict: i1, %rows_arg: index, %width_arg: index, %count: buffer, %input: buffer, %output: buffer)
+
+template.def<@ggml.quantize_q8_1_x4.counted_prefix_values> device @ggml_counted_prefix_values(%strict: i1, %rows_arg: index, %width_arg: index, %count: buffer, %input: buffer, %output: buffer) {
+  %rows = index.assume %rows_arg [range(%rows_arg, 1, 512)] : index
+  %width = index.assume %width_arg [range(%width_arg, 128, 36864), multiple_of(%width_arg, 32)] : index
+  %group_capacity = config.get @ggml.quantize_q8_1_x4.group_capacity : index
+  %per_row = func.call pure @ggml.q8_1_x4.groups_per_row(%width) : (index) -> (index)
+  %groups0 = index.mul %rows, %per_row : index
+  %groups = index.assume %groups0 [range(%groups0, 1, 524288), le(%groups0, %group_capacity)] : index
+  %group_id = kernel.workgroup.id<x> : index
+  %group = index.assume %group_id [lt(%group_id, %groups)] : index
+  %row0 = index.div %group, %per_row : index
+  %row = index.assume %row0 [lt(%row0, %rows)] : index
+  %packet = index.rem %group, %per_row : index
+  %lane = kernel.workitem.id<x> : index
+  %threads = index.constant 32 : index
+  %four = index.constant 4 : index
+  %word_base = index.mul %packet, %threads : index
+  %word = index.add %word_base, %lane : index
+  %words = index.div %width, %four : index
+  %zero = index.constant 0 : index
+  %origin = index.constant 0 : offset
+  %control = buffer.view %count[%origin] : buffer -> view<3xi32>
+  %active32 = view.load %control[%zero] : view<3xi32> -> i32
+  %active = index.cast %active32 : i32 to index
+  %within_prefix = index.cmp ult, %row, %active : index
+  %row_live = scf.if %strict -> (i1) {
+    %capacity32 = index.cast %rows : index to i32
+    %zero_i32 = scalar.constant 0 : i32
+    %nonnegative = scalar.cmpi sge, %active32, %zero_i32 : i32
+    %within_capacity = scalar.cmpi sle, %active32, %capacity32 : i32
+    %valid = scalar.andi %nonnegative, %within_capacity : i1
+    %selected = scalar.andi %valid, %within_prefix : i1
+    scf.yield %selected : i1
+  } else {
+    scf.yield %within_prefix : i1
+  }
+  %word_live = index.cmp ult, %word, %words : index
+  %live = scalar.andi %row_live, %word_live : i1
+  %values = scf.if %live -> (vector<4xf32>) {
+    %bounded_word = index.assume %word [lt(%word, %words)] : index
+    %source = buffer.view %input[%origin] : buffer -> view<[%rows]x[%words]x4xf32>
+    %loaded = vector.load %source[%row, %bounded_word, %zero] : view<[%rows]x[%words]x4xf32> -> vector<4xf32>
+    scf.yield %loaded : vector<4xf32>
+  } else {
+    %empty = vector.splatf 0.0 : vector<4xf32>
+    scf.yield %empty : vector<4xf32>
+  }
+  %estimate = scalar.constant false : i1
+  %publish = scalar.constant true : i1
+  template.apply<@ggml.quantize_q8_1_x4.values_policy>(%estimate, %estimate, %publish, %publish, %groups, %group, %lane, %values, %output) : (i1, i1, i1, i1, index, index, index, vector<4xf32>, buffer)
+  template.return
+}
+
+kernel.def @ggml_quantize_q8_1_x4_counted_f32(%rows: index, %width: index) {
+  %one = index.constant 1 : index
+  %threads = index.constant 32 : index
+  %per_row = func.call pure @ggml.q8_1_x4.groups_per_row(%width) : (index) -> (index)
+  %groups = index.mul %rows, %per_row : index
+  kernel.launch.config workgroups(%groups, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%rows_arg: index, %width_arg: index, %count: buffer, %input: buffer, %output: buffer) {
+  %strict = scalar.constant false : i1
+  template.apply<@ggml.quantize_q8_1_x4.counted_prefix_values>(%strict, %rows_arg, %width_arg, %count, %input, %output) : (i1, index, index, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.def @ggml_quantize_q8_1_x4_checked_f32(%rows: index, %width: index) {
+  %one = index.constant 1 : index
+  %threads = index.constant 32 : index
+  %per_row = func.call pure @ggml.q8_1_x4.groups_per_row(%width) : (index) -> (index)
+  %groups = index.mul %rows, %per_row : index
+  kernel.launch.config workgroups(%groups, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%rows_arg: index, %width_arg: index, %count: buffer, %input: buffer, %output: buffer) {
+  %strict = scalar.constant true : i1
+  template.apply<@ggml.quantize_q8_1_x4.counted_prefix_values>(%strict, %rows_arg, %width_arg, %count, %input, %output) : (i1, index, index, buffer, buffer, buffer)
+  kernel.return
+}

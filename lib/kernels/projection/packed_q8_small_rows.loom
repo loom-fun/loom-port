@@ -1,0 +1,162 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Shared row ownership, canonical reduction and guarded publication.
+template.decl @llm.platform.projection.packed_q8.block_bytes(%tag: index) -> (offset)
+
+template.decl @llm.platform.projection.packed_q8.accumulate4(%tag: index, %width: index, %weight: buffer, %weight_row: offset, %q8: buffer, %row0: offset, %row1: offset, %row2: offset, %row3: offset, %live1: i1, %live2: i1, %live3: i1, %lane: index) -> (f32, f32, f32, f32)
+
+template.decl @llm.platform.projection.packed_q8.accumulate4_policy(%round_weight_scales: i1, %tag: index, %width: index, %weight: buffer, %weight_row: offset, %q8: buffer, %row0: offset, %row1: offset, %row2: offset, %row3: offset, %live1: i1, %live2: i1, %live3: i1, %lane: index) -> (f32, f32, f32, f32)
+
+template.decl @llm.platform.projection.packed_q8.compatible_lane(%tag: index, %width: index, %weight: buffer, %weight_row: offset, %q8: buffer, %row: offset, %lane: index, %one_row: i1, %relative_row: index) -> (f32)
+
+func.decl @ggml_qk_mmvq_compat_reduce(%lane_acc: f32) -> (f32)
+
+template.decl @llm.platform.projection.packed_q8.blocked_rows(%compatible: i1, %round_weight_scales: i1, %special: i1, %one_row: i1, %tag: index, %rows_per_group: index, %columns_per_group: index, %rows0: index, %width0: index, %columns0: index, %active_rows: index, %q8_input: buffer, %weight: buffer, %output: buffer)
+
+template.def<@llm.platform.projection.packed_q8.blocked_rows> device @llm_platform_packed_q8_blocked_rows(%compatible: i1, %round_weight_scales: i1, %special: i1, %one_row: i1, %tag: index, %rows_per_group: index, %columns_per_group: index, %rows0: index, %width0: index, %columns0: index, %active_rows: index, %q8_input: buffer, %weight: buffer, %output: buffer) where [range(%rows_per_group, 2, 4), multiple_of(%rows_per_group, 2)] {
+  %rows = index.assume %rows0 [range(%rows0, 1, 512)] : index
+  %width = index.assume %width0 [range(%width0, 256, 36864), multiple_of(%width0, 256)] : index
+  %columns = index.assume %columns0 [range(%columns0, 1, 32768)] : index
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %four = index.constant 4 : index
+  %c128 = index.constant 128 : index
+  %c256 = index.constant 256 : index
+  %bytes = index.constant 144 : offset
+  %origin = index.constant 0 : offset
+  %group = kernel.workgroup.id<y> : index
+  %row0_value = index.mul %group, %rows_per_group : index
+  %row0 = index.assume %row0_value [lt(%row0_value, %rows)] : index
+  %row1 = index.add %row0, %one : index
+  %live1 = index.cmp ult, %row1, %rows : index
+  %row2 = index.add %row1, %one : index
+  %is_quad = index.cmp eq, %rows_per_group, %four : index
+  %exists2 = index.cmp ult, %row2, %rows : index
+  %live2 = scalar.andi %is_quad, %exists2 : i1
+  %row3 = index.add %row2, %one : index
+  %exists3 = index.cmp ult, %row3, %rows : index
+  %live3 = scalar.andi %is_quad, %exists3 : i1
+  %tile = kernel.workgroup.id<x> : index
+  %subgroup = kernel.subgroup.id : index
+  %lane = kernel.subgroup.lane.id : index
+  %column_start = index.mul %tile, %columns_per_group : index
+  %column = index.add %column_start, %subgroup : index
+  %column_live = index.cmp ult, %column, %columns : index
+  %read0 = index.cmp ult, %row0, %active_rows : index
+  %active1 = index.cmp ult, %row1, %active_rows : index
+  %read1 = scalar.andi %live1, %active1 : i1
+  %active2 = index.cmp ult, %row2, %active_rows : index
+  %read2 = scalar.andi %live2, %active2 : i1
+  %active3 = index.cmp ult, %row3, %active_rows : index
+  %read3 = scalar.andi %live3, %active3 : i1
+  %can_read = scalar.andi %column_live, %read0 : i1
+  %z = scalar.constant 0.0 : f32
+  %a0, %a1, %a2, %a3 = scf.if %can_read -> (f32, f32, f32, f32) {
+    %blocks = index.div %width, %c256 : index
+    %weight_bytes = template.apply<@llm.platform.projection.packed_q8.block_bytes>(%tag) : (index) -> (offset)
+    %weight_stride = index.scale %blocks, %weight_bytes : index, offset -> offset
+    %weight_row = index.scale %column, %weight_stride : index, offset -> offset
+    %groups = index.div %width, %c128 : index
+    %input_stride = index.scale %groups, %bytes : index, offset -> offset
+    %input0 = index.scale %row0, %input_stride : index, offset -> offset
+    %input1 = index.scale %row1, %input_stride : index, offset -> offset
+    %input2 = index.scale %row2, %input_stride : index, offset -> offset
+    %input3 = index.scale %row3, %input_stride : index, offset -> offset
+    %v0, %v1, %v2, %v3 = scf.if %special -> (f32, f32, f32, f32) {
+      %x0 = template.apply<@llm.platform.projection.packed_q8.compatible_lane>(%tag, %width, %weight, %weight_row, %q8_input, %input0, %lane, %one_row, %row0) : (index, index, buffer, offset, buffer, offset, index, i1, index) -> (f32)
+      %s1 = scf.if %read1 -> (f32) {
+        %x1 = template.apply<@llm.platform.projection.packed_q8.compatible_lane>(%tag, %width, %weight, %weight_row, %q8_input, %input1, %lane, %one_row, %row1) : (index, index, buffer, offset, buffer, offset, index, i1, index) -> (f32)
+        scf.yield %x1 : f32
+      } else {
+        scf.yield %z : f32
+      }
+      %s2 = scf.if %read2 -> (f32) {
+        %x2 = template.apply<@llm.platform.projection.packed_q8.compatible_lane>(%tag, %width, %weight, %weight_row, %q8_input, %input2, %lane, %one_row, %row2) : (index, index, buffer, offset, buffer, offset, index, i1, index) -> (f32)
+        scf.yield %x2 : f32
+      } else {
+        scf.yield %z : f32
+      }
+      %s3 = scf.if %read3 -> (f32) {
+        %x3 = template.apply<@llm.platform.projection.packed_q8.compatible_lane>(%tag, %width, %weight, %weight_row, %q8_input, %input3, %lane, %one_row, %row3) : (index, index, buffer, offset, buffer, offset, index, i1, index) -> (f32)
+        scf.yield %x3 : f32
+      } else {
+        scf.yield %z : f32
+      }
+      scf.yield %x0, %s1, %s2, %s3 : f32, f32, f32, f32
+    } else {
+      %x0, %x1, %x2, %x3 = template.apply<@llm.platform.projection.packed_q8.accumulate4_policy>(%round_weight_scales, %tag, %width, %weight, %weight_row, %q8_input, %input0, %input1, %input2, %input3, %read1, %read2, %read3, %lane) : (i1, index, index, buffer, offset, buffer, offset, offset, offset, offset, i1, i1, i1, index) -> (f32, f32, f32, f32)
+      scf.yield %x0, %x1, %x2, %x3 : f32, f32, f32, f32
+    }
+    scf.yield %v0, %v1, %v2, %v3 : f32, f32, f32, f32
+  } else {
+    scf.yield %z, %z, %z, %z : f32, f32, f32, f32
+  }
+  %sum0 = scf.if %special -> (f32) {
+    %v = func.call @ggml_qk_mmvq_compat_reduce(%a0) : (f32) -> (f32)
+    scf.yield %v : f32
+  } else {
+    %v = kernel.subgroup.reduce<addf> %a0 : f32
+    scf.yield %v : f32
+  }
+  %sum1 = scf.if %special -> (f32) {
+    %v = func.call @ggml_qk_mmvq_compat_reduce(%a1) : (f32) -> (f32)
+    scf.yield %v : f32
+  } else {
+    %v = kernel.subgroup.reduce<addf> %a1 : f32
+    scf.yield %v : f32
+  }
+  %sum2 = scf.if %special -> (f32) {
+    %v = func.call @ggml_qk_mmvq_compat_reduce(%a2) : (f32) -> (f32)
+    scf.yield %v : f32
+  } else {
+    %v = kernel.subgroup.reduce<addf> %a2 : f32
+    scf.yield %v : f32
+  }
+  %sum3 = scf.if %special -> (f32) {
+    %v = func.call @ggml_qk_mmvq_compat_reduce(%a3) : (f32) -> (f32)
+    scf.yield %v : f32
+  } else {
+    %v = kernel.subgroup.reduce<addf> %a3 : f32
+    scf.yield %v : f32
+  }
+  %false = scalar.constant false : i1
+  %canonical = scalar.cmpi eq, %compatible, %false : i1
+  %write0 = scalar.ori %canonical, %read0 : i1
+  %write1 = scalar.ori %canonical, %read1 : i1
+  %write2 = scalar.ori %canonical, %read2 : i1
+  %write3 = scalar.ori %canonical, %read3 : i1
+  %store1 = scalar.andi %live1, %write1 : i1
+  %store2 = scalar.andi %live2, %write2 : i1
+  %store3 = scalar.andi %live3, %write3 : i1
+  %leader = index.cmp eq, %lane, %zero : index
+  scf.if %column_live {
+    scf.if %leader {
+      %y = buffer.view %output[%origin] : buffer -> view<[%rows]x[%columns]xf32>
+      scf.if %write0 {
+        view.store %sum0, %y[%row0, %column] : f32, view<[%rows]x[%columns]xf32>
+      }
+      scf.if %store1 {
+        %bounded_row1 = index.assume %row1 [lt(%row1, %rows)] : index
+        view.store %sum1, %y[%bounded_row1, %column] : f32, view<[%rows]x[%columns]xf32>
+      }
+      scf.if %store2 {
+        %bounded_row2 = index.assume %row2 [lt(%row2, %rows)] : index
+        view.store %sum2, %y[%bounded_row2, %column] : f32, view<[%rows]x[%columns]xf32>
+      }
+      scf.if %store3 {
+        %bounded_row3 = index.assume %row3 [lt(%row3, %rows)] : index
+        view.store %sum3, %y[%bounded_row3, %column] : f32, view<[%rows]x[%columns]xf32>
+      }
+    }
+  }
+  template.return
+}
+
+template.decl @llm.platform.projection.packed_q8.small_rows(%tag: index, %rows_per_group: index, %rows0: index, %width0: index, %columns0: index, %active_rows: index, %q8_input: buffer, %weight: buffer, %output: buffer)
+
+template.def<@llm.platform.projection.packed_q8.small_rows> device @llm_platform_packed_q8_small_rows(%tag: index, %rows_per_group: index, %rows0: index, %width0: index, %columns0: index, %active_rows: index, %q8_input: buffer, %weight: buffer, %output: buffer) where [range(%rows_per_group, 2, 4), multiple_of(%rows_per_group, 2)] {
+  %no = scalar.constant false : i1
+  %columns_per_group = index.constant 8 : index
+  template.apply<@llm.platform.projection.packed_q8.blocked_rows>(%no, %no, %no, %no, %tag, %rows_per_group, %columns_per_group, %rows0, %width0, %columns0, %active_rows, %q8_input, %weight, %output) : (i1, i1, i1, i1, index, index, index, index, index, index, index, buffer, buffer, buffer)
+  template.return
+}

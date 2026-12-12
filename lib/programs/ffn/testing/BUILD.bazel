@@ -1,0 +1,486 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "cc_binary")
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("@hrx_system//loom/build_tools/bazel:defs.bzl", "loom_test")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "llama_roots.loom",
+    "qwen_roots.loom",
+])
+
+cc_test(
+    name = "ffn_test",
+    size = "medium",
+    srcs = ["ffn_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        ":llama_fixture",
+        ":llama_fixture_text",
+        ":qwen_fixture",
+        ":qwen_fixture_text",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:configuration_fixture",
+        "//lib/loom_port:native_linking",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+        "@hrx_system//loom/binding/c/target/cmd",
+    ],
+)
+
+cc_binary(
+    name = "emit_real_ffn",
+    testonly = True,
+    srcs = ["emit_real_ffn.cc"],
+    cxxopts = ["-std=c++17"],
+    data = [
+        "//lib/serving:export_products",
+        ":llama_fixture",
+        ":partial_provider",
+        ":qwen_fixture",
+    ],
+    deps = [
+        "//lib/loom_port:gguf_numerical_builder",
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+# Actual gate/up-only roots use the shared projection/activation providers.
+loom_merge(
+    name = "partial_provider",
+    testonly = True,
+    srcs = [
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/ffn:gate_up_sources",
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+    ],
+)
+
+_LLAMA_FIXTURE = [
+    "//lib/platforms/amdgpu/gfx11:targets.loom",
+    "//lib/platforms/amdgpu/gfx11:wmma_abi.loom",
+    "//lib/platforms/amdgpu/gfx11/projection:sources",
+    "//lib/kernels/experts:bf16_row_sources",
+    "llama_roots.loom",
+    "real_llama_roots.loom",
+    "reset_bytes.loom",
+    "//lib/architectures/llama:implementation",
+]
+
+_QWEN_FIXTURE = [
+    "//lib/platforms/amdgpu/gfx11:targets.loom",
+    "//lib/platforms/amdgpu/gfx11:wmma_abi.loom",
+    "qwen_roots.loom",
+    "//lib/platforms/amdgpu/gfx11/projection:sources",
+    "//lib/kernels/experts:bf16_row_sources",
+    "real_qwen_roots.loom",
+    "//lib/programs/qwen35:ffn_adapter.loom",
+    "//lib/programs/ffn:interface.loom",
+    "//lib/architectures/qwen35:implementation",
+]
+
+loom_merge(
+    name = "llama_fixture",
+    testonly = True,
+    srcs = _LLAMA_FIXTURE,
+    declarations = "//lib/serving:model_config.loom",
+)
+
+loom_merge(
+    name = "llama_fixture_text",
+    testonly = True,
+    srcs = _LLAMA_FIXTURE,
+    declarations = "//lib/serving:model_config.loom",
+    output_format = "text",
+)
+
+loom_merge(
+    name = "qwen_fixture",
+    testonly = True,
+    srcs = _QWEN_FIXTURE,
+)
+
+loom_merge(
+    name = "qwen_fixture_text",
+    testonly = True,
+    srcs = _QWEN_FIXTURE,
+    output_format = "text",
+)
+
+_FFN27_SOURCES = [
+    "//lib/platforms/amdgpu/gfx11:targets.loom",
+    "//lib/platforms/amdgpu/gfx11:wmma_abi.loom",
+    "//lib/platforms/amdgpu/gfx11/projection/testing/raw_bulk:finite_fragment.loom",
+    "//lib/kernels/decoder:implementation_sources",
+    "ffn27_config.loom",
+    "//lib/programs/projection:matrix_sources",
+    "//lib/programs/ffn:matrix_gate_up_sources",
+    "//lib/platforms/amdgpu/gfx11/projection:sources",
+    "//lib/kernels/experts:bf16_row_sources",
+    "ffn27_programs.loom",
+    "//lib/programs/qwen35:ffn.loom",
+    "//lib/kernels/qwen:configured_provider_sources",
+]
+
+[loom_merge(
+    name = "ffn27_" + format,
+    testonly = True,
+    srcs = _FFN27_SOURCES,
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "ffn27_" + format + "_test",
+    srcs = [
+        "ffn27_checks.loom",
+        ":ffn27_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+# Add to lib/programs/ffn/testing/BUILD.bazel; shared BUILD owned by I.
+_CAPABILITY_COMMON = [
+    "//lib/platforms/amdgpu/gfx11:targets.loom",
+    "//lib/kernels/decoder:implementation_sources",
+    "//lib/programs/ffn:interface.loom",
+    "//lib/programs/ffn:ffn.loom",
+    "//lib/programs/ffn:down_rows.loom",
+    "//lib/programs/projection:packed_sources",
+    "//lib/programs/projection:prepared_rows_sources",
+    "//lib/programs/ffn:gate_up_sources",
+    "//lib/kernels/normalization:rmsnorm_row.loom",
+    "//lib/kernels/elementwise:residual_row.loom",
+    "//lib/kernels/elementwise:ffn_launches.loom",
+]
+
+_CAPABILITY_COMPATIBLE = [
+    "//lib/programs/projection:matrix_sources",
+    "//lib/platforms/amdgpu/gfx11/projection:sources",
+    "//lib/kernels/experts:bf16_row_sources",
+    "//lib/kernels/normalization:active_rmsnorm.loom",
+    "//lib/kernels/attention:adjacent_prepare.loom",
+    "//lib/kernels/attention:adjacent_rotary.loom",
+    "//lib/kernels/attention:adjacent_native.loom",
+    "//lib/programs/decoder:adjacent_ffn.loom",
+    "//lib/programs/ffn:matrix_gate_up_sources",
+    "//lib/programs/ffn:matrix_swiglu_sources",
+]
+
+_CAPABILITY_CANONICAL = [
+    "//lib/kernels/qwen:ffn/children.loom",
+    "//lib/kernels/qwen:common/layer_decode.loom",
+    "//lib/kernels/qwen:common/layer_prefill.loom",
+    "//lib/programs/qwen35:ffn_adapter.loom",
+]
+
+[loom_merge(
+    name = "capability_" + name + "_" + format,
+    testonly = True,
+    srcs = ["capability_" + name + "_programs.loom"] + _CAPABILITY_COMMON + (_CAPABILITY_COMPATIBLE if name in [
+        "compatible",
+        "minicpm",
+    ] else _CAPABILITY_CANONICAL),
+    declarations = "//lib/serving:model_config.loom",
+    output_format = format,
+) for name in [
+    "canonical",
+    "compatible",
+    "same_hidden",
+    "qwen4",
+    "minicpm",
+] for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "capability_" + name + "_" + format + "_test",
+    srcs = [
+        "capability_" + name + "_checks.loom",
+        ":capability_" + name + "_" + format,
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for name in [
+    "canonical",
+    "compatible",
+    "same_hidden",
+    "qwen4",
+    "minicpm",
+] for format in [
+    "text",
+    "bc",
+]]
+
+exports_files(["capability_fixtures.py"])
+
+# Actual complete-FFN operation constructor checks.
+
+[loom_merge(
+    name = "capability_" + name + "_provider_" + format,
+    testonly = True,
+    srcs = _CAPABILITY_COMMON + (_CAPABILITY_COMPATIBLE if name in [
+        "compatible",
+        "minicpm",
+    ] else _CAPABILITY_CANONICAL),
+    declarations = "//lib/serving:model_config.loom",
+    output_format = format,
+) for name in [
+    "canonical",
+    "compatible",
+] for format in [
+    "text",
+    "bc",
+]]
+
+cc_test(
+    name = "capability_test",
+    size = "medium",
+    srcs = ["capability_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        ":capability_canonical_provider_bc",
+        ":capability_canonical_provider_text",
+        ":capability_compatible_provider_bc",
+        ":capability_compatible_provider_text",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/programs/projection/testing/matrix:dense_paired_native_providers",
+        "//lib/programs/ffn:interface.loom",
+        "//lib/programs/projection/testing:ffn_capability_config",
+    ],
+    linkstatic = True,
+    shard_count = 2,
+    deps = [
+        "//lib/loom_port/testing:prepared_linker_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+genrule(
+    name = "gated_fixtures",
+    srcs = [
+        "gated_fixtures.py",
+        "//lib/programs/projection/testing/matrix:preparation_subjects_fixtures.py",
+        "//lib/programs/projection/testing/matrix:canonical_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+        "//lib/kernels/qwen/testing/common:fixture_helpers.py",
+    ],
+    outs = ["gated_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location gated_fixtures.py) $(location //lib/kernels/qwen/testing/common:fixture_helpers.py) $@",
+)
+
+[loom_merge(
+    name = "gated_" + format,
+    testonly = True,
+    srcs = [
+        ":gated_fixtures",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/ffn:gate_up_sources",
+        "//lib/programs/projection:packed_sources",
+    ],
+    output_format = format,
+) for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "gated_" + format + "_test",
+    srcs = [":gated_gpu_" + format],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for format in [
+    "text",
+    "bc",
+]]
+
+[genrule(
+    name = "independent_" + mode + "_fixtures",
+    testonly = True,
+    srcs = [
+        "independent_fixtures.py",
+        "//lib/programs/projection/testing:fixture_config.py",
+        "//lib/kernels/qwen/testing/common:fixture_helpers.py",
+    ] + (["//lib/programs/projection/testing/regions:cases.json"] if mode in [
+        "projection_pilot",
+    ] else []),
+    outs = ["independent_" + mode + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location independent_fixtures.py) $(location //lib/kernels/qwen/testing/common:fixture_helpers.py) " + mode + " $@" + (" $(location //lib/programs/projection/testing/regions:cases.json)" if mode in [
+        "projection_pilot",
+    ] else ""),
+) for mode in [
+    "classic",
+    "classic_q4",
+    "paired_ffn",
+    "projection_pilot",
+    "q1",
+    "live_qwen",
+    "qwen_matrix",
+    "qwen_pair",
+    "gated_tiny",
+    "gated_matrix",
+]]
+
+[loom_merge(
+    name = "independent_" + mode + "_" + format,
+    testonly = True,
+    srcs = [":independent_" + mode + "_fixtures"] + ([
+        "//lib/programs/projection:packed_sources",
+        "//lib/programs/projection:prepared_rows_sources",
+        "//lib/programs/ffn:gate_up_sources",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/ffn:matrix_gate_up_sources",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_row_sources",
+    ] if mode in [
+        "gated_tiny",
+        "gated_matrix",
+    ] else _CAPABILITY_COMMON + (_CAPABILITY_COMPATIBLE if mode in [
+        "classic",
+        "classic_q4",
+        "paired_ffn",
+        "projection_pilot",
+        "q1",
+    ] else _CAPABILITY_CANONICAL + [
+        "//lib/programs/qwen35:ffn.loom",
+        "//lib/programs/projection:matrix_sources",
+        "//lib/programs/ffn:matrix_gate_up_sources",
+        "//lib/platforms/amdgpu/gfx11/projection:sources",
+        "//lib/kernels/experts:bf16_row_sources",
+    ])),
+    declarations = "//lib/serving:model_config.loom",
+    output_format = format,
+) for mode in [
+    "classic",
+    "classic_q4",
+    "paired_ffn",
+    "projection_pilot",
+    "q1",
+    "live_qwen",
+    "qwen_matrix",
+    "qwen_pair",
+    "gated_tiny",
+    "gated_matrix",
+] for format in [
+    "text",
+    "bc",
+]]
+
+# Prepare only the classic correctness test's fast bytecode input. The original
+# text and bytecode aggregations remain available for source-level diagnostics.
+# Root selection and simplification run in the build rather than repeatedly in
+# the hardware test's per-scenario compiler preparation.
+genrule(
+    name = "independent_classic_prepared_bc",
+    testonly = True,
+    srcs = [":independent_classic_text"],
+    outs = ["independent_classic_prepared.loombc"],
+    cmd = "set -o pipefail; " +
+          "$(execpath @hrx_system//loom/src/loom/tools/loom-link) $(location :independent_classic_text) " +
+          "--mode=link --include-input-tests --strip-debug --to=bc --output=- | " +
+          "$(execpath @hrx_system//loom/src/loom/tools/loom-opt) " +
+          "--pass=canonicalize --pass=cse --to=bytecode --output=$@",
+    tools = [
+        "@hrx_system//loom/src/loom/tools/loom-link",
+        "@hrx_system//loom/src/loom/tools/loom-opt",
+    ],
+)
+
+[loom_test(
+    name = "independent_" + mode + "_" + format + "_test",
+    srcs = [":independent_classic_prepared_bc"] if mode == "classic" and format == "bc" else [":independent_" + mode + "_" + format],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = ["manual"] if format == "text" else [],
+) for mode in [
+    "classic",
+    "classic_q4",
+    "paired_ffn",
+    "projection_pilot",
+    "q1",
+    "live_qwen",
+    "qwen_matrix",
+    "qwen_pair",
+    "gated_tiny",
+    "gated_matrix",
+] for format in [
+    "text",
+    "bc",
+]]
+
+# Cached CPU generation and timed subjects above remain unchanged. Only the
+# hardware correctness fixtures use private GPU-initialized guarded owners.
+[genrule(
+    name = "gated_setup_" + mode + "_fixtures",
+    testonly = True,
+    srcs = [
+        ":gated_fixtures",
+        "gated_gpu_setup.py",
+        "//lib/programs/projection/testing/matrix:private_setup.py",
+    ],
+    outs = ["gated_setup_" + mode + "_checks.loom"],
+    cmd = "$(LOOM_PORT_PYTHON) $(location gated_gpu_setup.py) $(location :gated_fixtures) $@ " + mode,
+) for mode in [
+    "gpu",
+    "bridge",
+    "bridge_large",
+]]
+
+[loom_merge(
+    name = "gated_" + mode + "_" + format,
+    testonly = True,
+    srcs = [
+        ":gated_setup_" + mode + "_fixtures",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/programs/ffn:gate_up_sources",
+        "//lib/programs/projection:packed_sources",
+    ],
+    output_format = format,
+) for mode in [
+    "gpu",
+    "bridge",
+    "bridge_large",
+] for format in [
+    "text",
+    "bc",
+]]
+
+[loom_test(
+    name = "gated_setup_" + mode + "_" + format + "_test",
+    srcs = [":gated_" + mode + "_" + format],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+    tags = [] if mode == "bridge" and format == "bc" else ["manual"],
+) for mode in [
+    "bridge",
+    "bridge_large",
+] for format in [
+    "text",
+    "bc",
+]]

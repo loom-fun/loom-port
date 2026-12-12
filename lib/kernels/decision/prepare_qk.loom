@@ -1,0 +1,44 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Existing H128 normalization/rotation with complete-question positions.
+func.decl @d1.question_row(%row: index, %rows: index, %count: buffer, %ranges: buffer) -> (i1, index, index)
+
+template.decl @llm.attention.prepare_factored_qk_row(%origin: offset, %rows: index, %width: index, %row: index, %element: index, %h: index, %lane: index, %epsilon: f32, %position: index, %use_factors: i1, %rope_log_step: f32, %projection: buffer, %gamma: buffer, %factors: buffer, %out: view<[%rows]x[%width]xf32>)
+
+kernel.def @d1.prepare_qk(%rows0: index, %heads0: index) {
+  %rows = index.assume %rows0 [range(%rows0, 1, 512)] : index
+  // Unsupported head profiles have no dispatch and touch no buffers.
+  %zero = index.constant 0 : index
+  %four = index.constant 4 : index
+  %sixteen = index.constant 16 : index
+  %is_four = index.cmp eq, %heads0, %four : index
+  %is_sixteen = index.cmp eq, %heads0, %sixteen : index
+  %supported = scalar.ori %is_four, %is_sixteen : i1
+  %selected = scf.select %supported, %heads0, %zero : index
+  %heads = index.assume %selected [range(%selected, 0, 16)] : index
+  %head_size = index.constant 128 : index
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%heads, %rows, %one) workgroup_size(%head_size, %one, %one) : index
+} launch(%epsilon: f32, %rope_log_step: f32, %use_factors: i1, %count: buffer, %ranges: buffer, %projection: buffer, %gamma: buffer, %factors: buffer, %output: buffer) {
+  %head0 = kernel.workgroup.id<x> : index
+  %row0 = kernel.workgroup.id<y> : index
+  %heads = kernel.workgroup.count<x> : index
+  %rows = kernel.workgroup.count<y> : index
+  %head = index.assume %head0 [range(%head0, 0, 127), lt(%head0, %heads)] : index
+  %row = index.assume %row0 [range(%row0, 0, 511), lt(%row0, %rows)] : index
+  %h_value = kernel.workgroup.size<x> : index
+  %h = index.assume %h_value [range(%h_value, 32, 256), multiple_of(%h_value, 32)] : index
+  %lane0 = kernel.workitem.id<x> : index
+  %lane = index.assume %lane0 [range(%lane0, 0, 255), lt(%lane0, %h)] : index
+  %valid, %start, %position = func.call @d1.question_row(%row, %rows, %count, %ranges) : (index, index, buffer, buffer) -> (i1, index, index)
+  %origin = index.constant 0 : offset
+  %width = index.mul %heads, %h : index
+  %head_base = index.mul %head, %h : index
+  %element0 = index.add %head_base, %lane : index
+  %element = index.assume %element0 [lt(%element0, %width)] : index
+  %out = buffer.view %output[%origin] : buffer -> view<[%rows]x[%width]xf32>
+  scf.if %valid {
+    template.apply<@llm.attention.prepare_factored_qk_row>(%origin, %rows, %width, %row, %element, %h, %lane, %epsilon, %position, %use_factors, %rope_log_step, %projection, %gamma, %factors, %out) : (offset, index, index, index, index, index, index, f32, index, i1, f32, buffer, buffer, buffer, view<[%rows]x[%width]xf32>)
+  }
+  kernel.return
+}

@@ -1,0 +1,77 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+name: CPU CI and wheel smoke
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Install pinned repository tools
+        run: |
+          set -euo pipefail
+          source build_tools/format-tools.env
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/python" -m pip install \
+            "black==$BLACK_VERSION" "clang-format==$CLANG_FORMAT_VERSION" \
+            'build>=1.2,<2' 'twine>=6.1,<7'
+          curl --fail --location --silent --show-error \
+            "https://github.com/bazelbuild/bazelisk/releases/download/v1.29.0/bazelisk-linux-amd64" \
+            --output "$RUNNER_TEMP/tools/bin/bazel"
+          echo "5a408715e932c0250d28bd84555f12edbf70117de42f9181691c736eacc4a992  $RUNNER_TEMP/tools/bin/bazel" | sha256sum --check --status
+          chmod +x "$RUNNER_TEMP/tools/bin/bazel"
+          curl --fail --location --silent --show-error \
+            "https://github.com/bazel-contrib/buildtools/releases/download/v$BUILDIFIER_VERSION/buildifier-linux-amd64" \
+            --output "$RUNNER_TEMP/tools/bin/buildifier"
+          echo "$BUILDIFIER_LINUX_AMD64_SHA256  $RUNNER_TEMP/tools/bin/buildifier" | sha256sum --check --status
+          chmod +x "$RUNNER_TEMP/tools/bin/buildifier"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Run source gates
+        env:
+          PYTHONNOUSERSITE: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          bash build_tools/pre-commit.sh
+          bazel test -c opt --features=-thin_lto \
+            --test_tag_filters=-gpu,-amdgpu,-manual //...
+      - name: Build and check host wheel
+        env:
+          LOOM_PORT_BAZEL: bazel
+          LOOM_PORT_BAZEL_OUTPUT_BASE: ${{ runner.temp }}/wheel-bazel
+        run: |
+          "$RUNNER_TEMP/tools/bin/python" -m build --wheel
+          "$RUNNER_TEMP/tools/bin/python" -m twine check --strict dist/*.whl
+      - name: Install wheel outside the checkout
+        run: |
+          python3 -m venv "$RUNNER_TEMP/installed"
+          "$RUNNER_TEMP/installed/bin/python" -m pip install --no-deps dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/installed/bin/python" -c \
+            'import pathlib, loom_port; p=pathlib.Path(loom_port.__file__).resolve(); assert "installed" in str(p), p'
+          "$RUNNER_TEMP/installed/bin/loom-port" --help
+          "$RUNNER_TEMP/installed/bin/loom-model-inspect" --help
+      - name: Run installed synthetic converter smoke
+        run: |
+          bazel build -c opt --features=-thin_lto \
+            //lib/loom_port:reflect_parameters \
+            @hrx_system//loom/src/loom/tools/loom-link \
+            @hrx_system//loom/src/loom/tools/loom-compile
+          output() { bazel cquery -c opt --features=-thin_lto --output=files "$1"; }
+          reflector="$GITHUB_WORKSPACE/$(output //lib/loom_port:reflect_parameters)"
+          linker="$GITHUB_WORKSPACE/$(output @hrx_system//loom/src/loom/tools/loom-link)"
+          compiler="$GITHUB_WORKSPACE/$(output @hrx_system//loom/src/loom/tools/loom-compile)"
+          mkdir -p "$RUNNER_TEMP/synthetic"
+          cd "$RUNNER_TEMP"
+          TEST_TMPDIR="$RUNNER_TEMP/synthetic" python3 "$GITHUB_WORKSPACE/tools/loom-port/testing/synthetic_llama_test.py" \
+            "$RUNNER_TEMP/installed/bin/loom-port" \
+            "$reflector" "$linker" "$compiler"

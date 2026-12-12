@@ -1,0 +1,118 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "cc_binary")
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:model_assembly.bzl", "ordinary_products")
+load("//lib/architectures:assemblies.bzl", "assembly")
+
+package(default_visibility = ["//visibility:public"])
+
+ordinary_products(assembly("lfm2"))
+
+exports_files([
+    "model.loom",
+])
+
+loom_merge(
+    name = "layer_fixture",
+    testonly = True,
+    srcs = [
+        ":implementation",
+        "testing/layer_roots.loom",
+    ],
+    declarations = "//lib/serving:model_config.loom",
+)
+
+cc_test(
+    name = "materialization_test",
+    srcs = ["testing/materialization_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        ":layer_fixture",
+        "//lib/platforms/amdgpu/gfx11:targets",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/platforms/amdgpu/gfx11:attention_h128_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//lib/loom_port/testing:lfm2_fixture",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "prepare_test",
+    srcs = ["testing/prepare_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        ":ordinary_prepare_source",
+        ":prepare_library",
+        "//lib/serving:ordinary_prepare.loom",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/serving/testing:ordinary_prepare_harness",
+        "//lib/loom_port/testing:lfm2_fixture",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "emit_layer_validation",
+    testonly = True,
+    srcs = ["testing/emit_layer_validation.cc"],
+    cxxopts = ["-std=c++17"],
+    data = [
+        ":layer_fixture",
+        "//lib/platforms/amdgpu/gfx11:targets",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/platforms/amdgpu/gfx11:attention_h128_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+    ],
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+exports_files(["testing/run_layer_validation.py"])
+
+# Actual-package diagnostic against pinned private native model/test APIs.
+# Build only this manual target with --check_visibility=false; ordinary product
+# builds and the maintained Loom Port gate retain normal dependency visibility.
+# Supply LFM2_RETAINED_MODEL and hold the established external GPU lock.
+cc_test(
+    name = "retained_state_test",
+    srcs = ["testing/retained_state_test.cc"],
+    copts = ["-std=c++17"],
+    linkstatic = True,
+    tags = [
+        "amdgpu",
+        "gpu",
+        "manual",
+    ],
+    deps = [
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/src/loom/runtime/device",
+        "@hrx_system//loom/src/loom/runtime/testing:application",
+        "@hrx_system//loom/src/loom/runtime/testing:device",
+        "@hrx_system//loom/src/loom/serve/service/text:model",
+        "@hrx_system//loom/src/loom/serve/service/text:schedule",
+        "@hrx_system//loom/src/loom/serve/testing:model",
+        "@hrx_system//loom/src/loom/tooling/target/amdgpu/serve:test_compiler",
+        "@hrx_system//loom/src/loom/tooling/target/amdgpu/serve:test_device",
+        "@hrx_system//runtime/src/iree/base",
+        "@hrx_system//runtime/src/iree/testing:gtest",
+        "@hrx_system//runtime/src/iree/testing:gtest_main",
+    ],
+)

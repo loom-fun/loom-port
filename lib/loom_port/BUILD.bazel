@@ -1,0 +1,1138 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "cc_binary", "iree_cc_library")
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("@hrx_system//build_tools/embed_data:build_defs.bzl", "iree_c_embed_data")
+load("//build_tools:model_assembly.bzl", "native_registry")
+load("//lib/architectures:assemblies.bzl", "ASSEMBLIES")
+
+package(default_visibility = ["//visibility:private"])
+
+_CXXOPTS = select({
+    "@hrx_system//build_tools/bazel:cc_compiler_clang_cl": ["/std:c++17"],
+    "@hrx_system//build_tools/bazel:cc_compiler_msvc": ["/std:c++17"],
+    "//conditions:default": ["-std=c++17"],
+})
+
+cc_binary(
+    name = "reflect_parameters",
+    testonly = True,
+    srcs = ["//lib/loom_port/testing:reflect_parameters.cc"],
+    cxxopts = _CXXOPTS,
+    visibility = ["//visibility:public"],
+    deps = [
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/configured",
+        "@hrx_system//loom/binding/c/target/cmd",
+        "@hrx_system//loom/src/loom/runtime/command:program",
+        "@hrx_system//runtime/src/iree/base",
+        "@hrx_system//runtime/src/iree/io:file_handle",
+        "@hrx_system//runtime/src/iree/io:parameter_index",
+        "@hrx_system//runtime/src/iree/io/formats/gguf",
+    ],
+)
+
+cc_binary(
+    name = "emit_tensor_facts",
+    testonly = True,
+    srcs = ["//lib/loom_port/testing:emit_tensor_facts.cc"],
+    cxxopts = _CXXOPTS,
+    deps = ["//tools/model:gguf_catalog"],
+)
+
+# Data declarations shared by selection and generic native linking.
+iree_cc_library(
+    name = "architecture_types",
+    hdrs = [
+        "architectures.h",
+        "configuration.h",
+        "platforms.h",
+        "publication.h",
+    ],
+    cxxopts = _CXXOPTS,
+    visibility = ["//lib/loom_port:__subpackages__"],
+    deps = ["//tools/model:model_types"],
+)
+
+# Source-authored finite policies; no native linker or tokenizer implementation.
+native_registry(
+    name = "assembly_registry",
+    entries = ASSEMBLIES,
+)
+
+iree_cc_library(
+    name = "rotary_frequencies",
+    srcs = ["rotary_frequencies.cc"],
+    hdrs = ["rotary_frequencies.h"],
+    cxxopts = _CXXOPTS + select({
+        "@hrx_system//build_tools/bazel:cc_compiler_clang_cl": ["/fp:strict"],
+        "@hrx_system//build_tools/bazel:cc_compiler_msvc": ["/fp:strict"],
+        "//conditions:default": [
+            "-fno-fast-math",
+            "-ffp-contract=off",
+        ],
+    }),
+)
+
+cc_binary(
+    name = "rotary_frequency_fixtures",
+    testonly = True,
+    srcs = ["//lib/loom_port/testing:rotary_frequency_fixtures.cc"],
+    cxxopts = _CXXOPTS,
+    visibility = ["//lib/kernels/decoder/testing:__pkg__"],
+    deps = [":rotary_frequencies"],
+)
+
+iree_cc_library(
+    name = "geometry",
+    srcs = ["architectures/geometry.cc"],
+    hdrs = ["architectures/geometry.h"],
+    cxxopts = _CXXOPTS,
+    visibility = ["//lib/loom_port:__subpackages__"],
+)
+
+iree_cc_library(
+    name = "architecture_selection",
+    srcs = [
+        "architectures/layer_values.cc",
+        "architectures/layer_values.h",
+        "architectures/ffn_binding.cc",
+        "architectures/ffn_binding.h",
+        "architectures/ordinary_decoder.cc",
+        "architectures/semantic_hooks.cc",
+        "architectures/ordinary_decoder.h",
+        "configuration_internal.h",
+        "publication.cc",
+        "token_conventions.cc",
+        ":assembly_registry",
+    ],
+    hdrs = [
+        "publication_internal.h",
+        "token_conventions.h",
+        ":assembly_registry.h",
+    ],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/loom_port/testing:__pkg__",
+    ],
+    deps = [
+        ":rotary_frequencies",
+        ":geometry",
+        ":padded_attention",
+        ":architecture_types",
+        "//lib/serving:library_resources",
+        "//tools/model:model_descriptor",
+        "//tools/model:text_metadata",
+    ],
+)
+
+iree_cc_library(
+    name = "configuration",
+    srcs = ["configuration.cc"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/architectures/d1:__pkg__",
+        "//lib/architectures/lfm2:__pkg__",
+        "//lib/architectures/lfm2moe:__pkg__",
+        "//lib/architectures/gemma3n:__pkg__",
+        "//lib/architectures/gemma4:__pkg__",
+        "//lib/architectures/gemma3:__pkg__",
+        "//lib/architectures/lfm3:__pkg__",
+        "//lib/architectures/llama:__pkg__",
+        "//lib/architectures/qwen2:__pkg__",
+        "//lib/architectures/qwen3:__pkg__",
+        "//lib/architectures/phi3:__pkg__",
+        "//lib/architectures/cohere2:__pkg__",
+        "//lib/architectures/command-r:__pkg__",
+        "//lib/architectures/granite:__pkg__",
+        "//lib/architectures/minimax-m2:__pkg__",
+        "//lib/architectures/olmo2:__pkg__",
+        "//lib/architectures/olmoe:__pkg__",
+        "//lib/architectures/smollm3:__pkg__",
+        "//lib/architectures/mellum:__pkg__",
+        "//lib/architectures/muse-glimmer:__pkg__",
+        "//lib/architectures/laguna:__pkg__",
+        "//lib/architectures/qwen3moe:__pkg__",
+        "//lib/architectures/gpt-oss:__pkg__",
+        "//lib/architectures/qwen35:__pkg__",
+        "//lib/architectures/qwen4exp:__pkg__",
+        "//lib/architectures/qwen35moe:__pkg__",
+        "//lib/architectures/mistral3:__pkg__",
+        "//lib/architectures/qwen35/testing:__pkg__",
+        "//lib/architectures/spark2_5:__pkg__",
+        "//lib/loom_port/testing:__pkg__",
+        "//lib/programs/ffn/testing:__pkg__",
+        "//lib/serving/testing:__pkg__",
+    ],
+    deps = [
+        ":architecture_selection",
+        ":qwen4exp_configuration",
+    ],
+)
+
+iree_cc_library(
+    name = "configuration_fixture",
+    testonly = True,
+    hdrs = [
+        "//lib/loom_port/testing:alternating_qwen_fixture.h",
+        "//lib/loom_port/testing:configuration_fixture.h",
+        "//lib/loom_port/testing:publication_fixture.h",
+        "//lib/loom_port/testing:llama_f16_fixture.h",
+    ],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/architectures/lfm2moe:__pkg__",
+        "//lib/architectures/gpt-oss:__pkg__",
+        "//lib/architectures/qwen3moe:__pkg__",
+        "//lib/architectures/spark2_5:__pkg__",
+        "//lib/architectures/llama:__pkg__",
+        "//lib/architectures/qwen2:__pkg__",
+        "//lib/architectures/qwen35:__pkg__",
+        "//lib/architectures/qwen4exp:__pkg__",
+        "//lib/architectures/qwen35moe:__pkg__",
+        "//lib/architectures/mistral3:__pkg__",
+        "//lib/architectures/qwen35/testing:__pkg__",
+        "//lib/loom_port/testing:__pkg__",
+        "//lib/programs/ffn/testing:__pkg__",
+        "//lib/serving/testing:__pkg__",
+    ],
+    deps = [
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+    ],
+)
+
+cc_test(
+    name = "inkling2_configuration_test",
+    srcs = [
+        "configuration_internal.h",
+        "//lib/loom_port/testing:inkling2_configuration_test.cc",
+    ],
+    copts = ["-std=c++17"],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":geometry",
+        ":configuration",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "//tools/model/testing:inkling2_fixture",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "inkling2_real_assets_test",
+    srcs = [
+        "configuration_internal.h",
+        "//lib/loom_port/testing:inkling2_configuration_test.cc",
+    ],
+    copts = ["-std=c++17"],
+    defines = ["LOOM_PORT_INKLING2_REAL_ASSETS=1"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":geometry",
+        ":configuration",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "//tools/model/testing:inkling2_fixture",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "component_configuration_test",
+    srcs = [
+        "configuration_internal.h",
+        "//lib/loom_port/testing:component_configuration_test.cc",
+    ],
+    copts = ["-std=c++17"],
+    deps = [
+        ":architecture_selection",
+        ":configuration",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "configuration_test",
+    srcs = ["//lib/loom_port/testing:configuration_test.cc"],
+    copts = ["-std=c++17"],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":rotary_frequencies",
+        ":architecture_selection",
+        ":configuration",
+        ":configuration_fixture",
+        "//lib/loom_port/testing:gemma3_fixture",
+        "//lib/loom_port/testing:qwen2_fixture",
+        "//lib/loom_port/testing:qwen3_fixture",
+        "//lib/serving:library_resources",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+    ],
+)
+
+cc_test(
+    name = "spark2_5_configuration_test",
+    srcs = ["//lib/loom_port/testing:spark2_5_configuration_test.cc"],
+    copts = ["-std=c++17"],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:spark2_5_fixture",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "spark2_5_real_assets_test",
+    srcs = ["//lib/loom_port/testing:spark2_5_configuration_test.cc"],
+    copts = ["-std=c++17"],
+    defines = ["LOOM_PORT_SPARK_REAL_ASSETS=1"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:spark2_5_fixture",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "lfm2_configuration_test",
+    srcs = ["//lib/loom_port/testing:lfm2_configuration_test.cc"],
+    copts = ["-std=c++17"],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:lfm2_fixture",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "lfm2_real_assets_test",
+    srcs = ["//lib/loom_port/testing:lfm2_configuration_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/architectures/lfm2:implementation",
+        "//lib/platforms/amdgpu/gfx11:targets",
+    ],
+    defines = ["LOOM_PORT_LFM2_REAL_ASSETS=1"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        ":gguf_model_builder",
+        ":schedule_router",
+        "//lib/loom_port/testing:lfm2_fixture",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:interop",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+cc_test(
+    name = "lfm3_configuration_test",
+    srcs = ["//lib/loom_port/testing:lfm3_configuration_test.cc"],
+    copts = ["-std=c++17"],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:lfm3_fixture",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "lfm3_real_assets_test",
+    srcs = ["//lib/loom_port/testing:lfm3_configuration_test.cc"],
+    copts = ["-std=c++17"],
+    defines = ["LOOM_PORT_LFM3_REAL_ASSETS=1"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:lfm3_fixture",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "configuration_real_assets_test",
+    srcs = ["//lib/loom_port/testing:configuration_test.cc"],
+    copts = ["-std=c++17"],
+    defines = ["LOOM_PORT_CONFIGURATION_REAL_ASSETS=1"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":architecture_selection",
+        ":configuration",
+        ":configuration_fixture",
+        "//lib/loom_port/testing:gemma3_fixture",
+        "//lib/loom_port/testing:qwen2_fixture",
+        "//lib/loom_port/testing:qwen3_fixture",
+        "//lib/serving:library_resources",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+    ],
+)
+
+iree_cc_library(
+    name = "platforms",
+    srcs = ["platforms.cc"],
+    cxxopts = _CXXOPTS,
+    visibility = ["//tools/loom-port:__pkg__"],
+    deps = [
+        ":architecture_types",
+        "//lib/serving:library_resources",
+    ],
+)
+
+# Numerical selection/linking has no package compiler or tokenizer dependency.
+iree_cc_library(
+    name = "gguf_numerical_builder",
+    srcs = [
+        "dflash_attachment.cc",
+        "gguf_model_builder.cc",
+        "gguf_sources.cc",
+    ],
+    hdrs = [
+        "gguf_model_builder.h",
+        "gguf_model_builder_internal.h",
+        "dflash_attachment.h",
+    ],
+    cxxopts = _CXXOPTS,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":architecture_selection",
+        ":architecture_types",
+        ":configuration",
+        ":native_linking",
+        ":platforms",
+        ":schedule_router",
+        "//lib/serving:library_resources",
+        "//tools/model:model_descriptor",
+        "//tools/model:text_metadata",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/src/loom/util:digest",
+    ],
+)
+
+iree_cc_library(
+    name = "gguf_model_builder",
+    srcs = ["package.cc"],
+    cxxopts = _CXXOPTS,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//lib/loom:asset_bundle",
+        ":architecture_types",
+        ":chat_policy",
+        ":gguf_numerical_builder",
+        ":native_linking",
+        "//lib/text/serve:template_analysis",
+        ":token_policy",
+        "//lib/serving:library_resources",
+        "//tools/model:model_descriptor",
+        "//tools/model:text_metadata",
+        "@hrx_system//loom/binding/c:loomc",
+    ],
+)
+
+cc_test(
+    name = "numerical_builder_real_assets_test",
+    size = "medium",
+    srcs = ["//lib/loom_port/testing:numerical_builder_test.cc"],
+    copts = _CXXOPTS,
+    data = ["//lib/serving:export_products"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        ":gguf_numerical_builder",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+iree_cc_library(
+    name = "schedule_router",
+    srcs = ["schedule_router.cc"],
+    hdrs = ["schedule_router.h"],
+    cxxopts = _CXXOPTS,
+    visibility = ["//lib/loom_port/testing:__pkg__"],
+    deps = [
+        ":architecture_types",
+        "//tools/model:model_descriptor",
+    ],
+)
+
+cc_test(
+    name = "schedule_router_test",
+    size = "small",
+    srcs = ["//lib/loom_port/testing:schedule_router_test.cc"],
+    copts = _CXXOPTS,
+    deps = [
+        ":architecture_types",
+        ":platforms",
+        ":schedule_router",
+        "//lib/serving:library_resources",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Private operation shared only by the module/package implementation and retained
+# native numerical fixtures. gguf_model_builder.h remains the supported API.
+iree_cc_library(
+    name = "native_linking",
+    srcs = ["linking.cc"],
+    hdrs = ["linking.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//tools/loom-port:__pkg__",
+        "//lib/text/serve/testing:__pkg__",
+        "//lib/architectures:__subpackages__",
+        "//lib/kernels/embedding/testing:__pkg__",
+        "//lib/loom_port:__pkg__",
+        "//lib/loom_port/testing:__pkg__",
+        "//lib/loom_port/testing/platform:__pkg__",
+        "//lib/programs/ffn/testing:__pkg__",
+        "//lib/programs/ffn/testing/routed:__pkg__",
+        "//lib/programs/projection/testing:__pkg__",
+        "//lib/programs/qwen4exp/testing:__pkg__",
+        "//lib/serving/testing:__pkg__",
+        "//lib/text/testing:__pkg__",
+    ],
+    deps = [
+        "//lib/loom:native_linking",
+        ":architecture_types",
+        ":materialize_source",
+        ":platforms",
+        ":schedule_router",
+        "@hrx_system//loom/binding/c:loomc",
+    ],
+)
+
+# Immutable external checkpoints/tokenizers supplied explicitly by the real gate.
+cc_test(
+    name = "package_test",
+    size = "medium",
+    srcs = [
+        "//lib/loom_port/testing:package_test.cc",
+        "//lib/loom_port/testing:split_gguf_fixture.h",
+    ],
+    copts = _CXXOPTS,
+    data = [
+        "//lib/serving:export_products",
+        "//tools/loom-port",
+    ],
+    linkstatic = True,
+    shard_count = 4,
+    tags = ["manual"],
+    deps = [
+        ":architecture_types",
+        "//lib/loom_port/testing:qwen3_fixture",
+        "//lib/loom_port/testing:prepare_vm",
+        "@hrx_system//loom/src/loom/runtime/parameter:sources",
+        "@hrx_system//runtime/src/iree/io:file_handle",
+        "@hrx_system//runtime/src/iree/io:parameter_index",
+        ":gguf_model_builder",
+        ":native_linking",
+        "//lib/loom_port/testing:package_buffer_vm",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+iree_cc_library(
+    name = "token_policy",
+    srcs = [
+        "token_policy.cc",
+        "tokenizer_materialization.cc",
+    ],
+    hdrs = [
+        "token_policy.h",
+        "tokenizer_materialization.h",
+    ],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/text/serve/testing:__pkg__",
+        "//lib/architectures/llama:__pkg__",
+        "//lib/architectures/qwen35:__pkg__",
+        "//lib/architectures/qwen4exp:__pkg__",
+        "//lib/architectures/qwen35moe:__pkg__",
+        "//lib/architectures/mistral3:__pkg__",
+        "//lib/loom_port/testing:__pkg__",
+        "//lib/serving/testing:__pkg__",
+        "//lib/text/testing:__pkg__",
+    ],
+    deps = [
+        ":architecture_selection",
+        ":architecture_types",
+        "//tools/model:text_metadata",
+        "@hrx_system//runtime/src/iree/base",
+        "@hrx_system//runtime/src/iree/base/internal:json",
+        "@hrx_system//runtime/src/iree/tokenizer",
+        "@hrx_system//runtime/src/iree/tokenizer/format/huggingface:tokenizer_json",
+        "@hrx_system//runtime/src/iree/tokenizer/vocab",
+    ],
+)
+
+iree_cc_library(
+    name = "chat_policy",
+    srcs = [
+        "chat_policy.cc",
+    ],
+    hdrs = ["chat_policy.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//tools/loom-port:__pkg__",
+        "//lib/text/serve/testing:__pkg__",
+        "//lib/loom_port:__subpackages__",
+        "//lib/serving/testing:__pkg__",
+        "//lib/text/testing:__pkg__",
+    ],
+    deps = [
+        "//lib/text/serve:text_control",
+        "//lib/text/serve:template_analysis",
+        ":token_policy",
+        "//tools/model:text_metadata",
+    ],
+)
+
+cc_test(
+    name = "chat_policy_test",
+    size = "medium",
+    srcs = ["//lib/loom_port/testing:chat_policy_test.cc"],
+    copts = _CXXOPTS,
+    data = ["//lib/text/testing/fixtures:chat_templates"],
+    linkstatic = True,
+    deps = [
+        ":chat_policy",
+        "//lib/text/testing:selected_policy",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+iree_c_embed_data(
+    name = "materialize_source",
+    srcs = ["materialize.loom"],
+    c_file_output = "materialize_source.c",
+    flatten = True,
+    h_file_output = "materialize_source.h",
+    identifier = "materialize_source",
+)
+
+cc_test(
+    name = "gemma3_configuration_test",
+    srcs = ["//lib/loom_port/testing:gemma3_configuration_test.cc"],
+    copts = _CXXOPTS,
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:gemma3_fixture",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "qwen2_configuration_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["//lib/loom_port/testing:qwen2_configuration_test.cc"],
+    copts = _CXXOPTS,
+    data = [
+        "//lib/architectures/qwen2:implementation",
+        "//lib/architectures/qwen2:implementation_text",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration_fixture",
+        ":configuration",
+        ":native_linking",
+        ":platforms",
+        ":schedule_router",
+        "//lib/loom_port/testing:qwen2_fixture",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+cc_test(
+    name = "qwen2_configuration_real_assets_test",
+    size = "small",
+    srcs = ["//lib/loom_port/testing:qwen2_configuration_test.cc"],
+    copts = _CXXOPTS,
+    defines = ["LOOM_PORT_QWEN2_REAL_ASSETS=1"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:qwen2_fixture",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "qwen3moe_configuration_test",
+    size = "small",
+    srcs = ["//lib/loom_port/testing:qwen3moe_configuration_test.cc"],
+    copts = _CXXOPTS,
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:qwen3moe_fixture",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "qwen3moe_configuration_real_assets_test",
+    size = "small",
+    srcs = ["//lib/loom_port/testing:qwen3moe_configuration_test.cc"],
+    copts = _CXXOPTS,
+    defines = ["LOOM_PORT_QWEN3MOE_REAL_ASSETS=1"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":gguf_numerical_builder",
+        ":configuration",
+        "//lib/loom_port/testing:qwen3moe_fixture",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "qwen3_configuration_test",
+    size = "small",
+    srcs = ["//lib/loom_port/testing:qwen3_configuration_test.cc"],
+    copts = _CXXOPTS,
+    data = [
+        "//lib/architectures/qwen3:implementation",
+        "//lib/architectures/qwen3:implementation_text",
+        "//lib/platforms/amdgpu/gfx11:targets.loom",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration_fixture",
+        ":configuration",
+        ":native_linking",
+        "//lib/loom_port/testing:qwen3_fixture",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+cc_test(
+    name = "qwen3_configuration_real_assets_test",
+    size = "small",
+    srcs = ["//lib/loom_port/testing:qwen3_configuration_test.cc"],
+    copts = _CXXOPTS,
+    defines = ["LOOM_PORT_QWEN3_REAL_ASSETS=1"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:qwen3_fixture",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "qwen35moe_configuration_test",
+    size = "medium",
+    srcs = ["//lib/loom_port/testing:qwen35moe_configuration_test.cc"],
+    copts = _CXXOPTS,
+    data = [
+        "//lib/architectures/qwen35moe:block_fixture",
+        "//lib/architectures/qwen35moe:implementation",
+        "//lib/architectures/qwen35moe:implementation_text",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+        "//lib/platforms/amdgpu/gfx11:targets",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+    ],
+    linkstatic = True,
+    shard_count = 8,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration_fixture",
+        ":configuration",
+        ":native_linking",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "mistral3_configuration_test",
+    size = "small",
+    srcs = ["//lib/loom_port/testing:mistral3_configuration_test.cc"],
+    copts = _CXXOPTS,
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+[cc_test(
+    name = name,
+    size = "small",
+    srcs = ["//lib/loom_port/testing:minicpm3_configuration_test.cc"],
+    copts = _CXXOPTS,
+    defines = ["LOOM_PORT_MINICPM3_REAL_ASSETS=1"] if real else [],
+    linkstatic = True,
+    tags = ["manual"] if real else [],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for name, real in [
+    ("minicpm3_configuration_test", False),
+    ("minicpm3_real_assets_test", True),
+]]
+
+[cc_test(
+    name = name,
+    size = "small",
+    srcs = ["//lib/loom_port/testing:phi3_configuration_test.cc"],
+    copts = _CXXOPTS,
+    defines = ["LOOM_PORT_PHI3_REAL_ASSETS=1"] if real else [],
+    linkstatic = True,
+    tags = ["manual"] if real else [],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:phi3_fixture",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for name, real in [
+    ("phi3_configuration_test", False),
+    ("phi3_real_assets_test", True),
+]]
+
+iree_cc_library(
+    name = "padded_attention",
+    srcs = ["padded_attention.cc"],
+    hdrs = ["padded_attention.h"],
+    cxxopts = ["-std=c++17"],
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/loom_port/testing:__pkg__",
+    ],
+    deps = ["//tools/model:gguf_catalog"],
+)
+
+[cc_test(
+    name = name,
+    size = "small",
+    srcs = ["//lib/loom_port/testing:mellum_configuration_test.cc"],
+    copts = _CXXOPTS,
+    defines = ["LOOM_PORT_MELLUM_REAL_ASSETS=1"] if real else [],
+    linkstatic = True,
+    tags = ["manual"] if real else [],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:mellum_fixture",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for name, real in [
+    ("mellum_configuration_test", False),
+    ("mellum_real_assets_test", True),
+]]
+
+[cc_test(
+    name = name,
+    size = "small",
+    srcs = ["//lib/loom_port/testing:laguna_configuration_test.cc"],
+    copts = _CXXOPTS,
+    defines = ["LOOM_PORT_LAGUNA_REAL_ASSETS=1"] if real else [],
+    linkstatic = True,
+    tags = ["manual"] if real else [],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:laguna_fixture",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for name, real in [
+    ("laguna_configuration_test", False),
+    ("laguna_real_assets_test", True),
+]]
+
+cc_test(
+    name = "flint_configuration_test",
+    size = "small",
+    srcs = ["//lib/loom_port/testing:flint_configuration_test.cc"],
+    copts = ["-std=c++17"],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:flint_fixture",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+[cc_test(
+    name = name,
+    size = "small",
+    srcs = ["//lib/loom_port/testing:muse_glimmer_configuration_test.cc"],
+    copts = _CXXOPTS,
+    defines = ["LOOM_PORT_MUSE_REAL_ASSETS=1"] if real else [],
+    linkstatic = True,
+    tags = ["manual"] if real else [],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for name, real in [
+    ("muse_glimmer_configuration_test", False),
+    ("muse_glimmer_real_assets_test", True),
+]]
+
+[cc_test(
+    name = name,
+    size = "small",
+    srcs = ["//lib/loom_port/testing:qwenvl_configuration_test.cc"],
+    copts = _CXXOPTS,
+    defines = ["LOOM_PORT_QWENVL_REAL_ASSETS=1"] if real else [],
+    linkstatic = True,
+    tags = ["manual"] if real else [],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":configuration",
+        "//lib/loom_port/testing:qwen2_fixture",
+        "//lib/loom_port/testing:qwen3_fixture",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for name, real in [
+    ("qwenvl_configuration_test", False),
+    ("qwenvl_real_assets_test", True),
+]]
+
+cc_test(
+    name = "gptoss_configuration_test",
+    size = "small",
+    srcs = ["//lib/loom_port/testing:gptoss_configuration_test.cc"],
+    copts = _CXXOPTS,
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":architecture_selection",
+        ":architecture_types",
+        ":configuration",
+        "//lib/loom_port/testing:gptoss_fixture",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "//tools/model:text_metadata",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "gptoss_configuration_real_assets_test",
+    size = "small",
+    srcs = ["//lib/loom_port/testing:gptoss_configuration_test.cc"],
+    copts = _CXXOPTS,
+    defines = ["LOOM_PORT_GPTOSS_REAL_ASSETS=1"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":architecture_selection",
+        ":architecture_types",
+        ":configuration",
+        "//lib/loom_port/testing:gptoss_fixture",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "//tools/model:text_metadata",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "smollm3_configuration_test",
+    size = "small",
+    srcs = ["//lib/loom_port/testing:smollm3_configuration_test.cc"],
+    copts = _CXXOPTS,
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":architecture_selection",
+        ":architecture_types",
+        ":configuration",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "//tools/model:text_metadata",
+        "//tools/model/testing:smollm3_fixture",
+        "//lib/loom_port/testing:qwen2_fixture",
+        "//lib/loom_port/testing:qwen3_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "smollm3_configuration_real_assets_test",
+    size = "small",
+    srcs = ["//lib/loom_port/testing:smollm3_configuration_test.cc"],
+    copts = _CXXOPTS,
+    defines = ["LOOM_PORT_SMOLLM3_REAL_ASSETS=1"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port/testing:platform_fixture",
+        ":architecture_selection",
+        ":architecture_types",
+        ":configuration",
+        "//tools/model:gguf_catalog",
+        "//tools/model:model_descriptor",
+        "//tools/model:text_metadata",
+        "//tools/model/testing:smollm3_fixture",
+        "//lib/loom_port/testing:qwen2_fixture",
+        "//lib/loom_port/testing:qwen3_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+iree_cc_library(
+    name = "qwen4exp_configuration",
+    srcs = [
+        "architectures/qwen4exp.cc",
+        "configuration_internal.h",
+    ],
+    hdrs = ["architectures/qwen4exp.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/architectures/qwen4exp:__pkg__",
+        "//tools/model/testing:__pkg__",
+    ],
+    deps = [
+        ":architecture_types",
+        ":architecture_selection",
+        "//tools/model:model_descriptor",
+    ],
+)
+
+cc_test(
+    name = "layer_values_test",
+    srcs = [
+        "architectures/layer_values_test.cc",
+        "configuration_internal.h",
+    ],
+    copts = ["-std=c++17"],
+    deps = [
+        ":architecture_selection",
+        ":geometry",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+iree_cc_library(
+    name = "prefill_audit",
+    srcs = ["prefill_audit.cc"],
+    hdrs = ["prefill_audit.h"],
+    cxxopts = _CXXOPTS,
+    visibility = ["//visibility:public"],
+    deps = ["@hrx_system//loom/binding/c:loomc"],
+)
+
+cc_test(
+    name = "prefill_audit_test",
+    srcs = ["prefill_audit_test.cc"],
+    copts = ["-std=c++17"],
+    deps = [
+        ":prefill_audit",
+        "@hrx_system//loom/binding/c:loomc",
+        "@googletest//:gtest_main",
+    ],
+)

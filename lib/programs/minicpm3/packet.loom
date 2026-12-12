@@ -1,0 +1,19 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+func.decl @llm.epoch.write_checked_chunk_count(%rows: index, %capacity: index, %origin: offset, %count: buffer, %epoch: buffer, %checked_count: buffer, %checked_epoch: buffer)
+
+kernel.def @loom_port.minicpm3.validate_chunk(%rows: index, %capacity: index) {
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%one, %one, %one) workgroup_size(%one, %one, %one) : index
+} launch(%rows: index, %capacity: index, %origin: offset, %count: buffer, %epoch: buffer, %checked_count: buffer, %checked_epoch: buffer) {
+  func.call @llm.epoch.write_checked_chunk_count(%rows, %capacity, %origin, %count, %epoch, %checked_count, %checked_epoch) : (index, index, offset, buffer, buffer, buffer, buffer)
+  %source = buffer.view %epoch[%origin] : buffer -> view<5xi32>
+  %target = buffer.view %checked_epoch[%origin] : buffer -> view<5xi32>
+  %one = index.constant 1 : index
+  %five = index.constant 5 : index
+  scf.for %i = [%one to %five step %one] {
+    %value = view.load %source[%i] : view<5xi32> -> i32
+    view.store %value, %target[%i] : i32, view<5xi32>
+  }
+  kernel.return
+}

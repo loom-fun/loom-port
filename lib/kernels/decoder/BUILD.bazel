@@ -1,0 +1,37 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "plain_ffn.loom",
+    "gated_delta.loom",
+    "rows.loom",
+    "factored_neox.loom",
+    "scale.loom",
+    "qk_packets.loom",
+    "qk_shared.loom",
+    "plain_qk.loom",
+    "split_qkv.loom",
+    "qkv_bias.loom",
+])
+
+filegroup(
+    name = "implementation_sources",
+    srcs = [
+        "//lib/kernels/epoch:active_rows.loom",
+        "rows.loom",
+        "scale.loom",
+        "qk_packets.loom",
+        "qk_shared.loom",
+        "plain_qk.loom",
+        "split_qkv.loom",
+        "qkv_bias.loom",
+        "//lib/kernels/normalization:rmsnorm_row.loom",
+        "//lib/kernels/elementwise:residual_row.loom",
+        "//lib/kernels/elementwise:decoder_residual.loom",
+        "//lib/kernels/attention:core.loom",
+        "//lib/kernels/attention:kv_position.loom",
+        "//lib/kernels/attention:normalization.loom",
+        "//lib/kernels/attention:rotary.loom",
+    ],
+)

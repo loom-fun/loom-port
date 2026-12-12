@@ -1,0 +1,320 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Explicit checkpoint IDs for this existing independent numerical fixture.
+// Maintained test call wiring; numerical bodies are linked from owned kernels.
+config.def @loom_port.model.hidden_size = 3072 : index
+
+config.def @loom_port.model.rms_epsilon = 1.0000000000000001e-05 : f32
+
+config.def @ggml.linear_q6k_q8_1_x4.output_capacity = 128256 : %51: index where [range(%51, 1, 262144)]
+
+config.def @ggml.linear_q6k_q8_1_x4.token_capacity = 512 : %52: index where [range(%52, 1, 2048)]
+
+config.def @ggml.quantize_q8_1_x4.group_capacity = 32768 : %53: index where [range(%53, 1, 524288)]
+
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Snapshot active rows for the numerical head; the source packet remains immutable.
+config.def @loom_port.model.vocabulary_size = 128256 : index
+
+config.def @qwen38.greedy_argmax.output_capacity = 128256 : %771: index where [range(%771, 256, 262144)]
+
+// Selects the lowest token ID having the greatest finite logit. The baseline
+// reduction provides a one-workgroup oracle. Command programs use the
+// two-stage tiled reduction to expose vocabulary parallelism while keeping
+// logits and intermediate winners device-local.
+amdgpu.target<gfx11-generic> @qwen38_greedy_argmax_gfx11_wave64 {subgroup_size = 64}
+
+// Generic MMQ active-extent selection, shared by explicit producer/consumer policies.
+kernel.decl @loom_port_publish_epoch_id() launch(%epoch: buffer, %selected_ids: buffer, %output_ids: buffer)
+
+kernel.decl @llm.epoch.snapshot_count() launch(%kind: index, %origin: offset, %packet: buffer, %count: buffer)
+
+template.decl @llm.output.norm_last(%capacity: index, %begin: index, %origin: offset, %hidden: index, %control: buffer, %input: buffer, %gamma: view<[%hidden]xf32>, %output: buffer)
+
+kernel.decl @llama32_token_embedding_active_q6k_f32(%token_count0$25: index) launch(%token_count0$26: index, %begin: index, %count_origin: offset, %count: buffer, %token_ids: buffer, %weight: buffer, %output: buffer)
+
+template.decl @llm.output.last_greedy(%capacity: index, %begin: index, %origin: offset, %hidden: index, %vocab: index, %weight_bytes: index, %policy: index, %weight_tag: index, %input: buffer, %control: buffer, %gamma: view<[%hidden]xf32>, %weight: view<[%weight_bytes]xi8>, %token: buffer)
+
+command.def public retain @head.rows.prefill() launch(%v0: buffer, %v1: buffer, %v2: buffer, %v3: buffer, %v4: buffer, %v5: buffer, %v6: buffer) {
+  command.serial {
+    %v7 = index.constant 12 : offset
+    %v8 = buffer.alloca<global> align(4) %v7 : buffer
+    %v9 = index.constant 0 : index
+    %v10 = index.constant 0 : offset
+    kernel.launch @llm.epoch.snapshot_count(%v9, %v10, %v2, %v8) : (index, offset, buffer, buffer)
+    %v12 = index.constant 8 : index
+    %v13 = index.constant 2 : index
+    %v14 = index.constant 0 : offset
+    %hidden = config.get @loom_port.model.hidden_size : index
+    %origin = index.constant 0 : offset
+    %gamma = buffer.view %v1[%origin] : buffer -> view<[%hidden]xf32>
+    template.apply<@llm.output.norm_last>(%v12, %v13, %v14, %hidden, %v8, %v0, %gamma, %v6) : (index, index, offset, index, buffer, buffer, view<[%hidden]xf32>, buffer)
+  }
+  command.return
+}
+
+command.def public retain @head.rows.decode() launch(%v0: buffer, %v1: buffer, %v2: buffer, %v3: buffer, %v4: buffer, %v5: buffer, %v6: buffer) {
+  command.serial {
+    %v7 = index.constant 12 : offset
+    %v8 = buffer.alloca<global> align(4) %v7 : buffer
+    %v9 = index.constant 1 : index
+    %v10 = index.constant 0 : offset
+    kernel.launch @llm.epoch.snapshot_count(%v9, %v10, %v2, %v8) : (index, offset, buffer, buffer)
+    %v12 = index.constant 1 : index
+    %v13 = index.constant 0 : index
+    %v14 = index.constant 0 : offset
+    %hidden = config.get @loom_port.model.hidden_size : index
+    %origin = index.constant 0 : offset
+    %gamma = buffer.view %v1[%origin] : buffer -> view<[%hidden]xf32>
+    template.apply<@llm.output.norm_last>(%v12, %v13, %v14, %hidden, %v8, %v0, %gamma, %v6) : (index, index, offset, index, buffer, buffer, view<[%hidden]xf32>, buffer)
+  }
+  command.return
+}
+
+command.def public retain @head.full.prefill() launch(%v0: buffer, %v1: buffer, %v2: buffer, %v3: buffer, %v4: buffer, %v5: buffer, %v6: buffer) {
+  command.serial {
+    %v7 = index.constant 12 : offset
+    %v8 = buffer.alloca<global> align(4) %v7 : buffer
+    %v9 = index.constant 0 : index
+    %v10 = index.constant 12 : offset
+    kernel.launch @llm.epoch.snapshot_count(%v9, %v10, %v3, %v8) : (index, offset, buffer, buffer)
+    %v11 = index.constant 8 : index
+    %v12 = index.constant 323205120 : index
+    %v13 = command.parameter %v0, "token_embd.weight" : view<[%v12]xi8>
+    %v14 = index.constant 2 : index
+    %v15 = index.constant 0 : offset
+    kernel.launch @llama32_token_embedding_active_q6k_f32[%v11](%v11, %v14, %v15, %v8, %v4, %v13, %v1) : [index](index, index, offset, buffer, buffer, view<[%v12]xi8>, buffer)
+    %v16 = index.constant 8 : index
+    %v17 = index.constant 2 : index
+    %v18 = index.constant 0 : offset
+    %v19 = index.constant 3072 : index
+    %v20 = index.constant 128256 : index
+    %v21 = index.constant 323205120 : index
+    %v25 = command.parameter %v0, "token_embd.weight" : view<[%v21]xi8>
+    %v26 = index.constant 0 : offset
+    %v27 = buffer.view %v2[%v26] : buffer -> view<[%v19]xf32>
+    %head_policy = index.constant 0 : index
+    %head_tag = index.constant 14 : index
+    template.apply<@llm.output.last_greedy>(%v16, %v17, %v18, %v19, %v20, %v21, %head_policy, %head_tag, %v1, %v8, %v27, %v25, %v6) : (index, index, offset, index, index, index, index, index, buffer, buffer, view<[%v19]xf32>, view<[%v21]xi8>, buffer)
+    kernel.launch @loom_port_publish_epoch_id(%v3, %v6, %v5) : (buffer, buffer, buffer)
+  }
+  command.return
+}
+
+command.def public retain @head.full.decode() launch(%v0: buffer, %v1: buffer, %v2: buffer, %v3: buffer, %v4: buffer, %v5: buffer, %v6: buffer) {
+  command.serial {
+    %v7 = index.constant 12 : offset
+    %v8 = buffer.alloca<global> align(4) %v7 : buffer
+    %v9 = index.constant 0 : index
+    %v10 = index.constant 12 : offset
+    kernel.launch @llm.epoch.snapshot_count(%v9, %v10, %v3, %v8) : (index, offset, buffer, buffer)
+    %v11 = index.constant 1 : index
+    %v12 = index.constant 323205120 : index
+    %v13 = command.parameter %v0, "token_embd.weight" : view<[%v12]xi8>
+    %v14 = index.constant 0 : index
+    %v15 = index.constant 0 : offset
+    kernel.launch @llama32_token_embedding_active_q6k_f32[%v11](%v11, %v14, %v15, %v8, %v4, %v13, %v1) : [index](index, index, offset, buffer, buffer, view<[%v12]xi8>, buffer)
+    %v16 = index.constant 1 : index
+    %v17 = index.constant 0 : index
+    %v18 = index.constant 0 : offset
+    %v19 = index.constant 3072 : index
+    %v20 = index.constant 128256 : index
+    %v21 = index.constant 323205120 : index
+    %v25 = command.parameter %v0, "token_embd.weight" : view<[%v21]xi8>
+    %v26 = index.constant 0 : offset
+    %v27 = buffer.view %v2[%v26] : buffer -> view<[%v19]xf32>
+    %head_policy = index.constant 0 : index
+    %head_tag = index.constant 14 : index
+    template.apply<@llm.output.last_greedy>(%v16, %v17, %v18, %v19, %v20, %v21, %head_policy, %head_tag, %v1, %v8, %v27, %v25, %v6) : (index, index, offset, index, index, index, index, index, buffer, buffer, view<[%v19]xf32>, view<[%v21]xi8>, buffer)
+    kernel.launch @loom_port_publish_epoch_id(%v3, %v6, %v5) : (buffer, buffer, buffer)
+  }
+  command.return
+}
+
+// Same minimal unused-format facts emitted by Producer::ProjectionCapacities.
+config.def @ggml.linear_q4k_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q4k_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_q5k_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q5k_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_q8_0_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q8_0_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_q5_0_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q5_0_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_q4_0_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q4_0_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_q4_1_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q4_1_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_iq4_xs_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_iq4_xs_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_iq4_nl_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_iq4_nl_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_iq3_s_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_iq3_s_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_q5_1_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q5_1_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_iq2_s_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_iq2_s_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_q3k_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q3k_q8_1_x4.output_capacity = 1 : index
+
+// Unselected Q1 route retained by generic projection composition.
+config.def @ggml.linear_q1_0_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q1_0_q8_1_x4.output_capacity = 1 : index
+
+// Explicit effective stop facts for this independent fixture.
+config.def @loom_port.publication.terminal_id = 128009 : i32
+
+config.def @loom_port.publication.stop_count = 3 : index
+
+config.def @loom_port.publication.stop_0 = 128001 : i32
+
+config.def @loom_port.publication.stop_1 = 128008 : i32
+
+config.def @loom_port.publication.stop_2 = 128009 : i32
+
+config.def @loom_port.publication.stop_3 = 0 : i32
+
+config.def @loom_port.publication.stop_4 = 0 : i32
+
+config.def @loom_port.publication.stop_5 = 0 : i32
+
+config.def @loom_port.publication.stop_6 = 0 : i32
+
+config.def @loom_port.publication.stop_7 = 0 : i32
+
+config.def @loom_port.publication.stop_8 = 0 : i32
+
+config.def @loom_port.publication.stop_9 = 0 : i32
+
+config.def @loom_port.publication.stop_10 = 0 : i32
+
+config.def @loom_port.publication.stop_11 = 0 : i32
+
+config.def @loom_port.publication.stop_12 = 0 : i32
+
+config.def @loom_port.publication.stop_13 = 0 : i32
+
+config.def @loom_port.publication.stop_14 = 0 : i32
+
+config.def @loom_port.publication.stop_15 = 0 : i32
+
+config.def @loom_port.publication.stop_16 = 0 : i32
+
+config.def @loom_port.publication.stop_17 = 0 : i32
+
+config.def @loom_port.publication.stop_18 = 0 : i32
+
+config.def @loom_port.publication.stop_19 = 0 : i32
+
+config.def @loom_port.publication.stop_20 = 0 : i32
+
+config.def @loom_port.publication.stop_21 = 0 : i32
+
+config.def @loom_port.publication.stop_22 = 0 : i32
+
+config.def @loom_port.publication.stop_23 = 0 : i32
+
+config.def @loom_port.publication.stop_24 = 0 : i32
+
+config.def @loom_port.publication.stop_25 = 0 : i32
+
+config.def @loom_port.publication.stop_26 = 0 : i32
+
+config.def @loom_port.publication.stop_27 = 0 : i32
+
+config.def @loom_port.publication.stop_28 = 0 : i32
+
+config.def @loom_port.publication.stop_29 = 0 : i32
+
+config.def @loom_port.publication.stop_30 = 0 : i32
+
+config.def @loom_port.publication.stop_31 = 0 : i32
+
+config.def @loom_port.publication.stop_32 = 0 : i32
+
+config.def @loom_port.publication.stop_33 = 0 : i32
+
+config.def @loom_port.publication.stop_34 = 0 : i32
+
+config.def @loom_port.publication.stop_35 = 0 : i32
+
+config.def @loom_port.publication.stop_36 = 0 : i32
+
+config.def @loom_port.publication.stop_37 = 0 : i32
+
+config.def @loom_port.publication.stop_38 = 0 : i32
+
+config.def @loom_port.publication.stop_39 = 0 : i32
+
+config.def @loom_port.publication.stop_40 = 0 : i32
+
+config.def @loom_port.publication.stop_41 = 0 : i32
+
+config.def @loom_port.publication.stop_42 = 0 : i32
+
+config.def @loom_port.publication.stop_43 = 0 : i32
+
+config.def @loom_port.publication.stop_44 = 0 : i32
+
+config.def @loom_port.publication.stop_45 = 0 : i32
+
+config.def @loom_port.publication.stop_46 = 0 : i32
+
+config.def @loom_port.publication.stop_47 = 0 : i32
+
+config.def @loom_port.publication.stop_48 = 0 : i32
+
+config.def @loom_port.publication.stop_49 = 0 : i32
+
+config.def @loom_port.publication.stop_50 = 0 : i32
+
+config.def @loom_port.publication.stop_51 = 0 : i32
+
+config.def @loom_port.publication.stop_52 = 0 : i32
+
+config.def @loom_port.publication.stop_53 = 0 : i32
+
+config.def @loom_port.publication.stop_54 = 0 : i32
+
+config.def @loom_port.publication.stop_55 = 0 : i32
+
+config.def @loom_port.publication.stop_56 = 0 : i32
+
+config.def @loom_port.publication.stop_57 = 0 : i32
+
+config.def @loom_port.publication.stop_58 = 0 : i32
+
+config.def @loom_port.publication.stop_59 = 0 : i32
+
+config.def @loom_port.publication.stop_60 = 0 : i32
+
+config.def @loom_port.publication.stop_61 = 0 : i32
+
+config.def @loom_port.publication.stop_62 = 0 : i32
+
+config.def @loom_port.publication.stop_63 = 0 : i32

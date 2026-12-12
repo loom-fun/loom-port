@@ -1,0 +1,225 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "cc_binary", "iree_cc_library")
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("@hrx_system//loom/build_tools/bazel:defs.bzl", "loom_test")
+load("//build_tools:loom_merge.bzl", "loom_merge")
+load("//build_tools:loom_testing.bzl", "AMD_GPU_HARDWARE_PROFILE")
+load("//build_tools:model_assembly.bzl", "ordinary_products")
+load("//lib/architectures:assemblies.bzl", "assembly")
+
+package(default_visibility = ["//visibility:public"])
+
+ordinary_products(assembly("llama"))
+
+# Config declarations are intentionally resolved by the final native LINK.
+
+cc_test(
+    name = "prepare_test",
+    size = "small",
+    srcs = ["testing/prepare_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        ":ordinary_prepare_source",
+        ":prepare_library",
+        "//lib/serving:ordinary_prepare.loom",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/serving/testing:ordinary_prepare_harness",
+        "//lib/loom_port/testing:configuration_fixture",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# One exact set drives source-form fixtures and late-configured bytecode.
+
+exports_files([
+    "model.loom",
+])
+
+loom_merge(
+    name = "layer_fixture",
+    testonly = True,
+    srcs = [
+        ":implementation",
+        "testing/configured_layer_roots.loom",
+    ],
+    declarations = "//lib/serving:model_config.loom",
+)
+
+cc_binary(
+    name = "emit_layer_validation",
+    testonly = True,
+    srcs = ["testing/emit_layer_validation.cc"],
+    cxxopts = ["-std=c++17"],
+    data = [
+        ":layer_fixture",
+        "//lib/platforms/amdgpu/gfx11:attention_h128_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+        "//lib/platforms/amdgpu/gfx11:targets",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+    ],
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+loom_merge(
+    name = "epoch_fixture",
+    testonly = True,
+    srcs = [
+        "//lib/serving:model_config.loom",
+        "//lib/kernels/epoch:count.loom",
+        "//lib/kernels/publication:epoch_two_stops.loom",
+        "//lib/kernels/publication:two_stops.loom",
+        "//lib/programs/decoder/testing/adjacent:epoch_publication.loom",
+        "testing/numerical_fixture.loom",
+        "testing/epoch_fixture.loom",
+    ],
+    declarations = "//lib/serving:model_config.loom",
+)
+
+loom_test(
+    name = "epoch_execution_test",
+    srcs = [
+        "testing/epoch_checks.loom",
+        ":epoch_fixture",
+    ],
+    benchmark_smoke = False,
+    execution_profiles = [AMD_GPU_HARDWARE_PROFILE],
+)
+
+cc_test(
+    name = "layer_source_test",
+    size = "small",
+    srcs = ["testing/layer_source_test.cc"],
+    copts = ["-std=c++17"],
+    data = ["//lib/architectures/llama:architecture_sources"],
+    linkstatic = True,
+    deps = [
+        "@hrx_system//loom/binding/c:loomc",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+iree_cc_library(
+    name = "configured_model_test_support",
+    testonly = True,
+    srcs = ["testing/configured_model_test_support.cc"],
+    hdrs = ["testing/configured_model_test_support.h"],
+    cxxopts = ["-std=c++17"],
+    deps = [
+        "@hrx_system//loom/src/loom/ops/buffer",
+        "@hrx_system//loom/binding/c:interop",
+        "@hrx_system//loom/src/loom/ops/command",
+        "@hrx_system//loom/src/loom/ops/index",
+        "@hrx_system//loom/src/loom/ops/scalar",
+        "@hrx_system//loom/src/loom/ops/kernel",
+        "@hrx_system//loom/src/loom/ops/template",
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:configuration_fixture",
+        "//lib/loom_port:native_linking",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+        "@hrx_system//loom/binding/c/target/cmd",
+        "@googletest//:gtest",
+    ],
+)
+
+_CONFIGURED_MODEL_TEST_DATA = [
+    "//lib/architectures/llama:architecture_sources",
+    "//lib/architectures/llama:implementation",
+    "//lib/architectures/llama:implementation_text",
+    "//lib/platforms/amdgpu/gfx11:attention_h128_implementation",
+    "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+    "//lib/platforms/amdgpu/gfx11:targets",
+    "//lib/platforms/amdgpu/gfx11:wmma_abi",
+    "//lib/platforms/amdgpu/gfx11/projection:implementation",
+]
+
+cc_binary(
+    name = "configured_model_test_driver",
+    testonly = True,
+    srcs = [
+        "testing/configured_model_admission_test.cc",
+        "testing/configured_model_real_assets_test.cc",
+        "testing/configured_model_routes_test.cc",
+        "testing/configured_model_synthetic_test.cc",
+    ],
+    copts = ["-std=c++17"],
+    data = _CONFIGURED_MODEL_TEST_DATA,
+    linkstatic = True,
+    deps = [
+        ":configured_model_test_support",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "configured_model_routes_test",
+    size = "large",
+    srcs = ["testing/run_configured_model_group.cc"],
+    args = [
+        "$(location :configured_model_test_driver)",
+        "--gtest_filter=ConfiguredLlamaRoutesTest.*",
+    ],
+    copts = ["-std=c++17"],
+    data = [":configured_model_test_driver"],
+    linkstatic = True,
+)
+
+cc_test(
+    name = "configured_model_synthetic_test",
+    size = "large",
+    srcs = ["testing/run_configured_model_group.cc"],
+    args = [
+        "$(location :configured_model_test_driver)",
+        "--gtest_filter=ConfiguredLlamaModelTest.MiniCpmIndependentAttentionGeometry:ConfiguredLlamaModelTest.Q8TiedAndIndependentHeadProducts:ConfiguredLlamaModelTest.RawHalfUsesExistingCompleteModelPrograms:ConfiguredLlamaModelTest.DeclarativeSizeAndQuantVariantsUseMaintainedProducts:ConfiguredLlamaModelTest.FullDescriptorFixtureUsesMaintainedProducts:ConfiguredLlamaModelTest.PlainLlamaUsesOnlyActualBindingsInBothProducts:ConfiguredLlamaModelTest.RotaryFactorSourcesCompileForBothHeadWidths",
+    ],
+    copts = ["-std=c++17"],
+    data = [":configured_model_test_driver"],
+    linkstatic = True,
+)
+
+cc_test(
+    name = "configured_model_real_assets_test",
+    size = "large",
+    srcs = ["testing/run_configured_model_group.cc"],
+    args = [
+        "$(location :configured_model_test_driver)",
+        "--gtest_filter=ConfiguredLlamaModelTest.RealMiniCpmNumericalModel:ConfiguredLlamaModelTest.RealGgufMaintainedArchitectureAndEpochRoot:ConfiguredLlamaModelTest.RealRawHalfDescriptorReachesBothProductForms:ConfiguredLlamaModelTest.RealHyperclovaxUsesMaintainedArchitectureAndEpochRoot",
+    ],
+    copts = ["-std=c++17"],
+    data = [":configured_model_test_driver"],
+    linkstatic = True,
+)
+
+cc_test(
+    name = "configured_model_admission_test",
+    size = "large",
+    srcs = ["testing/run_configured_model_group.cc"],
+    args = [
+        "$(location :configured_model_test_driver)",
+        "--gtest_filter=ConfiguredLlamaAdmissionTest.*:ConfiguredLlamaModelTest.AlteredScalarDataReachesRotaryAndAttentionProviders:ConfiguredLlamaModelTest.ServingPoolRemainsLateThroughMaterialization:ConfiguredLlamaModelTest.LatePoolAdmissionRemainsStrict:ConfiguredLlamaModelTest.MissingLiveConfigOrProviderRejects",
+    ],
+    copts = ["-std=c++17"],
+    data = [":configured_model_test_driver"],
+    linkstatic = True,
+)
+
+test_suite(
+    name = "configured_model_test",
+    tests = [
+        ":configured_model_routes_test",
+        ":configured_model_synthetic_test",
+        ":configured_model_real_assets_test",
+        ":configured_model_admission_test",
+    ],
+)

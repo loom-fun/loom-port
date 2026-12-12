@@ -1,0 +1,802 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+"""Finite model assembly membership; semantic readers and Loom sequences stay authored."""
+
+load("//build_tools:model_assembly.bzl", "custom_assembly", "ordinary_assembly", "validate_assemblies")
+
+_ORDINARY_COMMON_TAIL = [
+    "//lib/kernels/selection:greedy_argmax.loom",
+    "//lib/kernels/epoch:count.loom",
+    "//lib/kernels/publication:two_stops.loom",
+]
+
+_ORDINARY_DECODER_BASE_DEPS = [
+    "//lib/kernels/decoder:implementation_sources",
+    "//lib/programs/projection:packed_sources",
+    "//lib/programs/projection:prepared_rows_sources",
+    "//lib/programs/projection:matrix_sources",
+]
+
+_ORDINARY_DENSE_DEPS = _ORDINARY_DECODER_BASE_DEPS + [
+    "//lib/programs/ffn:gate_up_sources",
+    "//lib/programs/ffn:matrix_gate_up_sources",
+] + _ORDINARY_COMMON_TAIL
+
+_ORDINARY_ROUTED_DEPS = _ORDINARY_DECODER_BASE_DEPS + [
+    "//lib/programs/ffn:rms_routed_sources",
+] + _ORDINARY_COMMON_TAIL
+
+_PROJECTION_NORMALIZED_DECODER = [
+    "//lib/architectures/olmo:projection_norm.loom",
+    "//lib/programs/decoder:model.loom",
+    "//lib/programs/decoder:implementation_sources",
+    "//lib/programs/output:configured_norm.loom",
+    "//lib/programs/output:last_greedy.loom",
+    "//lib/kernels/embedding:ordinary_f32_sources",
+    "//lib/kernels/publication:epoch_two_stops.loom",
+]
+
+_CENTERED_PARALLEL_DECODER = [
+    "//lib/programs/decoder:model.loom",
+    "//lib/programs/decoder:layer.loom",
+    "//lib/programs/decoder:centered_parallel_layer.loom",
+    "//lib/programs/decoder:plain_swiglu.loom",
+    "//lib/programs/decoder:prepare_qkv_rotary.loom",
+    "//lib/programs/decoder:implementation_sources",
+    "//lib/kernels/normalization:layernorm_row.loom",
+    "//lib/programs/output:configured_norm.loom",
+    "//lib/programs/output:last_greedy.loom",
+    "//lib/kernels/embedding:ordinary_f32_sources",
+    "//lib/kernels/publication:epoch_two_stops.loom",
+]
+
+_AFFINE_DENSE_DECODER = [
+    "//lib/kernels/decoder:plain_ffn.loom",
+    "//lib/kernels/embedding:ordinary_f32_sources",
+    "//lib/kernels/normalization:layernorm_row.loom",
+    "//lib/kernels/publication:epoch_two_stops.loom",
+    "//lib/programs/decoder:affine_layer.loom",
+    "//lib/programs/decoder:model.loom",
+    "//lib/programs/decoder:implementation_sources",
+    "//lib/programs/output:configured_norm.loom",
+    "//lib/programs/output:last_greedy.loom",
+]
+
+_FACTORED_NEOX_DECODER = [
+    "//lib/kernels/attention:factored_qk.loom",
+    "//lib/kernels/decoder:factored_neox.loom",
+    "//lib/kernels/embedding:ordinary_f32_sources",
+    "//lib/kernels/publication:epoch_two_stops.loom",
+    "//lib/programs/decoder:model.loom",
+    "//lib/programs/decoder:implementation_sources",
+    "//lib/programs/decoder:prepare_qkv_factored.loom",
+    "//lib/programs/output:configured_norm.loom",
+    "//lib/programs/output:last_greedy.loom",
+]
+
+_SHARED_ROUTED_PROGRAMS = [
+    "//lib/programs/decoder:model.loom",
+    "//lib/programs/decoder:layer.loom",
+    "//lib/programs/decoder:implementation_sources",
+    "//lib/programs/decoder:qk_rope_store_sources",
+    "//lib/programs/decoder:shared_routed_ffn.loom",
+    "//lib/programs/ffn:corrected_shared.loom",
+    "//lib/programs/ffn:gate_up_sources",
+    "//lib/programs/ffn:matrix_products_sources",
+    "//lib/programs/ffn:routed_selection_sources",
+    "//lib/programs/output:configured_norm.loom",
+    "//lib/programs/output:last_greedy.loom",
+    "//lib/programs/qwen35moe:combine.loom",
+    "//lib/kernels/embedding:ordinary_f32_sources",
+    "//lib/kernels/publication:epoch_two_stops.loom",
+]
+
+_FULL_SOFTMAX_SHARED_PROGRAMS = _SHARED_ROUTED_PROGRAMS + ["//lib/architectures/olmo:router.loom"]
+
+_LEGACY_GEMMA_PROGRAMS = [
+    "//lib/programs/projection:matrix_sources",
+    "//lib/programs/decoder:scaled_attention_sources",
+    "//lib/architectures/gemma3:model.loom",
+    "//lib/programs/gemma3:attention.loom",
+    "//lib/programs/gemma3:ffn.loom",
+    "//lib/programs/gemma3:legacy_layer.loom",
+    "//lib/programs/decoder:attention_workspace.loom",
+    "//lib/programs/output:last_greedy.loom",
+    "//lib/programs/output:configured_norm.loom",
+]
+
+_LEGACY_GEMMA_KERNELS = [
+    "//lib/kernels/attention:softcapped_h256.loom",
+    "//lib/kernels/gemma3:implementation_sources",
+    "//lib/kernels/selection:softcap.loom",
+    "//lib/kernels/publication:epoch_two_stops.loom",
+]
+
+ASSEMBLIES = [
+    ordinary_assembly(
+        family = "command-r",
+        resource_stem = "CommandR",
+        unsupported = "Command R requires the centered parallel H128 text decoder",
+        architecture_srcs = _CENTERED_PARALLEL_DECODER,
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "cohere2",
+        resource_stem = "Cohere2",
+        unsupported = "Cohere2 requires the centered parallel H128 text decoder with periodic sliding windows",
+        architecture_srcs = _CENTERED_PARALLEL_DECODER + [
+            "//lib/programs/decoder:windowed_h128.loom",
+            "//lib/programs/attention:decode_window_scalar.loom",
+            "//lib/programs/attention:decode_gated_scalar.loom",
+            "//lib/kernels/attention:factored_rows.loom",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "minimax-m2",
+        resource_stem = "MinimaxM2",
+        unsupported = "MiniMax-M2 requires projected Q/K normalization and corrected sigmoid routing",
+        architecture_srcs = _PROJECTION_NORMALIZED_DECODER + [
+            "//lib/architectures/minimax-m2:ffn.loom",
+            "//lib/programs/decoder:layer.loom",
+            "//lib/programs/ffn:corrected_shared.loom",
+            "//lib/programs/ffn:direct_routed_sources",
+            "//lib/programs/ffn:matrix_products_sources",
+            "//lib/programs/ffn:routed_selection_sources",
+            "//lib/programs/ffn:gate_up_sources",
+        ],
+        implementation_srcs = _ORDINARY_DECODER_BASE_DEPS + _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "olmo2",
+        resource_stem = "Olmo2",
+        unsupported = "OLMo2 requires the causal post-normalized text decoder",
+        architecture_srcs = _PROJECTION_NORMALIZED_DECODER + [
+            "//lib/programs/decoder:postnorm_layer.loom",
+            "//lib/programs/decoder:plain_swiglu.loom",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "olmoe",
+        resource_stem = "Olmoe",
+        unsupported = "OLMoE requires the supported full-softmax routed text decoder",
+        architecture_srcs = _PROJECTION_NORMALIZED_DECODER + [
+            "//lib/architectures/olmo:router.loom",
+            "//lib/programs/decoder:layer.loom",
+            "//lib/programs/decoder:routed_ffn.loom",
+        ],
+        implementation_srcs = _ORDINARY_ROUTED_DEPS,
+    ),
+    ordinary_assembly(
+        family = "nemotron",
+        resource_stem = "Nemotron",
+        unsupported = "Nemotron requires an affine LayerNorm dense text decoder",
+        architecture_srcs = _AFFINE_DENSE_DECODER + ["//lib/programs/decoder:prepare_qkv_rotary.loom"],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "falcon",
+        resource_stem = "Falcon",
+        unsupported = "Falcon requires a single-LayerNorm H64 fused-QKV decoder",
+        architecture_srcs = _AFFINE_DENSE_DECODER + [
+            "//lib/kernels/attention:factored_qk.loom",
+            "//lib/kernels/decoder:factored_neox.loom",
+            "//lib/programs/decoder:project_fused_qkv.loom",
+            "//lib/programs/decoder:prepare_qkv_factored.loom",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "phi2",
+        resource_stem = "Phi2",
+        unsupported = "Phi2 requires the H80 affine parallel decoder with partial rotary",
+        architecture_srcs = _AFFINE_DENSE_DECODER + [
+            "//lib/programs/decoder:prepare_qkv_rotary.loom",
+            "//lib/programs/decoder:project_fused_qkv.loom",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "starcoder2",
+        resource_stem = "Starcoder2",
+        unsupported = "Starcoder2 requires an affine LayerNorm dense text decoder",
+        architecture_srcs = _AFFINE_DENSE_DECODER + [
+            "//lib/programs/decoder:prepare_qkv.loom",
+            "//lib/programs/decoder:qk_rope_store_sources",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "seed_oss",
+        resource_stem = "SeedOss",
+        unsupported = "Seed-OSS requires biased NeoX and its post-attention RMS before the FFN",
+        architecture_srcs = [
+            "//lib/architectures/seed_oss:norm.loom",
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/qwen2:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "exaone",
+        resource_stem = "Exaone",
+        unsupported = "EXAONE requires the H80 or H128 factored NeoX text decoder",
+        architecture_srcs = _FACTORED_NEOX_DECODER + [
+            "//lib/programs/decoder:layer.loom",
+            "//lib/programs/decoder:ffn.loom",
+            "//lib/programs/ffn:matrix_swiglu_sources",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "exaone4",
+        resource_stem = "Exaone4",
+        unsupported = "EXAONE 4 requires a global H64 or hybrid H128 post-norm base trunk",
+        architecture_srcs = _FACTORED_NEOX_DECODER + [
+            "//lib/programs/decoder:windowed_h128.loom",
+            "//lib/programs/attention:decode_window_scalar.loom",
+            "//lib/programs/attention:decode_gated_scalar.loom",
+            "//lib/kernels/attention:factored_rows.loom",
+            "//lib/programs/decoder:postnorm_layer.loom",
+            "//lib/programs/decoder:plain_swiglu.loom",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "internlm2",
+        resource_stem = "InternLm2",
+        unsupported = "InternLM2 requires the adjacent rotary text decoder with untied output",
+        execution_backbone = "llama",
+    ),
+    ordinary_assembly(
+        family = "ernie4_5",
+        resource_stem = "Ernie45",
+        unsupported = "ERNIE 4.5 requires the full adjacent rotary text decoder",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/decoder:layer.loom",
+            "//lib/programs/decoder:ffn.loom",
+            "//lib/programs/decoder:implementation_sources",
+            "//lib/programs/decoder:prepare_qkv_rotary.loom",
+            "//lib/programs/ffn:matrix_swiglu_sources",
+            "//lib/programs/output:configured_norm.loom",
+            "//lib/programs/output:last_greedy.loom",
+            "//lib/kernels/embedding:ordinary_f32_sources",
+            "//lib/kernels/publication:epoch_two_stops.loom",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "bailingmoe",
+        resource_stem = "BailingMoe",
+        unsupported = "BailingMoE requires adjacent rotary with normalized softmax routing and shared experts",
+        architecture_srcs = _SHARED_ROUTED_PROGRAMS + ["//lib/programs/decoder:prepare_qkv_rotary.loom"],
+        implementation_srcs = _ORDINARY_ROUTED_DEPS,
+    ),
+    ordinary_assembly(
+        family = "ernie4_5-moe",
+        resource_stem = "Ernie45Moe",
+        unsupported = "ERNIE 4.5 MoE requires adjacent rotary and bias-corrected softmax routing",
+        architecture_srcs = _SHARED_ROUTED_PROGRAMS + [
+            "//lib/programs/decoder:prepare_qkv_rotary.loom",
+            "//lib/architectures/ernie4_5-moe:router.loom",
+        ],
+        implementation_srcs = _ORDINARY_ROUTED_DEPS,
+    ),
+    ordinary_assembly(
+        family = "dots1",
+        resource_stem = "Dots1",
+        unsupported = "Dots1 requires full NeoX rotary and bias-corrected sigmoid routing",
+        architecture_srcs = _SHARED_ROUTED_PROGRAMS + ["//lib/programs/decoder:prepare_qkv.loom"],
+        implementation_srcs = _ORDINARY_ROUTED_DEPS,
+    ),
+    ordinary_assembly(
+        family = "qwen2moe",
+        resource_stem = "Qwen2Moe",
+        unsupported = "Qwen2MoE requires full-softmax routed and sigmoid-gated shared text decoding",
+        architecture_srcs = _FULL_SOFTMAX_SHARED_PROGRAMS + ["//lib/programs/decoder:prepare_qkv.loom"],
+        implementation_srcs = _ORDINARY_ROUTED_DEPS,
+    ),
+    ordinary_assembly(
+        family = "hunyuan-moe",
+        resource_stem = "HunyuanMoe",
+        unsupported = "Hunyuan-MoE requires post-RoPE Q/K normalization and normalized selected experts",
+        architecture_srcs = _SHARED_ROUTED_PROGRAMS + ["//lib/programs/decoder:prepare_qkv.loom"],
+        implementation_srcs = _ORDINARY_ROUTED_DEPS,
+    ),
+    ordinary_assembly(
+        family = "bailingmoe2",
+        resource_stem = "BailingMoe2",
+        unsupported = "BailingMoE2 requires fused QKV and grouped corrected sigmoid routing",
+        architecture_srcs = _SHARED_ROUTED_PROGRAMS + [
+            "//lib/programs/decoder:prepare_qkv.loom",
+            "//lib/programs/decoder:project_fused_qkv.loom",
+            "//lib/programs/ffn:grouped_sigmoid_routing.loom",
+        ],
+        implementation_srcs = _ORDINARY_ROUTED_DEPS,
+    ),
+    ordinary_assembly(
+        family = "mimo2",
+        resource_stem = "MiMo2",
+        unsupported = "MiMo2 requires asymmetric window attention and corrected sigmoid experts",
+        architecture_srcs = _SHARED_ROUTED_PROGRAMS + [
+            "//lib/kernels/attention:asymmetric_window.loom",
+            "//lib/programs/decoder:asymmetric_window.loom",
+        ],
+        implementation_srcs = _ORDINARY_ROUTED_DEPS,
+    ),
+    ordinary_assembly(
+        family = "deepseek",
+        resource_stem = "DeepSeek",
+        unsupported = "DeepSeek v1 requires adjacent rotary and full-softmax routed and shared text decoding",
+        architecture_srcs = _FULL_SOFTMAX_SHARED_PROGRAMS + ["//lib/programs/decoder:prepare_qkv_rotary.loom"],
+        implementation_srcs = _ORDINARY_ROUTED_DEPS,
+    ),
+    ordinary_assembly(
+        family = "inkling2_loop",
+        publisher_symbol = "inkling2_loop_publish_epoch_id",
+        resource_stem = "Inkling2Loop",
+        unsupported = "Inkling supports one ordinary greedy text span; no media, checkpoints or speculative stages",
+        architecture_srcs = ["//lib/architectures/inkling2_loop:model.loom"],
+        implementation_srcs = ["//lib/programs/inkling2:implementation_sources"],
+    ),
+    ordinary_assembly(
+        family = "granite",
+        resource_stem = "Granite",
+        unsupported = "Granite requires the ordinary dense text decoder",
+        architecture_srcs = [
+            "//lib/architectures/granite:scales.loom",
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/decoder:layer.loom",
+            "//lib/programs/decoder:prepare_qkv_rotary.loom",
+            "//lib/programs/decoder:implementation_sources",
+            "//lib/programs/decoder:scaled_ffn.loom",
+            "//lib/programs/output:configured_norm.loom",
+            "//lib/programs/output:last_greedy.loom",
+            "//lib/kernels/embedding:ordinary_f32_sources",
+            "//lib/kernels/publication:epoch_two_stops.loom",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "smollm3",
+        resource_stem = "SmolLm3",
+        unsupported = "SmolLM3 requires ordinary greedy stages and matching generated capacities",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/smollm3:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "gemma4",
+        publisher_symbol = "loom_port_publish_valid_chunk_epoch_id",
+        resource_stem = "Gemma4",
+        source_facts_symbol = "ReadGemma4SourceFacts",
+        unsupported = "Gemma4 requires a checked dense or routed profile and actual frequency source facts",
+        architecture_srcs = [
+            "//lib/architectures/gemma4:model.loom",
+            "//lib/programs/output:guarded_publication_sources",
+            "//lib/programs/output:configured_norm.loom",
+            "//lib/programs/gemma4:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "gemma3n",
+        publisher_symbol = "loom_port_publish_valid_chunk_epoch_id",
+        resource_stem = "Gemma3n",
+        unsupported = "Gemma 3n requires the four-stream text decoder and matching capacities",
+        architecture_srcs = [
+            "//lib/architectures/gemma3n:model.loom",
+            "//lib/programs/output:guarded_publication_sources",
+            "//lib/programs/output:configured_norm.loom",
+            "//lib/programs/gemma4:implementation_sources",
+            "//lib/programs/altup:laurel_sources",
+        ],
+        implementation_srcs = _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "gpt-oss",
+        resource_stem = "GptOss",
+        unsupported = "GPT-OSS requires ordinary greedy stages and the supported biased MXFP4 expert profile",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/decoder:layer.loom",
+            "//lib/programs/output:configured_norm.loom",
+            "//lib/programs/gpt-oss:implementation_sources",
+        ],
+        implementation_srcs = [
+            "//lib/kernels/embedding:ordinary_f32_sources",
+            "//lib/programs/output:last_greedy.loom",
+            "//lib/kernels/decoder:implementation_sources",
+            "//lib/kernels/attention:sinks.loom",
+            "//lib/programs/attention:prefill_sink.loom",
+            "//lib/programs/projection:packed_sources",
+            "//lib/programs/projection:prepared_rows_sources",
+            "//lib/programs/projection:matrix_sources",
+            "//lib/programs/ffn:routed_selection_sources",
+            "//lib/programs/ffn:grouped_half_selection_sources",
+            "//lib/kernels/routing:weighted_top8.loom",
+            "//lib/kernels/selection:greedy_argmax.loom",
+            "//lib/kernels/epoch:count.loom",
+            "//lib/kernels/publication:epoch_two_stops.loom",
+            "//lib/kernels/publication:two_stops.loom",
+        ],
+    ),
+    ordinary_assembly(
+        family = "minicpm3",
+        publisher_symbol = "loom_port_publish_valid_chunk_epoch_id",
+        resource_stem = "MiniCpm3",
+        unsupported = "MiniCpm3 requires ordinary greedy stages and the supported low-rank profile",
+        architecture_srcs = [
+            "//lib/architectures/minicpm3:model.loom",
+            "//lib/programs/output:guarded_publication_sources",
+            "//lib/programs/output:scaled_norm.loom",
+            "//lib/programs/minicpm3:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_DECODER_BASE_DEPS + _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "qwen2vl",
+        resource_stem = "Qwen2Vl",
+        unsupported = "Qwen2Vl supports ordinary text only; no media, coordinate or feature inputs",
+        execution_backbone = "qwen2",
+    ),
+    ordinary_assembly(
+        family = "qwen3vl",
+        resource_stem = "Qwen3Vl",
+        unsupported = "Qwen3Vl supports ordinary text only; no media, coordinate or feature inputs",
+        execution_backbone = "qwen3",
+    ),
+    ordinary_assembly(
+        family = "qwen3vlmoe",
+        resource_stem = "Qwen3VlMoe",
+        unsupported = "Qwen3VlMoe supports ordinary text only with the admitted routed expert profile",
+        execution_backbone = "qwen3moe",
+    ),
+    ordinary_assembly(
+        family = "muse-glimmer",
+        resource_stem = "MuseGlimmer",
+        unsupported = "MuseGlimmer requires ordinary greedy stages and the supported dense profile",
+        architecture_srcs = [
+            "//lib/architectures/muse-glimmer:model.loom",
+            "//lib/programs/muse-glimmer:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_DECODER_BASE_DEPS + _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "flint",
+        resource_stem = "Flint",
+        unsupported = "Flint requires ordinary greedy stages and sink-aware routed layers",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/decoder:layer.loom",
+            "//lib/programs/output:configured_norm.loom",
+            "//lib/programs/flint:implementation_sources",
+        ],
+        implementation_srcs = [
+            "//lib/kernels/embedding:ordinary_f32_sources",
+            "//lib/programs/output:last_greedy.loom",
+            "//lib/programs/decoder:padded_attention_sources",
+            "//lib/kernels/attention:sinks.loom",
+            "//lib/programs/attention:prefill_sink.loom",
+            "//lib/programs/projection:packed_sources",
+            "//lib/programs/projection:prepared_rows_sources",
+            "//lib/programs/projection:matrix_sources",
+            "//lib/programs/ffn:matrix_swiglu_sources",
+            "//lib/programs/ffn:matrix_gate_up_sources",
+            "//lib/programs/ffn:gate_up_sources",
+            "//lib/programs/ffn:direct_routed_sources",
+            "//lib/programs/ffn:routed_selection_sources",
+            "//lib/programs/ffn:routed_selection_encoded.loom",
+        ] + _ORDINARY_COMMON_TAIL + [
+            "//lib/kernels/publication:epoch_two_stops.loom",
+        ],
+    ),
+    ordinary_assembly(
+        family = "mellum",
+        resource_stem = "Mellum",
+        unsupported = "Mellum requires ordinary greedy stages and the supported expert profile",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/mellum:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_DECODER_BASE_DEPS + _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "laguna",
+        resource_stem = "Laguna",
+        unsupported = "Laguna requires ordinary greedy stages and the supported expert profile",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/laguna:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_DECODER_BASE_DEPS + _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "step35",
+        resource_stem = "Step35",
+        unsupported = "Step 3.5 requires the H128 factored and head-gated base trunk",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/step35:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_DECODER_BASE_DEPS + _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "glm4",
+        resource_stem = "Glm4",
+        unsupported = "GLM4 requires the ordinary biased H128 text trunk",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/glm4:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_DECODER_BASE_DEPS + _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "glm4moe",
+        resource_stem = "Glm4Moe",
+        unsupported = "GLM4 MoE requires biased H128 attention and corrected sigmoid routed experts",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/glm4:moe_sources",
+        ],
+        implementation_srcs = _ORDINARY_DECODER_BASE_DEPS + _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "llama4",
+        resource_stem = "Llama4",
+        unsupported = "Llama 4 requires the Scout text profile with chunked H128 attention and preweighted top-1 experts",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/llama4:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_DECODER_BASE_DEPS + _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "phi3",
+        publisher_symbol = "phi3_publish_epoch_id",
+        resource_stem = "Phi3",
+        unsupported = "Phi3 requires fixed-factor LongRoPE ordinary greedy stages",
+        architecture_srcs = [
+            "//lib/architectures/phi3:model.loom",
+            "//lib/programs/phi3:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "lfm2",
+        resource_stem = "Lfm2",
+        unsupported = "LFM2 requires ordinary greedy stages",
+        architecture_srcs = [
+            "//lib/architectures/lfm2:model.loom",
+            "//lib/programs/lfm2:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "lfm2moe",
+        resource_stem = "Lfm2Moe",
+        unsupported = "LFM2MoE requires ordinary stages and the finite top4 expert profile",
+        architecture_srcs = [
+            "//lib/architectures/lfm2:model.loom",
+            "//lib/programs/lfm2:backbone_sources",
+            "//lib/programs/lfm2moe:implementation_sources",
+        ],
+        implementation_srcs = [
+            "//lib/programs/ffn:direct_routed_sources",
+            "//lib/programs/ffn:routed_selection_sources",
+        ] + _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "spark2_5",
+        resource_stem = "Spark25",
+        unsupported = "Spark2.5 requires ordinary greedy stages",
+        architecture_srcs = [
+            "//lib/architectures/spark2_5:model.loom",
+            "//lib/programs/spark2_5:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "lfm3",
+        resource_stem = "Lfm3",
+        unsupported = "LFM3 requires ordinary greedy stages",
+        architecture_srcs = [
+            "//lib/architectures/lfm3:model.loom",
+            "//lib/programs/lfm3:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_COMMON_TAIL,
+    ),
+    ordinary_assembly(
+        family = "qwen2",
+        resource_stem = "Qwen2",
+        unsupported = "Qwen2 requires ordinary greedy stages and matching generated capacities",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/qwen2:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "mistral3",
+        resource_stem = "Mistral3",
+        unsupported = "Ministral3 requires ordinary greedy stages and matching generated capacities",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/mistral3:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "qwen3",
+        resource_stem = "Qwen3",
+        unsupported = "Qwen3 requires ordinary greedy stages and matching generated capacities",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/qwen3:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_DENSE_DEPS,
+    ),
+    ordinary_assembly(
+        family = "qwen3moe",
+        resource_stem = "Qwen3Moe",
+        unsupported = "Qwen3MoE requires ordinary greedy stages and the supported expert profile",
+        architecture_srcs = [
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/qwen3:backbone_sources",
+            "//lib/programs/qwen3moe:implementation_sources",
+        ],
+        implementation_srcs = _ORDINARY_ROUTED_DEPS,
+    ),
+    ordinary_assembly(
+        family = "llama",
+        resource_stem = "Llama",
+        unsupported = "Llama 3B requires target-only greedy stages, empty model options and valid bounded capacities",
+        architecture_srcs = [
+            "//lib/architectures/llama:model.loom",
+            "//lib/programs/decoder:model.loom",
+            "//lib/programs/decoder:layer.loom",
+            "//lib/programs/decoder:adjacent_layer.loom",
+            "//lib/programs/decoder:adjacent_ffn.loom",
+            "//lib/programs/attention:adjacent_projection.loom",
+            "//lib/programs/attention:adjacent_rows.loom",
+            "//lib/programs/output:configured_norm.loom",
+            "//lib/programs/output:last_greedy.loom",
+            "//lib/programs/ffn:interface.loom",
+            "//lib/programs/ffn:ffn.loom",
+            "//lib/programs/ffn:down_rows.loom",
+        ],
+        implementation_srcs = [
+            "//lib/programs/decoder:adjacent_provider_sources",
+            "//lib/programs/projection:matrix_sources",
+            "//lib/programs/ffn:matrix_swiglu_sources",
+            "//lib/programs/ffn:matrix_gate_up_sources",
+            "//lib/kernels/publication:two_stops.loom",
+            "//lib/kernels/publication:epoch_two_stops.loom",
+        ],
+    ),
+    ordinary_assembly(
+        family = "gemma",
+        resource_stem = "Gemma1",
+        unsupported = "Gemma requires the ordinary tied text decoder",
+        architecture_srcs = _LEGACY_GEMMA_PROGRAMS,
+        implementation_srcs = _LEGACY_GEMMA_KERNELS,
+    ),
+    ordinary_assembly(
+        family = "gemma2",
+        resource_stem = "Gemma2",
+        unsupported = "Gemma 2 requires the ordinary tied text decoder with post-branch normalization",
+        execution_backbone = "gemma",
+    ),
+    ordinary_assembly(
+        family = "gemma3",
+        resource_stem = "Gemma",
+        unsupported = "Gemma3 requires ordinary greedy stages and matching generated capacities",
+        architecture_srcs = [
+            "//lib/architectures/gemma3:model.loom",
+            "//lib/programs/gemma3:implementation_sources",
+        ],
+        implementation_srcs = [
+            "//lib/kernels/gemma3:implementation_sources",
+            "//lib/kernels/publication:epoch_two_stops.loom",
+        ],
+    ),
+    custom_assembly(
+        family = "qwen35",
+        runtime_pool_keys = ["loom_port.attention.pool_capacity"],
+        resource_stem = "Qwen",
+        publication = None,
+        context_limit = None,
+        roots = ["generated.qwen_epoch", "generated.qwen_decode_epoch"],
+        clamped_prefill_family = "qwen",
+        decode_root = "generated.qwen_decode_epoch",
+        products = [
+            "//lib/architectures/qwen35:implementation",
+            "//lib/architectures/qwen35:prepare_library",
+            "//lib/architectures/qwen35:execution",
+        ],
+    ),
+    custom_assembly(
+        family = "qwen35moe",
+        runtime_pool_keys = ["loom_port.attention.pool_capacity"],
+        resource_stem = "Qwen35Moe",
+        publication = None,
+        context_limit = None,
+        roots = ["generated.qwen_epoch", "generated.qwen_decode_epoch"],
+        clamped_prefill_family = "qwen",
+        decode_root = "generated.qwen_decode_epoch",
+        products = [
+            "//lib/architectures/qwen35moe:implementation",
+            "//lib/architectures/qwen35moe:prepare_library",
+            "//lib/architectures/qwen35moe:execution",
+        ],
+    ),
+    custom_assembly(
+        family = "qwen3next",
+        runtime_pool_keys = ["loom_port.attention.pool_capacity"],
+        resource_stem = "Qwen3Next",
+        publication = None,
+        context_limit = None,
+        roots = ["generated.qwen_epoch", "generated.qwen_decode_epoch"],
+        clamped_prefill_family = "qwen",
+        decode_root = "generated.qwen_decode_epoch",
+        products = [
+            "//lib/architectures/qwen3next:implementation",
+            "//lib/architectures/qwen3next:prepare_library",
+            "//lib/architectures/qwen3next:execution",
+        ],
+    ),
+    custom_assembly(
+        family = "qwen4exp",
+        resource_stem = "Qwen4Exp",
+        publication = None,
+        context_limit = None,
+        roots = [
+            "generated.qwen4exp_epoch",
+            "generated.qwen4exp_paged_epoch",
+            "generated.qwen4exp_decode_epoch",
+            "generated.qwen4exp_paged_decode_epoch",
+            "generated.qwen4exp_file_init",
+            "generated.qwen4exp_file_prefix_paged_prefill",
+            "generated.qwen4exp_file_prefix_paged_decode",
+            "generated.qwen4exp_file_produce_paged",
+            "generated.qwen4exp_file_publish",
+            "generated.qwen4exp_file_suffix_paged_prefill",
+            "generated.qwen4exp_file_suffix_paged_decode",
+            "qwen4exp_target",
+            "qwen4exp_mtp_propose",
+            "qwen4exp_mtp_warm",
+            "qwen4exp_verify",
+            "qwen4exp_continue",
+        ],
+        products = [
+            "//lib/architectures/qwen4exp:implementation",
+            "//lib/architectures/qwen4exp:prepare_library",
+            "//lib/architectures/qwen4exp:execution",
+        ],
+    ),
+    custom_assembly(
+        family = "lfm3-d1",
+        resource_stem = "D1",
+        publication = None,
+        context_limit = None,
+        roots = ["generated.d1_decide"],
+        products = [
+            "//lib/architectures/d1:implementation",
+            "//lib/architectures/d1:prepare_library",
+            "//lib/architectures/d1:execution",
+        ],
+    ),
+]
+
+validate_assemblies(ASSEMBLIES)
+
+def assembly(family):
+    """Select a declared build entry; unknown architecture is a build error."""
+    for entry in ASSEMBLIES:
+        if entry.family == family:
+            return entry
+    fail("unknown declared assembly: " + family)

@@ -1,0 +1,187 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Independent Q5_K encoded rows and mathematical dequantization. Width$WIDTH$,
+// all$BLOCKS$blocks and all8scale/min groups, nonzero origins, reordered IDs,
+// mixed signs and non-F16-representable results; inactive row and bank guards.
+config.def @loom_port.model.hidden_size = $WIDTH$ : index
+
+config.def @qwen.model.hidden_row_bytes = $OUTPUT_VALUES$ : index
+
+config.def @qwen.model.embedding_row_bytes = $ROW_BYTES$ : index
+
+template.decl @llm.token_embedding_q5k_f32.row(%width: index, %row_bytes: index, %id: i32, %origin: offset, %weight: buffer, %output: buffer)
+
+kernel.def @q5.gather(%tokens: index) {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%tokens, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%ids: buffer, %weight: buffer, %output: buffer) {
+  %row0 = kernel.workgroup.id<x> : index
+  %limit = index.constant 3 : index
+  %valid = index.cmp ult, %row0, %limit : index
+  scf.if %valid {
+    %row = index.assume %row0 [range(%row0, 0, 2)] : index
+    %origin = index.constant 0 : offset
+    %width = index.constant $WIDTH$ : index
+    %row_bytes = index.constant $ROW_BYTES$ : index
+    %output_stride = index.constant $OUTPUT_VALUES$ : offset
+    %output_origin = index.scale %row, %output_stride : index, offset -> offset
+    %tokens = buffer.view %ids[%origin] : buffer -> view<512xi32>
+    %id0 = view.load %tokens[%row] : view<512xi32> -> i32
+    %id = scalar.assume %id0 [range(%id0, 0, 2)] : i32
+    template.apply<@llm.token_embedding_q5k_f32.row>(%width, %row_bytes, %id, %output_origin, %weight, %output) : (index, index, i32, offset, buffer, buffer)
+  }
+  kernel.return
+}
+
+$RODATA$
+
+func.def @q5.load(%weights: buffer, %ids: buffer) {
+  %zero = index.constant 0 : offset
+  %weight_begin = index.constant 256 : offset
+  %weight_bytes = index.constant $WEIGHT_VALUES$ : offset
+  %id_bytes = index.constant 12 : offset
+  %w = global.load @q5.weights : buffer
+  %t = global.load @q5.ids : buffer
+  buffer.copy %w[%zero], %weights[%weight_begin], %weight_bytes
+  buffer.copy %t[%zero], %ids[%zero], %id_bytes
+  func.return
+}
+
+command.def public @actual.q5() launch(%weights: buffer, %ids: buffer, %output: buffer) {
+  %tokens = index.constant 3 : index
+  %weight_begin = index.constant 256 : offset
+  %output_begin = index.constant 128 : offset
+  %w = buffer.view %weights[%weight_begin] : buffer -> view<$WEIGHT_VALUES$xi8>
+  %out = buffer.view %output[%output_begin] : buffer -> view<$OUTPUT_VALUES$xf32>
+  kernel.launch @q5.gather[%tokens](%ids, %w, %out) : [index](buffer, view<$WEIGHT_VALUES$xi8>, view<$OUTPUT_VALUES$xf32>)
+  command.return
+}
+
+func.def @expected.q5(%weights: buffer, %ids: buffer, %output: buffer) {
+  %zero = index.constant 0 : offset
+  %origin = index.constant 128 : offset
+  %bytes = index.constant $GOLD_BYTES$ : offset
+  %gold = global.load @q5.gold : buffer
+  buffer.copy %gold[%zero], %output[%origin], %bytes
+  func.return
+}
+
+check.scenario @q5_embedding_f32_$WIDTH$_nonzero {
+  check.trial[1](%trial: index, %entropy: check.entropy) {
+    %weights = check.generate.fill value(-23) : tensor<$WEIGHT_OWNER$xi8>
+    %ids = check.generate.fill value(-1) : tensor<512xi32>
+    %output = check.generate.fill value(-99.0) : tensor<$OUTPUT_OWNER$xf32>
+    check.generate<@q5.load>(%weights, %ids) : (tensor<$WEIGHT_OWNER$xi8>, tensor<512xi32>) -> ()
+    check.compare<@actual.q5, @expected.q5>(%weights, %ids, %output) : (tensor<$WEIGHT_OWNER$xi8>, tensor<512xi32>, tensor<$OUTPUT_OWNER$xf32>) -> () {
+      check.expect.bitwise actual(%output) expected(%output) : tensor<$OUTPUT_OWNER$xf32>
+      check.expect.bitwise actual(%weights) expected(%weights) : tensor<$WEIGHT_OWNER$xi8>
+      check.expect.bitwise actual(%ids) expected(%ids) : tensor<512xi32>
+    }
+  }
+  check.return
+}
+
+template.decl @llm.embedding.epoch_f32(%rows: index, %hidden: index, %vocab: index, %tag: index, %bytes: index, %epoch: buffer, %count: buffer, %ids: buffer, %weights: view<[%bytes]xi8>, %out: view<[%rows]x[%hidden]xf32>)
+
+template.decl @llm.embedding.ordinary_f32(%rows: index, %hidden: index, %vocab: index, %tag: index, %bytes: index, %origin: offset, %epoch: buffer, %count: buffer, %ids: buffer, %weight: view<[%bytes]xi8>, %output: view<[%rows]x[%hidden]xf32>)
+
+kernel.def @q5.packet() {
+  %one = index.constant 1 : index
+  kernel.launch.config workgroups(%one, %one, %one) workgroup_size(%one, %one, %one) : index
+} launch(%active: i32, %begin: i32, %epoch: buffer, %count: buffer) {
+  %origin = index.constant 12 : offset
+  %zero = index.constant 0 : offset
+  %e = buffer.view %epoch[%origin] : buffer -> view<5xi32>
+  %n = buffer.view %count[%zero] : buffer -> view<3xi32>
+  view.store %active, %n[0] : i32, view<3xi32>
+  view.store %active, %e[0] : i32, view<5xi32>
+  view.store %begin, %e[2] : i32, view<5xi32>
+  kernel.return
+}
+
+command.def @actual.q5_epoch() launch(%weights: buffer, %ids: buffer, %output: buffer) {
+  %rows = index.constant 4 : index
+  %hidden = index.constant $WIDTH$ : index
+  %vocab = index.constant 3 : index
+  %tag = index.constant 13 : index
+  %bytes = index.constant $WEIGHT_VALUES$ : index
+  %weight_origin = index.constant 256 : offset
+  %out_origin = index.constant 128 : offset
+  %epoch_bytes = index.constant 32 : offset
+  %count_bytes = index.constant 12 : offset
+  %epoch = buffer.alloca<global> align(4) %epoch_bytes : buffer
+  %count = buffer.alloca<global> align(4) %count_bytes : buffer
+  %active = scalar.constant 3 : i32
+  %begin = scalar.constant 0 : i32
+  kernel.launch @q5.packet(%active, %begin, %epoch, %count) : (i32, i32, buffer, buffer)
+  %w = buffer.view %weights[%weight_origin] : buffer -> view<[%bytes]xi8>
+  %out = buffer.view %output[%out_origin] : buffer -> view<[%rows]x[%hidden]xf32>
+  template.apply<@llm.embedding.epoch_f32>(%rows, %hidden, %vocab, %tag, %bytes, %epoch, %count, %ids, %w, %out) : (index, index, index, index, index, buffer, buffer, buffer, view<[%bytes]xi8>, view<[%rows]x[%hidden]xf32>)
+  command.return
+}
+
+command.def @actual.q5_ordinary() launch(%weights: buffer, %ids: buffer, %output: buffer) {
+  %rows = index.constant 4 : index
+  %hidden = index.constant $WIDTH$ : index
+  %vocab = index.constant 3 : index
+  %tag = index.constant 13 : index
+  %bytes = index.constant $WEIGHT_VALUES$ : index
+  %weight_origin = index.constant 256 : offset
+  %out_origin = index.constant 128 : offset
+  %epoch_origin = index.constant 12 : offset
+  %epoch_bytes = index.constant 32 : offset
+  %count_bytes = index.constant 12 : offset
+  %epoch = buffer.alloca<global> align(4) %epoch_bytes : buffer
+  %count = buffer.alloca<global> align(4) %count_bytes : buffer
+  %active = scalar.constant 2 : i32
+  %begin = scalar.constant 1 : i32
+  kernel.launch @q5.packet(%active, %begin, %epoch, %count) : (i32, i32, buffer, buffer)
+  %w = buffer.view %weights[%weight_origin] : buffer -> view<[%bytes]xi8>
+  %out = buffer.view %output[%out_origin] : buffer -> view<[%rows]x[%hidden]xf32>
+  template.apply<@llm.embedding.ordinary_f32>(%rows, %hidden, %vocab, %tag, %bytes, %epoch_origin, %epoch, %count, %ids, %w, %out) : (index, index, index, index, index, offset, buffer, buffer, buffer, view<[%bytes]xi8>, view<[%rows]x[%hidden]xf32>)
+  command.return
+}
+
+func.def @expected.q5_ordinary(%weights: buffer, %ids: buffer, %output: buffer) {
+  %zero = index.constant 0 : offset
+  %origin = index.constant 128 : offset
+  %gold_start = index.constant $OUTPUT_VALUES$ : offset
+  %active_bytes = index.constant $ACTIVE_BYTES$ : offset
+  %inactive = index.constant $INACTIVE_ORIGIN$ : offset
+  %gold = global.load @q5.gold : buffer
+  %zeros = global.load @q5.zeros : buffer
+  buffer.copy %gold[%gold_start], %output[%origin], %active_bytes
+  buffer.copy %zeros[%zero], %output[%inactive], %active_bytes
+  func.return
+}
+
+check.scenario @q5_epoch_inactive_preserved {
+  check.trial[1](%trial: index, %entropy: check.entropy) {
+    %weights = check.generate.fill value(-23) : tensor<$WEIGHT_OWNER$xi8>
+    %ids = check.generate.fill value(-1) : tensor<512xi32>
+    %output = check.generate.fill value(-99.0) : tensor<$OUTPUT_OWNER$xf32>
+    check.generate<@q5.load>(%weights, %ids) : (tensor<$WEIGHT_OWNER$xi8>, tensor<512xi32>) -> ()
+    check.compare<@actual.q5_epoch, @expected.q5>(%weights, %ids, %output) : (tensor<$WEIGHT_OWNER$xi8>, tensor<512xi32>, tensor<$OUTPUT_OWNER$xf32>) -> () {
+      check.expect.bitwise actual(%output) expected(%output) : tensor<$OUTPUT_OWNER$xf32>
+      check.expect.bitwise actual(%weights) expected(%weights) : tensor<$WEIGHT_OWNER$xi8>
+      check.expect.bitwise actual(%ids) expected(%ids) : tensor<512xi32>
+    }
+  }
+  check.return
+}
+
+check.scenario @q5_ordinary_offset_zero_inactive {
+  check.trial[1](%trial: index, %entropy: check.entropy) {
+    %weights = check.generate.fill value(-23) : tensor<$WEIGHT_OWNER$xi8>
+    %ids = check.generate.fill value(-1) : tensor<512xi32>
+    %output = check.generate.fill value(-99.0) : tensor<$OUTPUT_OWNER$xf32>
+    check.generate<@q5.load>(%weights, %ids) : (tensor<$WEIGHT_OWNER$xi8>, tensor<512xi32>) -> ()
+    check.compare<@actual.q5_ordinary, @expected.q5_ordinary>(%weights, %ids, %output) : (tensor<$WEIGHT_OWNER$xi8>, tensor<512xi32>, tensor<$OUTPUT_OWNER$xf32>) -> () {
+      check.expect.bitwise actual(%output) expected(%output) : tensor<$OUTPUT_OWNER$xf32>
+      check.expect.bitwise actual(%weights) expected(%weights) : tensor<$WEIGHT_OWNER$xi8>
+      check.expect.bitwise actual(%ids) expected(%ids) : tensor<512xi32>
+    }
+  }
+  check.return
+}

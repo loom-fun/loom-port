@@ -1,0 +1,839 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//build_tools/bazel:cc.bzl", "cc_binary", "iree_cc_library")
+load("@hrx_system//build_tools/bazel:cc_test.bzl", "cc_test")
+load("//build_tools:model_assembly.bzl", "native_registry")
+load("//lib/loom_port/testing/decode_fixture:assembly.bzl", "DECODE_ENTRY", "DEFAULT_ENTRY")
+
+package(default_visibility = ["//visibility:private"])
+
+_CXXOPTS = select({
+    "@hrx_system//build_tools/bazel:cc_compiler_clang_cl": ["/std:c++17"],
+    "@hrx_system//build_tools/bazel:cc_compiler_msvc": ["/std:c++17"],
+    "//conditions:default": ["-std=c++17"],
+})
+
+iree_cc_library(
+    name = "prepared_linker_fixture",
+    testonly = True,
+    hdrs = ["prepared_linker_fixture.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/programs/ffn/testing:__pkg__",
+        "//lib/programs/ffn/testing/routed:__pkg__",
+        "//lib/programs/projection/testing:__pkg__",
+    ],
+    deps = [
+        "//lib/loom_port:native_linking",
+        "@googletest//:gtest",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+cc_binary(
+    name = "command_observer_link_test",
+    testonly = True,
+    srcs = ["command_observer_link_test.cc"],
+    cxxopts = _CXXOPTS,
+    deps = [
+        "@hrx_system//loom/src/loom/tooling/execution/hal:scenario_profile",
+        "@hrx_system//loom/src/loom/tooling/target/vm:testbench",
+        "@hrx_system//loom/src/loom/tooling/testbench/scenario:executor",
+    ],
+)
+
+cc_binary(
+    name = "observe_command_scenario",
+    testonly = True,
+    srcs = ["observe_command_scenario.cc"],
+    cxxopts = _CXXOPTS,
+    data = [
+        "command_observer_checks.loom",
+        "command_observer_subject.loom",
+    ],
+    deps = [
+        "@hrx_system//loom/binding/c:interop",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu:iree_hal",
+        "@hrx_system//loom/binding/c/target/configured",
+        "@hrx_system//loom/src/loom/tooling/cli:loomc_result",
+        "@hrx_system//loom/src/loom/tooling/execution/hal:scenario_profile",
+        "@hrx_system//loom/src/loom/tooling/target/vm:testbench",
+        "@hrx_system//loom/src/loom/tooling/testbench",
+        "@hrx_system//loom/src/loom/tooling/testbench/scenario:executor",
+        "@hrx_system//runtime/src/iree/base",
+        "@hrx_system//runtime/src/iree/base/internal:arena",
+        "@hrx_system//runtime/src/iree/base/tooling:flags",
+        "@hrx_system//runtime/src/iree/hal",
+        "@hrx_system//runtime/src/iree/hal/memory:heap_pool",
+        "@hrx_system//runtime/src/iree/io:stream",
+    ],
+)
+
+exports_files(
+    [
+        "emit_tensor_facts.cc",
+        "inkling2_configuration_test.cc",
+        "reflect_parameters.cc",
+        "gemma3_configuration_test.cc",
+        "flint_configuration_test.cc",
+        "configuration_test.cc",
+        "numerical_builder_test.cc",
+        "configuration_fixture.h",
+        "publication_fixture.h",
+        "llama_f16_fixture.h",
+        "alternating_qwen_fixture.h",
+        "qwen3_configuration_test.cc",
+        "qwenvl_configuration_test.cc",
+        "qwen3_fixture.h",
+        "phi3_fixture.h",
+        "phi3_configuration_test.cc",
+        "smollm3_configuration_test.cc",
+        "qwen3moe_configuration_test.cc",
+        "qwen35moe_configuration_test.cc",
+        "mistral3_configuration_test.cc",
+        "qwen3moe_fixture.h",
+        "gemma3_fixture.h",
+        "qwen2_fixture.h",
+        "qwen2_configuration_test.cc",
+        "lfm3_configuration_test.cc",
+        "lfm2_configuration_test.cc",
+        "spark2_5_configuration_test.cc",
+        "component_configuration_test.cc",
+    ],
+    visibility = ["//lib/loom_port:__pkg__"],
+)
+
+exports_files(["minicpm3_configuration_test.cc"])
+
+iree_cc_library(
+    name = "qwen3moe_fixture",
+    testonly = True,
+    hdrs = ["qwen3moe_fixture.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/architectures/qwen3moe:__pkg__",
+    ],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+iree_cc_library(
+    name = "spark2_5_fixture",
+    testonly = True,
+    hdrs = ["spark2_5_fixture.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/architectures/spark2_5:__pkg__",
+    ],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+iree_cc_library(
+    name = "lfm2_fixture",
+    testonly = True,
+    hdrs = ["lfm2_fixture.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/architectures/lfm2:__pkg__",
+    ],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+iree_cc_library(
+    name = "lfm3_fixture",
+    testonly = True,
+    hdrs = ["lfm3_fixture.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/architectures/lfm3:__pkg__",
+    ],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+iree_cc_library(
+    name = "configuration_fixture",
+    testonly = True,
+    hdrs = [
+        "configuration_fixture.h",
+        "publication_fixture.h",
+        "llama_f16_fixture.h",
+    ],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/serving/testing:__pkg__",
+        "//lib/architectures/llama:__pkg__",
+    ],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+iree_cc_library(
+    name = "qwen2_fixture",
+    testonly = True,
+    hdrs = ["qwen2_fixture.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/architectures/qwen2:__pkg__",
+    ],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+iree_cc_library(
+    name = "qwen3_fixture",
+    testonly = True,
+    hdrs = ["qwen3_fixture.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/architectures/qwen3:__pkg__",
+    ],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+iree_cc_library(
+    name = "gemma3_fixture",
+    testonly = True,
+    hdrs = ["gemma3_fixture.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/architectures/gemma3:__pkg__",
+    ],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+iree_cc_library(
+    name = "prepare_vm",
+    testonly = True,
+    srcs = ["prepare_vm.cc"],
+    hdrs = ["prepare_vm.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/architectures/llama:__pkg__",
+        "//lib/architectures/qwen35:__pkg__",
+        "//lib/architectures/qwen4exp:__pkg__",
+        "//lib/programs/tables/testing:__pkg__",
+        "//lib/serving/testing:__pkg__",
+    ],
+    deps = [
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/vm",
+        "@hrx_system//runtime/src/iree/vm",
+        "@hrx_system//runtime/src/iree/vm/bytecode:module",
+    ],
+)
+
+_PUBLIC_BUILDER_PLATFORM_DATA = [
+    "//lib/platforms/amdgpu/gfx11:targets",
+    "//lib/platforms/amdgpu/gfx11:wmma_abi",
+    "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+    "//lib/platforms/amdgpu/gfx11:attention_h128_implementation",
+    "//lib/platforms/amdgpu/gfx11:attention_h256_implementation",
+    "//lib/platforms/amdgpu/gfx11:attention_h256_flash2_implementation",
+    "//lib/platforms/amdgpu/gfx11:attention_h512_implementation",
+    "//lib/platforms/amdgpu/gfx11/projection:direct_f32_implementation",
+    "//lib/platforms/amdgpu/gfx11/projection:implementation",
+]
+
+iree_cc_library(
+    name = "public_builder_test_support",
+    testonly = True,
+    srcs = ["public_builder_test_support.cc"],
+    hdrs = ["public_builder_test_support.h"],
+    cxxopts = _CXXOPTS,
+    deps = [
+        "//lib/loom_port:gguf_model_builder",
+        "@googletest//:gtest",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+cc_test(
+    name = "public_builder_core_test",
+    size = "medium",
+    srcs = [
+        "public_builder_core_test.cc",
+        "split_gguf_fixture.h",
+    ],
+    copts = _CXXOPTS,
+    data = ["//lib/architectures/qwen3:implementation"] + _PUBLIC_BUILDER_PLATFORM_DATA,
+    linkstatic = True,
+    deps = [
+        ":package_buffer_vm",
+        ":public_builder_test_support",
+        ":qwen3_fixture",
+        "//lib/loom_port:gguf_model_builder",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "public_builder_llama_test",
+    size = "medium",
+    srcs = ["public_builder_llama_test.cc"],
+    copts = _CXXOPTS,
+    data = ["//lib/architectures/llama:implementation"] + _PUBLIC_BUILDER_PLATFORM_DATA,
+    linkstatic = True,
+    deps = [
+        ":public_builder_test_support",
+        "//lib/loom_port:gguf_model_builder",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "public_builder_qwen35_test",
+    size = "medium",
+    srcs = ["public_builder_qwen35_test.cc"],
+    copts = _CXXOPTS,
+    data = [
+        "//lib/architectures/qwen35:implementation",
+        "//lib/platforms/amdgpu/gfx11:gdn_chunked_implementation",
+    ] + _PUBLIC_BUILDER_PLATFORM_DATA,
+    linkstatic = True,
+    deps = [
+        ":public_builder_test_support",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "public_builder_gemma3_test",
+    size = "medium",
+    srcs = ["public_builder_gemma3_test.cc"],
+    copts = _CXXOPTS,
+    data = [
+        "//lib/architectures/gemma3:implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_paged16_implementation",
+    ] + _PUBLIC_BUILDER_PLATFORM_DATA,
+    linkstatic = True,
+    deps = [
+        ":public_builder_test_support",
+        "@googletest//:gtest_main",
+    ],
+)
+
+test_suite(
+    name = "public_builder_test",
+    tests = [
+        ":public_builder_core_test",
+        ":public_builder_gemma3_test",
+        ":public_builder_llama_test",
+        ":public_builder_qwen35_test",
+    ],
+)
+
+exports_files(
+    [
+        "package_test.cc",
+        "split_gguf_fixture.h",
+    ],
+    visibility = ["//lib/loom_port:__pkg__"],
+)
+
+cc_test(
+    name = "token_policy_test",
+    size = "small",
+    srcs = ["token_policy_test.cc"],
+    copts = _CXXOPTS,
+    data = [
+        "//lib/text/common:strings.loom",
+        "//lib/text/common:json.loom",
+        "//lib/text/common:jinja.loom",
+        "//lib/text/common:unicode_case_data.loom",
+        "//lib/text/common:unicode_case.loom",
+        "//lib/text/common:jinja_float.loom",
+        "//lib/text/common:jinja_numeric.loom",
+        "//lib/text/common:unicode_collections.loom",
+        "//lib/text/generated_input:environment.loom",
+        "//lib/text/generated_input:request.loom",
+        "//lib/text/generated_input:host.loom",
+        "//lib/text/generated_input:prepare.loom",
+        "//lib/text/output:stream.loom",
+        "//lib/text/output:json_calls.loom",
+        "//lib/text/output:schema.loom",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:architecture_selection",
+        "//lib/loom_port:chat_policy",
+        "//lib/text/serve:template_analysis",
+        "//lib/jinja/native:template_runner",
+        "//lib/jinja:compiler",
+        "//lib/loom_port:token_policy",
+        "//tools/model:text_metadata",
+        "@hrx_system//runtime/src/iree/base",
+        "@hrx_system//runtime/src/iree/tokenizer:tokenizer",
+        "@hrx_system//runtime/src/iree/tokenizer/format/huggingface:tokenizer_json",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "token_policy_real_assets_test",
+    size = "small",
+    srcs = ["token_policy_real_assets_test.cc"],
+    copts = _CXXOPTS,
+    linkstatic = True,
+    tags = ["manual"],
+    deps = [
+        "//lib/loom_port:token_policy",
+        "//tools/model:text_metadata",
+        "@googletest//:gtest_main",
+    ],
+)
+
+exports_files(
+    ["chat_policy_test.cc"],
+    visibility = ["//lib/loom_port:__pkg__"],
+)
+
+cc_binary(
+    name = "emit_token_marker",
+    testonly = True,
+    srcs = ["emit_token_marker.cc"],
+    cxxopts = _CXXOPTS,
+    visibility = ["//lib/programs/decoder/testing/adjacent:__pkg__"],
+    deps = ["//lib/loom_port:token_policy"],
+)
+
+iree_cc_library(
+    name = "package_buffer_vm",
+    testonly = True,
+    srcs = ["package_buffer_vm.cc"],
+    hdrs = ["package_buffer_vm.h"],
+    cxxopts = _CXXOPTS,
+    visibility = ["//lib/loom_port:__pkg__"],
+    deps = [
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/configured",
+        "@hrx_system//loom/binding/c/target/vm",
+        "@hrx_system//runtime/src/iree/vm",
+        "@hrx_system//runtime/src/iree/vm/bytecode:module",
+    ],
+)
+
+cc_binary(
+    name = "mutate_text_gguf",
+    testonly = True,
+    srcs = ["mutate_text_gguf.cc"],
+    copts = _CXXOPTS,
+    deps = ["//tools/model:gguf_catalog"],
+)
+
+# Manual actual-GGUF direct epoch contract gate; GPU scheduling is external.
+cc_binary(
+    name = "emit_epoch_validation",
+    testonly = True,
+    srcs = ["emit_epoch_validation.cc"],
+    copts = _CXXOPTS,
+    data = [
+        "//lib/architectures/gpt-oss:implementation",
+        "//lib/architectures/qwen2:implementation",
+        "//lib/architectures/qwen2vl:implementation",
+        "//lib/architectures/qwen3vl:implementation",
+        "//lib/platforms/amdgpu/gfx11/projection:direct_f32_implementation",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+        "//lib/architectures/flint:implementation",
+        "//lib/architectures/llama:implementation",
+        "//lib/architectures/qwen35:implementation",
+        "//lib/architectures/qwen35moe:implementation",
+        "//lib/architectures/qwen3:implementation",
+        "//lib/architectures/phi3:implementation",
+        "//lib/architectures/smollm3:implementation",
+        "//lib/architectures/mistral3:implementation",
+        "//lib/architectures/minicpm3:implementation",
+        "//lib/architectures/mellum:implementation",
+        "//lib/architectures/muse-glimmer:implementation",
+        "//lib/architectures/laguna:implementation",
+        "//lib/architectures/gemma3:implementation",
+        "//lib/platforms/amdgpu/gfx11:targets",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h512_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h128_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+    ],
+    deps = [
+        "//lib/loom_port:gguf_model_builder",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+cc_binary(
+    name = "emit_attention_gate_layers",
+    testonly = True,
+    srcs = ["emit_attention_gate_layers.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/architectures/laguna:layer_fixture",
+        "//lib/architectures/qwen35moe:block_fixture",
+        "//lib/architectures/lfm3:layer_fixture",
+        "//lib/architectures/spark2_5:layer_fixture",
+        "//lib/platforms/amdgpu/gfx11/projection:direct_f32_implementation",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+        "//lib/platforms/amdgpu/gfx11:targets",
+    ],
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+cc_test(
+    name = "linked_config_test",
+    size = "large",
+    srcs = ["linked_config_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/architectures/smollm3:implementation",
+        "//lib/architectures/smollm3:implementation_text",
+        "//lib/architectures/gemma4:implementation",
+        "//lib/architectures/gemma4:implementation_text",
+        "//lib/architectures/gpt-oss:implementation",
+        "//lib/architectures/gpt-oss:implementation_text",
+        "//lib/architectures/minicpm3:implementation",
+        "//lib/architectures/minicpm3:implementation_text",
+        "//lib/architectures/qwen2vl:implementation",
+        "//lib/architectures/qwen2vl:implementation_text",
+        "//lib/architectures/qwen3vl:implementation",
+        "//lib/architectures/qwen3vl:implementation_text",
+        "//lib/architectures/muse-glimmer:implementation",
+        "//lib/architectures/muse-glimmer:implementation_text",
+        "//lib/architectures/flint:implementation",
+        "//lib/architectures/flint:implementation_text",
+        "//lib/architectures/mellum:implementation",
+        "//lib/architectures/mellum:implementation_text",
+        "//lib/architectures/laguna:implementation",
+        "//lib/architectures/laguna:implementation_text",
+        "//lib/architectures/phi3:implementation",
+        "//lib/architectures/phi3:implementation_text",
+        "//lib/architectures/lfm2:implementation",
+        "//lib/architectures/lfm2:implementation_text",
+        "//lib/architectures/lfm2moe:implementation",
+        "//lib/architectures/lfm2moe:implementation_text",
+        "//lib/architectures/spark2_5:implementation",
+        "//lib/architectures/spark2_5:implementation_text",
+        "//lib/architectures/lfm3:implementation",
+        "//lib/architectures/lfm3:implementation_text",
+        "//lib/architectures/qwen2:implementation",
+        "//lib/architectures/qwen2:implementation_text",
+        "//lib/architectures/mistral3:implementation",
+        "//lib/architectures/mistral3:implementation_text",
+        "//lib/architectures/qwen3moe:implementation",
+        "//lib/architectures/qwen3moe:implementation_text",
+        "//lib/architectures/llama:implementation",
+        "//lib/architectures/llama:implementation_text",
+        "//lib/architectures/gemma3:implementation",
+        "//lib/architectures/gemma3:implementation_text",
+        "//lib/architectures/inkling2_loop:implementation",
+        "//lib/architectures/inkling2_loop:implementation_text",
+        "//lib/platforms/amdgpu/gfx11:attention_paged16_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_paged16_implementation_text",
+        "//lib/platforms/amdgpu/gfx11/experts:inkling2_implementation",
+        "//lib/platforms/amdgpu/gfx11/experts:inkling2_implementation_text",
+        "//lib/architectures/qwen3:implementation",
+        "//lib/architectures/qwen3:implementation_text",
+        "//lib/architectures/qwen3:layer_fixture",
+        "//lib/platforms/amdgpu/gfx11:attention_h128_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_decode_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h128_implementation_text",
+        "//lib/programs/decoder:attention_gqa2.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h128_rows.loom",
+        "//lib/architectures/qwen35:implementation",
+        "//lib/architectures/qwen35:implementation_text",
+        "//lib/platforms/amdgpu/gfx11:targets",
+        "//lib/platforms/amdgpu/gfx11:targets_gfx1151",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h512_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_config.loom",
+        "//lib/platforms/amdgpu/gfx11:attention_h256_schedule.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:direct_f32_implementation",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation",
+        "//lib/platforms/amdgpu/gfx11/projection:implementation_text",
+        "//lib/platforms/amdgpu/gfx11/projection:q4k.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:q6k.loom",
+        "//lib/platforms/amdgpu/gfx11/projection:gated_q4k.loom",
+        "//lib/programs/ffn:gate_up",
+        "//lib/programs/ffn:gate_up_text",
+        "//lib/programs/ffn:matrix_gate_up",
+        "//lib/programs/ffn:matrix_gate_up_text",
+        "//lib/programs/projection:packed",
+        "//lib/programs/projection:packed_text",
+        "//lib/programs/projection:matrix",
+        "//lib/programs/projection:matrix_text",
+        "//lib/programs/projection:prepared_rows",
+        "//lib/programs/projection:prepared_rows_text",
+    ],
+    linkstatic = True,
+    shard_count = 8,
+    deps = [
+        ":gemma3_fixture",
+        ":lfm3_fixture",
+        ":mellum_fixture",
+        ":laguna_fixture",
+        "//tools/model/testing:inkling2_fixture",
+        "//tools/model/testing:smollm3_fixture",
+        "//tools/model:model_descriptor",
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:gguf_model_builder",
+        "//lib/loom_port:configuration_fixture",
+        ":qwen2_fixture",
+        ":phi3_fixture",
+        ":qwen3_fixture",
+        "//lib/loom_port:native_linking",
+        "//lib/loom_port:schedule_router",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c:interop",
+        "@hrx_system//loom/src/loom/ops/buffer",
+        "@hrx_system//loom/src/loom/ops/command",
+        "@hrx_system//loom/src/loom/ops/index",
+        "@hrx_system//loom/src/loom/ops/kernel",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+        "@hrx_system//loom/binding/c/target/cmd",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+iree_cc_library(
+    name = "phi3_fixture",
+    testonly = True,
+    hdrs = ["phi3_fixture.h"],
+    visibility = ["//visibility:public"],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+cc_test(
+    name = "padded_attention_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["padded_attention_test.cc"],
+    copts = ["-std=c++17"],
+    data = [
+        "//lib/platforms/amdgpu/gfx11:attention_h512_implementation",
+        "//lib/platforms/amdgpu/gfx11:targets",
+        "//lib/platforms/amdgpu/gfx11:wmma_abi",
+        "//lib/serving:ordinary_prepare.loom",
+        "//lib/programs/decoder:padded_attention.loom",
+        "//lib/programs/decoder:padded_attention",
+        "//lib/programs/decoder:padded_attention_text",
+        "//lib/platforms/amdgpu/gfx11:attention_paged16_implementation",
+        "//lib/platforms/amdgpu/gfx11:attention_paged16_implementation_text",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:padded_attention",
+        "//lib/loom_port:native_linking",
+        "//lib/loom_port:token_policy",
+        "//lib/loom_port/testing:prepare_vm",
+        "//tools/model:gguf_catalog",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/vm",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+    ],
+)
+
+exports_files(["mellum_configuration_test.cc"])
+
+iree_cc_library(
+    name = "mellum_fixture",
+    testonly = True,
+    hdrs = ["mellum_fixture.h"],
+    visibility = ["//visibility:public"],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+iree_cc_library(
+    name = "lfm2moe_fixture",
+    testonly = True,
+    hdrs = ["lfm2moe_fixture.h"],
+    visibility = ["//lib/architectures/lfm2moe:__pkg__"],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+cc_test(
+    name = "lfm2moe_configuration_test",
+    srcs = ["lfm2moe_configuration_test.cc"],
+    cxxopts = _CXXOPTS,
+    linkstatic = True,
+    deps = [
+        ":platform_fixture",
+        ":lfm2moe_fixture",
+        "//lib/loom_port:configuration",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+exports_files(["laguna_configuration_test.cc"])
+
+iree_cc_library(
+    name = "laguna_fixture",
+    testonly = True,
+    hdrs = ["laguna_fixture.h"],
+    visibility = ["//visibility:public"],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+iree_cc_library(
+    name = "flint_fixture",
+    testonly = True,
+    hdrs = ["flint_fixture.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/architectures/flint:__pkg__",
+    ],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+exports_files(["muse_glimmer_configuration_test.cc"])
+
+cc_test(
+    name = "d1_configuration_test",
+    size = "small",
+    srcs = ["d1_configuration_test.cc"],
+    copts = _CXXOPTS,
+    linkstatic = True,
+    deps = [
+        ":platform_fixture",
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:gguf_numerical_builder",
+        "//tools/model/testing:d1_fixture",
+        "@googletest//:gtest_main",
+    ],
+)
+
+exports_files(
+    ["gptoss_configuration_test.cc"],
+    visibility = ["//lib/loom_port:__pkg__"],
+)
+
+iree_cc_library(
+    name = "gptoss_fixture",
+    testonly = True,
+    hdrs = ["gptoss_fixture.h"],
+    cxxopts = _CXXOPTS,
+    visibility = [
+        "//lib/loom_port:__pkg__",
+        "//lib/architectures/gpt-oss:__pkg__",
+    ],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+iree_cc_library(
+    name = "gemma4_fixture",
+    testonly = True,
+    hdrs = ["gemma4_fixture.h"],
+    visibility = [
+        "//lib/architectures/gemma4:__pkg__",
+    ],
+    deps = ["//tools/model:model_descriptor"],
+)
+
+cc_test(
+    name = "gemma4_configuration_test",
+    srcs = ["gemma4_configuration_test.cc"],
+    cxxopts = _CXXOPTS,
+    linkstatic = True,
+    deps = [
+        ":platform_fixture",
+        ":gemma4_fixture",
+        "//lib/loom_port:architecture_selection",
+        "//lib/loom_port:architecture_types",
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:gguf_model_builder",
+        "//tools/model:model_descriptor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+native_registry(
+    name = "decode_fixture_registry",
+    entries = [
+        DECODE_ENTRY,
+        DEFAULT_ENTRY,
+    ],
+)
+
+cc_test(
+    name = "ordinary_decode_registry_test",
+    size = "small",
+    srcs = [
+        "ordinary_decode_registry_test.cc",
+        "assembly_registry.cc",
+        "assembly_registry.h",
+    ],
+    copts = [
+        "-std=c++17",
+        "-include",
+        "lib/loom_port/testing/assembly_registry.h",
+    ],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:architecture_selection",
+        "//lib/loom_port:architecture_types",
+        "//lib/serving:library_resources",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "token_conventions_test",
+    srcs = ["token_conventions_test.cc"],
+    copts = _CXXOPTS,
+    data = ["//lib/serving:export_products"],
+    linkstatic = True,
+    deps = [
+        "//lib/loom_port:chat_policy",
+        "//lib/text/serve:template_analysis",
+        "//lib/loom_port:architecture_selection",
+        "//lib/loom_port:token_policy",
+        "//tools/model:text_metadata",
+        "@googletest//:gtest_main",
+        "@hrx_system//runtime/src/iree/tokenizer",
+        "@hrx_system//runtime/src/iree/tokenizer/format/huggingface:tokenizer_json",
+    ],
+)
+
+exports_files(["rotary_frequency_fixtures.cc"])
+
+iree_cc_library(
+    name = "platform_fixture",
+    testonly = True,
+    srcs = ["platform_fixture.cc"],
+    hdrs = [
+        "platform_fixture.h",
+        "publication_fixture.h",
+    ],
+    cxxopts = _CXXOPTS,
+    data = ["//lib/serving:export_products"],
+    visibility = ["//lib/loom_port:__pkg__"],
+    deps = [
+        "//lib/loom_port:architecture_selection",
+        "//lib/loom_port:configuration",
+        "//lib/loom_port:native_linking",
+        "//lib/loom_port:prefill_audit",
+        "//lib/loom_port:gguf_numerical_builder",
+        "//lib/loom_port:schedule_router",
+        "//tools/model:model_descriptor",
+        "@hrx_system//loom/binding/c:loomc",
+        "@hrx_system//loom/binding/c/target/amdgpu",
+        "@googletest//:gtest",
+    ],
+)
+
+exports_files(["schedule_router_test.cc"])

@@ -1,0 +1,51 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Private provider limits for the existing T<=512, E=5120, F=17408 fixture.
+// The configured numerical closure includes Q8_0 even though these anchors
+// select Q4_K gate/up/down. Resolve its original required bounds without
+// changing the selected formats or the generated arithmetic expectations.
+config.def @ggml.linear_q8_0_q8_1_x4.token_capacity = 512 : %value: index where [range(%value, 1, 2048)]
+
+config.def @ggml.linear_q8_0_q8_1_x4.output_capacity = 17408 : %value: index where [range(%value, 1, 262144)]
+
+// Q5_0 is also unused; match Producer's minimal unobserved-format bounds.
+config.def @ggml.linear_q5_0_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q5_0_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_q4_0_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q4_0_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_q4_1_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q4_1_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_iq4_xs_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_iq4_xs_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_iq4_nl_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_iq4_nl_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_iq3_s_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_iq3_s_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_q5_1_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q5_1_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_iq2_s_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_iq2_s_q8_1_x4.output_capacity = 1 : index
+
+config.def @ggml.linear_q3k_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q3k_q8_1_x4.output_capacity = 1 : index
+
+// Unselected Q1 route retained by generic projection composition.
+config.def @ggml.linear_q1_0_q8_1_x4.token_capacity = 512 : index
+
+config.def @ggml.linear_q1_0_q8_1_x4.output_capacity = 1 : index

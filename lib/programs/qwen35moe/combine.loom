@@ -1,0 +1,96 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+config.decl @loom_port.model.hidden_size : index
+
+func.decl @llm.decoder.active_row(%row: index, %rows: index, %count: buffer) -> (i1)
+
+// Exact elementwise alias of routed is permitted after routing has completed.
+kernel.def @loom_port.qwen35moe.combine(%rows0: index) {
+  %rows = index.assume %rows0 [range(%rows0, 1, 512)] : index
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%one, %rows, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%count: buffer, %logits: buffer, %shared: buffer, %routed: buffer) {
+  %width = config.get @loom_port.model.hidden_size : index
+  %rows = kernel.workgroup.count<y> : index
+  %row0 = kernel.workgroup.id<y> : index
+  %row = index.assume %row0 [range(%row0, 0, 511), lt(%row0, %rows)] : index
+  %active = func.call @llm.decoder.active_row(%row, %rows, %count) : (index, index, buffer) -> (i1)
+  scf.if %active {
+    %origin = index.constant 0 : offset
+    %z = buffer.view %logits[%origin] : buffer -> view<[%rows]xf32>
+    %s = buffer.view %shared[%origin] : buffer -> view<[%rows]x[%width]xf32>
+    %r = buffer.view %routed[%origin] : buffer -> view<[%rows]x[%width]xf32>
+    %logit = view.load %z[%row] : view<[%rows]xf32> -> f32
+    %zero = scalar.constant 0.0 : f32
+    %one = scalar.constant 1.0 : f32
+    %negative = scalar.subf %zero, %logit : f32
+    %ex = scalar.expf<afn> %negative : f32
+    %denom = scalar.addf %one, %ex : f32
+    %prob = scalar.divf %one, %denom : f32
+    %lane = kernel.workitem.id<x> : index
+    %step = index.constant 256 : index
+    scf.for %channel = [%lane to %width step %step] {
+      %sv = view.load %s[%row, %channel] : view<[%rows]x[%width]xf32> -> f32
+      %rv = view.load %r[%row, %channel] : view<[%rows]x[%width]xf32> -> f32
+      %merged = scalar.fmaf %prob, %sv, %rv : f32
+      view.store %merged, %r[%row, %channel] : f32, view<[%rows]x[%width]xf32>
+    }
+  }
+  kernel.return
+}
+
+// The shared expert gate is a single output at decode. Load and multiply its
+// independent products cooperatively, then preserve the original ordered sum.
+kernel.def @loom_port.qwen35moe.shared_gate_h2048() {
+  %one = index.constant 1 : index
+  %threads = index.constant 32 : index
+  kernel.launch.config workgroups(%one, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%count: buffer, %input: buffer, %weight: buffer, %output: buffer) {
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %chunk = index.constant 16 : index
+  %stride = index.constant 512 : index
+  %width = index.constant 2048 : index
+  %origin = index.constant 0 : offset
+  %zero_f = scalar.constant 0.0 : f32
+  %thread = kernel.workitem.id<x> : index
+  %lane = index.assume %thread [range(%thread, 0, 31)] : index
+  %leader = index.cmp eq, %lane, %zero : index
+  %live = func.call @llm.decoder.active_row(%zero, %one, %count) : (index, index, buffer) -> (i1)
+  %result = buffer.view %output[%origin] : buffer -> view<1xf32>
+  scf.if %live {
+    %bytes = index.constant 8192 : offset
+    %storage = buffer.alloca<workgroup> align(16) %bytes : buffer
+    %products = buffer.view %storage[%origin] : buffer -> view<2048xf32>
+    %activations = buffer.view %input[%origin] : buffer -> view<2048xf32>
+    %weights = buffer.view %weight[%origin] : buffer -> view<2048xf32>
+    %start = index.mul %lane, %chunk : index
+    scf.for %k0 = [%start to %width step %stride] {
+      %k = index.assume %k0 [range(%k0, 0, 2032), multiple_of(%k0, 16)] : index
+      %x = vector.load %activations[%k] : view<2048xf32> -> vector<16xf32>
+      %w = vector.load %weights[%k] : view<2048xf32> -> vector<16xf32>
+      %value = vector.mulf %x, %w : vector<16xf32>
+      vector.store %value, %products[%k] : vector<16xf32>, view<2048xf32>
+    }
+    kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+    scf.if %leader {
+      %logit = scf.for %j0 = [%zero to %width step %chunk](%acc = %zero_f : f32) -> (f32) {
+        %j = index.assume %j0 [range(%j0, 0, 2032), multiple_of(%j0, 16)] : index
+        %vector = vector.load %products[%j] : view<2048xf32> -> vector<16xf32>
+        %sum = scf.for %i = [%zero to %chunk step %one](%subtotal = %acc : f32) -> (f32) unroll {
+          %product = vector.extract %vector[%i] : vector<16xf32> -> f32
+          %next = scalar.addf %subtotal, %product : f32
+          scf.yield %next : f32
+        }
+        scf.yield %sum : f32
+      }
+      view.store %logit, %result[%zero] : f32, view<1xf32>
+    }
+  } else {
+    scf.if %leader {
+      view.store %zero_f, %result[%zero] : f32, view<1xf32>
+    }
+  }
+  kernel.return
+}

@@ -1,0 +1,47 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+load("@hrx_system//loom/build_tools/bazel:loom_library.bzl", "loom_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(glob(["*.loom"]))
+
+exports_files(["asymmetric_window.loom"])
+
+filegroup(
+    name = "all_sources",
+    srcs = glob(
+        ["*.loom"],
+        exclude = [
+            "adjacent_native.loom",
+            "adjacent_prepare.loom",
+            "adjacent_rotary.loom",
+            "asymmetric_window.loom",
+            "materialized_pv.loom",
+        ],
+    ),
+)
+
+filegroup(
+    name = "factored_rows_sources",
+    srcs = [
+        "factored_rows.loom",
+        "factored_qk.loom",
+    ],
+)
+
+loom_library(
+    name = "kv_position",
+    srcs = ["kv_position.loom"],
+)
+
+loom_library(
+    name = "core",
+    srcs = ["core.loom"],
+    deps = [":kv_position"],
+)
+
+loom_library(
+    name = "descriptor",
+    srcs = ["descriptor.loom"],
+)

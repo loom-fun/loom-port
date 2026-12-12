@@ -1,0 +1,184 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+// Store the canonical packed Q4_K projection through integer WMMA. Each
+// physical wave owns a 16x16 output tile and evaluates the incumbent's 32
+// virtual lanes before storing FP32 in the same reduction order.
+
+target.decl @llm.platform.target.wave32
+
+func.decl @ggml_q4k_chunk(%weight: buffer, %row_origin: offset, %block: index, %group: index, %half: index) -> (vector<16xi8>, f32, f32)
+
+template.decl @llm.platform.mma.i8_i32x8.q4_half_group(%input: vector<16xi8>, %weight: vector<16xi8>, %accumulator: vector<8xi32>) -> (vector<8xi32>)
+
+template.decl @llm.platform.projection.m256_enabled() -> (i1)
+
+kernel.decl @llm.projection.q8_bulk_p1_q12(%rows: index, %width: index, %columns: index) launch(%capacity: index, %input_width: index, %output_width: index, %count: buffer, %packed: buffer, %weight: buffer, %output: buffer)
+
+template.decl @llm.platform.projection.packed_q4_prefill(%rows: index, %width: index, %columns: index, %bytes: index, %count: buffer, %packed: buffer, %weight: view<[%bytes]xi8>, %output: buffer)
+
+kernel.def target(@llm.platform.target.wave32) @llm.platform.projection.q4k_packed_m256(%m: index, %k: index, %n: index) {
+  %one = index.constant 1 : index
+  %tile = index.constant 16 : index
+  %threads = index.constant 512 : index
+  %mt = index.constant 256 : index
+  %gm = index.div %m, %mt : index
+  %gn = index.div %n, %tile : index
+  kernel.launch.config workgroups(%gn, %gm, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%m0: index, %k0: index, %n0: index, %q8_input: buffer, %weight: buffer, %output: buffer) {
+  %m = index.assume %m0 [range(%m0, 256, 512), multiple_of(%m0, 256)] : index
+  %k = index.assume %k0 [range(%k0, 512, 1536), multiple_of(%k0, 512)] : index
+  %n = index.assume %n0 [range(%n0, 1024, 1280), multiple_of(%n0, 128)] : index
+  %zero = index.constant 0 : index
+  %one = index.constant 1 : index
+  %two = index.constant 2 : index
+  %four = index.constant 4 : index
+  %eight = index.constant 8 : index
+  %sixteen = index.constant 16 : index
+  %c32 = index.constant 32 : index
+  %subgroup_size = target.subgroup.size : index
+  %shuffle_width = index.cast %subgroup_size : index to i32
+  %c128 = index.constant 128 : index
+  %c256 = index.constant 256 : index
+  %bytes = index.constant 144 : offset
+  %payload = index.constant 16 : offset
+  %origin = index.constant 0 : offset
+  %lane = kernel.subgroup.lane.id : index
+  %wave = kernel.subgroup.id : index
+  %wg_x = kernel.workgroup.id<x> : index
+  %wg_y = kernel.workgroup.id<y> : index
+  %mt = index.constant 256 : index
+  %row_block = index.mul %wg_y, %mt : index
+  %row_start = index.madd %wave, %sixteen, %row_block : index
+  %col_start = index.mul %wg_x, %sixteen : index
+  %lane_lo0 = index.rem %lane, %sixteen : index
+  %lane_lo = index.assume %lane_lo0 [range(%lane_lo0, 0, 15)] : index
+  %lane_hi = index.div %lane, %sixteen : index
+  %column0 = index.add %col_start, %lane_lo : index
+  %column = index.assume %column0 [lt(%column0, %n)] : index
+  %matrix_row0 = index.add %row_start, %lane_lo : index
+  %matrix_row = index.assume %matrix_row0 [lt(%matrix_row0, %m)] : index
+  %blocks = index.div %k, %c256 : index
+  %iterations = index.div %blocks, %two : index
+  %weight_stride = index.scale %blocks, %bytes : index, offset -> offset
+  %weight_row = index.scale %column, %weight_stride : index, offset -> offset
+  %groups = index.div %k, %c128 : index
+  %q8_stride = index.scale %groups, %bytes : index, offset -> offset
+  %matrix_begin = index.scale %matrix_row, %q8_stride : index, offset -> offset
+  %empty = vector.splatf 0.0 : vector<8xf32>
+  %izero = vector.splati 0 : vector<8xi32>
+  %init = vector.fragment<init> %izero shape [%sixteen, %sixteen] : vector<8xi32>
+  %q8, %w, %y = buffer.assume.noalias %q8_input, %weight, %output : buffer, buffer, buffer
+  // The incumbent groups adjacent virtual lanes in its wave32 DPP reduction.
+  // Keep those FP32 additions in the same tree across the eight quads.
+  %last_quad, %last_pair_sum, %last_half_sum, %result = scf.for %virtual_group = [%zero to %eight step %one](%quad_carry = %empty : vector<8xf32>, %pair_carry = %empty : vector<8xf32>, %half_carry = %empty : vector<8xf32>, %total_carry = %empty : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>) {
+    %p0, %p1, %p2, %p3 = scf.for %relative = [%zero to %four step %one](%a0 = %empty : vector<8xf32>, %a1 = %empty : vector<8xf32>, %a2 = %empty : vector<8xf32>, %a3 = %empty : vector<8xf32>) -> (vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>) unroll {
+      %virtual0 = index.madd %virtual_group, %four, %relative : index
+      %virtual = index.assume %virtual0 [range(%virtual0, 0, 31)] : index
+      %block_slot = index.div %virtual, %sixteen : index
+      %q8_slot = index.div %virtual, %eight : index
+      %half = index.rem %virtual, %two : index
+      %group0 = index.div %virtual, %two : index
+      %group = index.rem %group0, %eight : index
+      %inner = index.rem %group0, %four : index
+      %word_begin = index.mul %inner, %eight : index
+      %half_add = index.mul %half, %four : index
+      %wi = index.add %word_begin, %half_add : index
+      %acc = scf.for %iteration = [%zero to %iterations step %one](%previous = %empty : vector<8xf32>) -> (vector<8xf32>) {
+        %block0 = index.madd %iteration, %two, %block_slot : index
+        %block = index.assume %block0 [lt(%block0, %blocks)] : index
+        %q8_group = index.madd %iteration, %four, %q8_slot : index
+        %codes, %weight_d, %minimum = func.call @ggml_q4k_chunk(%w, %weight_row, %block, %group, %half) : (buffer, offset, index, index, index) -> (vector<16xi8>, f32, f32)
+        %add = index.scale %q8_group, %bytes : index, offset -> offset
+        %begin = index.add %matrix_begin, %add : offset
+        %lane_ds = buffer.view %q8[%begin] : buffer -> view<4xi32>
+        %lane_ds_word = view.load %lane_ds[%inner] : view<4xi32> -> i32
+        %values_begin = index.add %begin, %payload : offset
+        %words = buffer.view %q8[%values_begin] : buffer -> view<32xi32>
+        %packed = vector.load %words[%wi] : view<32xi32> -> vector<4xi32>
+        %values = vector.bitcast %packed : vector<4xi32> to vector<16xi8>
+        %integer = template.apply<@llm.platform.mma.i8_i32x8.q4_half_group>(%values, %codes, %init) : (vector<16xi8>, vector<16xi8>, vector<8xi32>) -> (vector<8xi32>)
+        %next = scf.for %slot = [%zero to %eight step %one](%sofar = %previous : vector<8xf32>) -> (vector<8xf32>) unroll schedule(linear) {
+          %offset = index.madd %slot, %two, %lane_hi : index
+          %source_lane = index.cast %offset : index to i32
+          %ds_word, %source_valid = kernel.subgroup.shuffle<index> %lane_ds_word, %source_lane, %shuffle_width : i32, i32, i32
+          %shift = scalar.constant 16 : i32
+          %ds_high = scalar.shrui %ds_word, %shift : i32
+          %qd_bits = scalar.trunci %ds_word : i32 to i16
+          %qs_bits = scalar.trunci %ds_high : i32 to i16
+          %qd16 = scalar.bitcast %qd_bits : i16 to f16
+          %qs16 = scalar.bitcast %qs_bits : i16 to f16
+          %qd = scalar.extf %qd16 : f16 to f32
+          %qs = scalar.extf %qs16 : f16 to f32
+          %dot32 = vector.extract %integer[%slot] : vector<8xi32> -> i32
+          %dot = scalar.sitofp %dot32 : i32 to f32
+          %scale = scalar.mulf<reassoc|nnan|ninf|nsz> %qd, %weight_d : f32
+          %scaled = scalar.mulf<reassoc|nnan|ninf|nsz> %scale, %dot : f32
+          %half_factor = scalar.constant 0.5 : f32
+          %half_sum = scalar.mulf<reassoc|nnan|ninf|nsz> %qs, %half_factor : f32
+          %correction = scalar.mulf<reassoc|nnan|ninf|nsz> %minimum, %half_sum : f32
+          %contribution = scalar.subf<reassoc|nnan|ninf|nsz> %scaled, %correction : f32
+          %prior = vector.extract %sofar[%slot] : vector<8xf32> -> f32
+          %sum = scalar.addf<reassoc|nnan|ninf|nsz> %prior, %contribution : f32
+          %update = vector.insert %sum into %sofar[%slot] : f32, vector<8xf32>
+          scf.yield %update : vector<8xf32>
+        }
+        scf.yield %next : vector<8xf32>
+      }
+      %i0 = index.constant 0 : index
+      %is0 = index.cmp eq, %relative, %i0 : index
+      %v0 = scf.select %is0, %acc, %a0 : vector<8xf32>
+      %i1 = index.constant 1 : index
+      %is1 = index.cmp eq, %relative, %i1 : index
+      %v1 = scf.select %is1, %acc, %a1 : vector<8xf32>
+      %i2 = index.constant 2 : index
+      %is2 = index.cmp eq, %relative, %i2 : index
+      %v2 = scf.select %is2, %acc, %a2 : vector<8xf32>
+      %i3 = index.constant 3 : index
+      %is3 = index.cmp eq, %relative, %i3 : index
+      %v3 = scf.select %is3, %acc, %a3 : vector<8xf32>
+      scf.yield %v0, %v1, %v2, %v3 : vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>
+    }
+
+    %pair01 = vector.addf %p0, %p1 : vector<8xf32>
+    %pair23 = vector.addf %p2, %p3 : vector<8xf32>
+    %quad = vector.addf %pair01, %pair23 : vector<8xf32>
+
+    %odd = index.rem %virtual_group, %two : index
+    %even_group = index.cmp eq, %odd, %zero : index
+    %mid = index.rem %virtual_group, %four : index
+    %first_pair = index.cmp ult, %mid, %two : index
+    %first_half = index.cmp ult, %virtual_group, %four : index
+    %pair = vector.addf %quad_carry, %quad : vector<8xf32>
+    %half_sum = vector.addf %pair_carry, %pair : vector<8xf32>
+    %total = vector.addf %half_carry, %half_sum : vector<8xf32>
+    %next0 = scf.select %even_group, %quad, %quad_carry : vector<8xf32>
+    %not_even = index.cmp ne, %odd, %zero : index
+    %last_pair = index.cmp uge, %mid, %two : index
+    %update_pair = scalar.andi %not_even, %first_pair : i1
+    %mid_ready = scalar.andi %not_even, %last_pair : i1
+    %update_half = scalar.andi %mid_ready, %first_half : i1
+    %next1 = scf.select %update_pair, %pair, %pair_carry : vector<8xf32>
+    %next2 = scf.select %update_half, %half_sum, %half_carry : vector<8xf32>
+    scf.yield %next0, %next1, %next2, %total : vector<8xf32>, vector<8xf32>, vector<8xf32>, vector<8xf32>
+  }
+  %out = buffer.view %y[%origin] : buffer -> view<[%m]x[%n]xf32>
+  %row_end = index.add %row_start, %sixteen : index
+  %col_end = index.add %col_start, %sixteen : index
+  %row_fits = index.cmp ule, %row_end, %m : index
+  %col_fits = index.cmp ule, %col_end, %n : index
+  %fits = scalar.andi %row_fits, %col_fits : i1
+  scf.if %fits {
+    vector.fragment.store<result> %result, %out[%row_start, %col_start] shape [%sixteen, %sixteen] : vector<8xf32>, view<[%m]x[%n]xf32>
+  }
+  kernel.return
+}
+
+template.def<@llm.platform.projection.packed_q4_prefill> priority(20) @llm_gfx11_projection_packed_q4_prefill(%rows: index, %width: index, %columns: index, %bytes: index, %count: buffer, %packed: buffer, %weight: view<[%bytes]xi8>, %output: buffer) where [eq(%rows, 512), range(%width, 512, 1536), multiple_of(%width, 512), range(%columns, 1024, 1280), multiple_of(%columns, 128)] {
+  %enabled = template.apply<@llm.platform.projection.m256_enabled>() : () -> (i1)
+  scf.if %enabled {
+    kernel.launch @llm.platform.projection.q4k_packed_m256[%rows, %width, %columns](%rows, %width, %columns, %packed, %weight, %output) : [index, index, index](index, index, index, buffer, view<[%bytes]xi8>, buffer)
+  } else {
+    kernel.launch @llm.projection.q8_bulk_p1_q12[%rows, %width, %columns](%rows, %width, %columns, %count, %packed, %weight, %output) : [index, index, index](index, index, index, buffer, buffer, view<[%bytes]xi8>, buffer)
+  }
+  template.return
+}

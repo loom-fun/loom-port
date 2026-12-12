@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>loom-port v0.2.0 incoming</title>
+  <title>loom-port v0.2.0</title>
   <style>
     :root { color-scheme: light dark; }
     body { margin: 0; font: 1rem/1.6 system-ui, sans-serif; }
@@ -17,10 +17,14 @@
 <body>
   <main>
     <img class="logo" src="assets/logo.svg" alt="Loom Port logo">
-    <h1>loom-port v0.2.0 incoming</h1>
-    <p>A native C++ and Loom converter for local GGUF models is coming in v0.2.0.
-      The existing Python release remains available with
-      <code>pip install loom-port==0.1.0</code>.</p>
+    <h1>loom-port v0.2.0</h1>
+    <p>Loom Port exports local GGUF checkpoints to Loom bytecode and serving packages.
+      Install the Linux wheel with <code>pip install loom-port</code> once v0.2.0 is published.
+      The previous Python release remains available with <code>pip install loom-port==0.1.0</code>.</p>
+    <pre>loom-port --version
+loom-model-inspect --version
+loom-model-inspect --gguf=model.gguf
+loom-port --gguf=model.gguf --platform=auto --output=model.loombc</pre>
     <img class="banner" src="assets/loom-port.png" alt="Loom Port banner">
     <nav aria-label="Project links">
       <a href="https://github.com/loom-fun/loom-port">GitHub repository</a>

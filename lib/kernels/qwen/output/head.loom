@@ -1,0 +1,109 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+template.decl @llm.projection.pack_input(%policy: index, %launch_rows: index, %row_capacity: index, %input_width: index, %row_origin: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %input: buffer, %packed: buffer)
+
+template.decl @llm.projection.project_packed(%policy: index, %weight_tag: index, %launch_rows: index, %row_capacity: index, %input_width: index, %output_width: index, %weight_bytes: index, %row_origin: index, %fixed_count: i32, %count_origin: offset, %count: buffer, %packed: buffer, %weight: view<[%weight_bytes]xi8>, %output: buffer)
+
+config.decl @loom_port.model.tie_word_embeddings : index
+
+config.decl @qwen.model.argmax_partial_row_bytes : index
+
+config.decl @qwen.model.logits_row_bytes : index
+
+config.decl @loom_port.model.output_weight_bytes : index
+
+config.decl @qwen.model.hidden_q8_row_bytes : index
+
+config.decl @loom_port.model.vocabulary_size : index
+
+// Copyright 2026 The IREE Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Curated ordinary Qwen0.8B closure from the legacy pipeline at0aed77a.
+config.decl @qwen.model.hidden_row_bytes : index
+
+config.decl @loom_port.model.hidden_size : index
+
+config.decl @loom_port.model.rms_epsilon : f32
+
+config.decl @ggml.linear_q6k_q8_1_x4.token_capacity : index
+
+config.decl @ggml.linear_q6k_q8_1_x4.output_capacity : index
+
+template.decl @qwen38.rmsnorm_f32.row(%input_row_count: index, %input_row: index, %output_origin: offset, %epsilon: f32, %input: buffer, %weight: buffer, %output: buffer)
+
+target.decl @llm.platform.target.wave32
+
+template.decl @qwen38.output.normalize_span(%ordinal_value: index, %epoch: buffer, %epsilon: f32, %input: buffer, %weight: buffer, %output: buffer)
+
+template.def<@qwen38.output.normalize_span> device @qwen38_output_normalize_span(%ordinal_value: index, %epoch: buffer, %epsilon: f32, %input: buffer, %weight: buffer, %output: buffer) {
+  %shape_hidden_row_bytes = config.get @qwen.model.hidden_row_bytes : index
+  %shape_hidden_size = config.get @loom_port.model.hidden_size : index
+  %ordinal = index.assume %ordinal_value [range(%ordinal_value, 0, 63)] : index
+  %zero_origin = index.constant 0 : offset
+  %selection_origin = index.constant 1292 : offset
+  %row_bytes = index.cast %shape_hidden_row_bytes : index to offset
+  %output_origin = index.scale %ordinal, %row_bytes : index, offset -> offset
+  %metadata = buffer.assume.memory_space<constant> %epoch : buffer
+  %header = buffer.view %metadata[%zero_origin] : buffer -> view<3xi32>
+  %count_word = view.load %header[2] : view<3xi32> -> i32
+  %count = index.cast %count_word : i32 to index
+  %active = index.cmp ult, %ordinal, %count : index
+  scf.if %active {
+    %selection = buffer.view %metadata[%selection_origin] : buffer -> view<64xi32>
+    %row_word = view.load %selection[%ordinal] : view<64xi32> -> i32
+    %row_value = index.cast %row_word : i32 to index
+    %row = index.assume %row_value [range(%row_value, 0, 511)] : index
+    %capacity = index.constant 512 : index
+    template.apply<@qwen38.rmsnorm_f32.row>(%capacity, %row, %output_origin, %epsilon, %input, %weight, %output) : (index, index, offset, f32, buffer, buffer, buffer)
+  } else {
+    %lane = kernel.workitem.id<x> : index
+    %threads = index.constant 256 : index
+    %hidden = config.get @loom_port.model.hidden_size : index
+    %zero = scalar.constant 0.0 : f32
+    %row = buffer.view %output[%output_origin] : buffer -> view<[%shape_hidden_size]xf32>
+    scf.for %element = [%lane to %hidden step %threads] {
+      view.store %zero, %row[%element] : f32, view<[%shape_hidden_size]xf32>
+    }
+  }
+  template.return
+}
+
+kernel.def target(@llm.platform.target.wave32) export("qwen38_output_normalize_spans") @qwen38_output_normalize_spans(%output_capacity: index) {
+  %outputs = index.assume %output_capacity [range(%output_capacity, 1, 64)] : index
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  kernel.launch.config workgroups(%outputs, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%epoch: buffer, %epsilon: f32, %input: buffer, %weight: buffer, %output: buffer) {
+  %ordinal = kernel.workgroup.id<x> : index
+  template.apply<@qwen38.output.normalize_span>(%ordinal, %epoch, %epsilon, %input, %weight, %output) : (index, buffer, f32, buffer, buffer, buffer)
+  kernel.return
+}
+
+kernel.decl @qwen38_greedy_argmax_partial_rows_f32(%token_count0$75: index, %output_size$76: index) launch(%token_count0$77: index, %output_size$78: index, %logits: buffer, %partial_logits: buffer, %partial_token_ids: buffer)
+
+kernel.decl @qwen38_greedy_argmax_reduce_rows_f32(%token_count0$82: index, %output_size$83: index) launch(%token_count0$84: index, %output_size$85: index, %partial_logits: buffer, %partial_token_ids: buffer, %token_ids: buffer)
+
+kernel.decl @ggml_quantize_q8_1_x4_f32(%rows$89: index, %width$90: index) launch(%rows$91: index, %width$92: index, %input: buffer, %output: buffer)
+
+kernel.decl @qwen08_publish_selected_ids(%output_capacity: index) launch(%epoch: buffer, %private_ids: buffer, %output: buffer)
+
+template.decl @ggml.quantize_q8_1_x4.local_row(%width: index, %input: buffer, %output: buffer)
+
+kernel.def target(@llm.platform.target.wave32) export("qwen38_output_normalize_q8") @qwen38_output_normalize_q8() {
+  %one = index.constant 1 : index
+  %threads = index.constant 256 : index
+  %width0 = config.get @loom_port.model.hidden_size : index
+  %width = index.assume %width0 [range(%width0, 128, 8192), multiple_of(%width0, 128)] : index
+  kernel.launch.config workgroups(%one, %one, %one) workgroup_size(%threads, %one, %one) : index
+} launch(%epoch: buffer, %epsilon: f32, %input: buffer, %weight: buffer, %output: buffer) {
+  %width0 = config.get @loom_port.model.hidden_size : index
+  %width = index.assume %width0 [range(%width0, 128, 8192), multiple_of(%width0, 128)] : index
+  %zero = index.constant 0 : index
+  %word = index.constant 4 : offset
+  %bytes = index.scale %width, %word : index, offset -> offset
+  %normalized = buffer.alloca<workgroup> align(16) %bytes : buffer
+  template.apply<@qwen38.output.normalize_span>(%zero, %epoch, %epsilon, %input, %weight, %normalized) : (index, buffer, f32, buffer, buffer, buffer)
+  kernel.barrier<workgroup> scope(workgroup) ordering(acq_rel)
+  template.apply<@ggml.quantize_q8_1_x4.local_row>(%width, %normalized, %output) : (index, buffer, buffer)
+  kernel.return
+}

@@ -1,0 +1,142 @@
+// Copyright 2026 AMD ROCm™ Software
+// SPDX-License-Identifier: MIT
+func.decl pure @llm.rmsnorm.singleton_width_supported(%width: index) -> (i1)
+
+kernel.decl @llm.decoder.rmsnorm_active(%C: index, %E: index) launch(%C0: index, %E0: index, %epsilon: f32, %count: buffer, %input: buffer, %gamma: buffer, %output: buffer)
+
+kernel.decl @llm.decoder.residual(%C: index, %E: index) launch(%E0: index, %count: buffer, %source: buffer, %residual: buffer)
+
+kernel.decl @llm.rmsnorm.post_add_scaled_f16(%capacity: index, %padded: index, %width: index) launch(%capacity_arg: index, %padded_arg: index, %width_arg: index, %epsilon: f32, %count: buffer, %delta: buffer, %post_gamma: buffer, %residual: buffer, %gamma: buffer, %scales: buffer, %output: buffer)
+
+kernel.decl @llm.rmsnorm.post_add_f32_singleton(%width: index) launch(%width_arg: index, %epsilon: f32, %validated_count: buffer, %delta: buffer, %post_gamma: buffer, %residual: buffer, %gamma: buffer, %output: buffer)
+
+func.decl pure @loom_port.gemma4.ffn_scaled_pair(%layer: index, %C: index, %P: index, %E: index) -> (i1)
+
+func.decl pure @llm.projection.matrix_output_rows(%C: index) -> (index)
+
+config.decl @loom_port.model.hidden_size : index
+
+config.decl @loom_port.attention.cache_capacity : index
+
+config.decl @loom_port.model.rms_epsilon : f32
+
+kernel.decl @loom_port.gemma4.validate_chunk(%C: index, %capacity: index) launch(%C0: index, %capacity0: index, %origin: offset, %count: buffer, %control: buffer, %checked_count: buffer, %checked_control: buffer)
+
+kernel.decl @gemma4_scale_rows(%C: index, %E: index) launch(%C0: index, %E0: index, %count: buffer, %scale: buffer, %residual: buffer)
+
+command.decl @loom_port.gemma4.attention(%layer: index, %C: index, %origin: offset) launch(%parameters: buffer, %normal: buffer, %count: buffer, %control: buffer, %map: buffer, %cache: buffer, %output: buffer)
+
+command.decl @loom_port.gemma4.ffn(%layer: index, %C: index) launch(%parameters: buffer, %residual: buffer, %count: buffer)
+
+command.decl @loom_port.gemma4.ffn_prepared(%layer: index, %C: index, %scaled: i1) launch(%parameters: buffer, %residual: buffer, %count: buffer, %normal: buffer, %scales: buffer)
+
+config.decl @gemma4.model.layer_input_width : index
+
+command.decl @loom_port.gemma4.ple_inject(%layer: index, %C: index) launch(%parameters: buffer, %residual: buffer, %count: buffer, %ple: buffer)
+
+// The caller owns the checked count and control produced by validate_chunk
+// for this row capacity and descriptor origin.
+command.decl @loom_port.gemma4.ple_project_layer(%layer: index, %C: index) launch(%parameters: buffer, %residual: buffer, %count: buffer, %ple: buffer, %projected: buffer)
+
+kernel.decl @llm.projection.singleton_post_add_scale_norm(%tokens: index, %width: index) launch(%rows: index, %width_arg: index, %projected: buffer, %post: buffer, %residual: buffer, %next: buffer, %normalized: buffer, %scale: buffer, %count: buffer, %epsilon: f32)
+
+command.def @loom_port.gemma4.layer_prepared(%layer: index, %C: index, %origin: offset, %use_prepared: i1, %publish_next: i1) launch(%parameters: buffer, %residual: buffer, %ce: buffer, %map: buffer, %cache: buffer, %cc: buffer, %ple: buffer, %prepared: buffer) where [range(%C, 1, 512)] {
+  %E = config.get @loom_port.model.hidden_size : index
+  %epsilon = config.get @loom_port.model.rms_epsilon : f32
+  %word = index.constant 4 : offset
+  %physical = func.call pure @llm.projection.matrix_output_rows(%C) : (index) -> (index)
+  %ne = index.mul %C, %E : index
+  %nb = index.scale %ne, %word : index, offset -> offset
+  %me = index.mul %physical, %E : index
+  %mb = index.scale %me, %word : index, offset -> offset
+  %normal = buffer.alloca<global> align(256) %nb : buffer
+  %mixed = buffer.alloca<global> align(256) %mb : buffer
+  %gamma = command.parameter %parameters, "blk.{}.attn_norm.weight"[%layer] : view<[%E]xf32>
+  %post_gamma = command.parameter %parameters, "blk.{}.post_attention_norm.weight"[%layer] : view<[%E]xf32>
+  %scale = command.parameter %parameters, "blk.{}.layer_output_scale.weight"[%layer] : view<1xf32>
+  %attention_input = scf.if %use_prepared -> (buffer) {
+    scf.yield %prepared : buffer
+  } else {
+    kernel.launch @llm.decoder.rmsnorm_active[%C, %E](%C, %E, %epsilon, %cc, %residual, %gamma, %normal) : [index, index](index, index, f32, buffer, buffer, view<[%E]xf32>, buffer)
+    scf.yield %normal : buffer
+  }
+  command.launch @loom_port.gemma4.attention[%layer, %C, %origin](%parameters, %attention_input, %cc, %ce, %map, %cache, %mixed) : [index, index, offset](buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  %scaled = func.call pure @loom_port.gemma4.ffn_scaled_pair(%layer, %C, %physical, %E) : (index, index, index, index) -> (i1)
+  scf.if %scaled {
+    %ffn_gamma = command.parameter %parameters, "blk.{}.ffn_norm.weight"[%layer] : view<[%E]xf32>
+    %half = index.constant 2 : offset
+    %eight = index.constant 8 : offset
+    %half_bytes = index.scale %me, %half : index, offset -> offset
+    %scale_bytes = index.scale %physical, %eight : index, offset -> offset
+    %half_rows = buffer.alloca<global> align(256) %half_bytes : buffer
+    %factors = buffer.alloca<global> align(256) %scale_bytes : buffer
+    kernel.launch @llm.rmsnorm.post_add_scaled_f16[%C, %physical, %E](%C, %physical, %E, %epsilon, %cc, %mixed, %post_gamma, %residual, %ffn_gamma, %factors, %half_rows) : [index, index, index](index, index, index, f32, buffer, buffer, view<[%E]xf32>, buffer, view<[%E]xf32>, buffer, buffer)
+    command.launch @loom_port.gemma4.ffn_prepared[%layer, %C, %scaled](%parameters, %residual, %cc, %half_rows, %factors) : [index, index, i1](buffer, buffer, buffer, buffer, buffer)
+  } else {
+    %one_row = index.constant 1 : index
+    %singleton = index.cmp eq, %C, %one_row : index
+    %matching_width = func.call pure @llm.rmsnorm.singleton_width_supported(%E) : (index) -> (i1)
+    %fused = scalar.andi %singleton, %matching_width : i1
+    scf.if %fused {
+      %ffn_gamma = command.parameter %parameters, "blk.{}.ffn_norm.weight"[%layer] : view<[%E]xf32>
+      // Attention has consumed the previous contents of the normal row.
+      kernel.launch @llm.rmsnorm.post_add_f32_singleton[%E](%E, %epsilon, %cc, %mixed, %post_gamma, %residual, %ffn_gamma, %normal) : [index](index, f32, buffer, buffer, view<[%E]xf32>, buffer, view<[%E]xf32>, buffer)
+      command.launch @loom_port.gemma4.ffn_prepared[%layer, %C, %scaled](%parameters, %residual, %cc, %normal, %normal) : [index, index, i1](buffer, buffer, buffer, buffer, buffer)
+    } else {
+      %post = buffer.alloca<global> align(256) %nb : buffer
+      kernel.launch @llm.decoder.rmsnorm_active[%C, %E](%C, %E, %epsilon, %cc, %mixed, %post_gamma, %post) : [index, index](index, index, f32, buffer, buffer, view<[%E]xf32>, buffer)
+      kernel.launch @llm.decoder.residual[%C, %E](%E, %cc, %post, %residual) : [index, index](index, buffer, buffer, buffer)
+      command.launch @loom_port.gemma4.ffn[%layer, %C](%parameters, %residual, %cc) : [index, index](buffer, buffer, buffer)
+    }
+  }
+  %P = config.get @gemma4.model.layer_input_width : index
+  %zero = index.constant 0 : index
+  %has_inputs = index.cmp ne, %P, %zero : index
+  scf.if %publish_next {
+    %one = index.constant 1 : index
+    %next = index.add %layer, %one : index
+    %projected = buffer.alloca<global> align(256) %mb : buffer
+    command.launch @loom_port.gemma4.ple_project_layer[%layer, %C](%parameters, %residual, %cc, %ple, %projected) : [index, index](buffer, buffer, buffer, buffer, buffer)
+    %ple_gamma = command.parameter %parameters, "blk.{}.post_norm.weight"[%layer] : view<[%E]xf32>
+    %next_gamma = command.parameter %parameters, "blk.{}.attn_norm.weight"[%next] : view<[%E]xf32>
+    kernel.launch @llm.projection.singleton_post_add_scale_norm[%C, %E](%C, %E, %projected, %ple_gamma, %residual, %next_gamma, %prepared, %scale, %cc, %epsilon) : [index, index](index, index, buffer, view<[%E]xf32>, buffer, view<[%E]xf32>, buffer, view<1xf32>, buffer, f32)
+  } else {
+    scf.if %has_inputs {
+      command.launch @loom_port.gemma4.ple_inject[%layer, %C](%parameters, %residual, %cc, %ple) : [index, index](buffer, buffer, buffer, buffer)
+    }
+    kernel.launch @gemma4_scale_rows[%C, %E](%C, %E, %cc, %scale, %residual) : [index, index](index, index, buffer, view<1xf32>, buffer)
+  }
+  command.return
+}
+
+command.def @loom_port.gemma4.layer_validated(%layer: index, %C: index, %origin: offset) launch(%parameters: buffer, %residual: buffer, %ce: buffer, %map: buffer, %cache: buffer, %cc: buffer, %ple: buffer) where [range(%C, 1, 512)] {
+  %ordinary = scalar.constant false : i1
+  command.launch @loom_port.gemma4.layer_prepared[%layer, %C, %origin, %ordinary, %ordinary](%parameters, %residual, %ce, %map, %cache, %cc, %ple, %residual) : [index, index, offset, i1, i1](buffer, buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+command.def @loom_port.gemma4.layer_with_inputs(%layer: index, %C: index, %origin: offset) launch(%parameters: buffer, %residual: buffer, %control: buffer, %map: buffer, %cache: buffer, %count: buffer, %ple: buffer) where [range(%C, 1, 512)] {
+  %capacity = config.get @loom_port.attention.cache_capacity : index
+  %packet = index.constant 20 : offset
+  %control_bytes = index.add %origin, %packet : offset
+  %count_bytes = index.constant 12 : offset
+  %cc = buffer.alloca<global> align(256) %count_bytes : buffer
+  %ce = buffer.alloca<global> align(256) %control_bytes : buffer
+  kernel.launch @loom_port.gemma4.validate_chunk[%C, %capacity](%C, %capacity, %origin, %count, %control, %cc, %ce) : [index, index](index, index, offset, buffer, buffer, buffer, buffer)
+  command.launch @loom_port.gemma4.layer_validated[%layer, %C, %origin](%parameters, %residual, %ce, %map, %cache, %cc, %ple) : [index, index, offset](buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
+
+template.decl @loom_port.gemma4.no_layer_inputs(%P: index)
+
+template.def<@loom_port.gemma4.no_layer_inputs> @loom_port_gemma4_no_layer_inputs(%P: index) where [eq(%P, 0)] {
+  template.return
+}
+
+// The routed-layer test entry has no per-layer input.
+command.def @loom_port.gemma4.layer(%layer: index, %C: index, %origin: offset) launch(%parameters: buffer, %residual: buffer, %control: buffer, %map: buffer, %cache: buffer, %count: buffer) {
+  %P = config.get @gemma4.model.layer_input_width : index
+  template.apply<@loom_port.gemma4.no_layer_inputs>(%P) : (index)
+  command.launch @loom_port.gemma4.layer_with_inputs[%layer, %C, %origin](%parameters, %residual, %control, %map, %cache, %count, %residual) : [index, index, offset](buffer, buffer, buffer, buffer, buffer, buffer, buffer)
+  command.return
+}
