@@ -1,6 +1,6 @@
 # Copyright 2026 AMD ROCm™ Software
 # SPDX-License-Identifier: MIT
-name: Freeze and archive loom-draft v0.1.0
+name: Freeze and archive loom-draft
 
 # Run once before starting v0.2.0 benchmarking on loom-draft:
 # 1. Tags every existing loom-draft/* model repo's current main commit with lp_0.1.0.
@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: draft-freeze-v01
+  group: draft-freeze
   cancel-in-progress: false
 
 jobs:
@@ -47,12 +47,12 @@ jobs:
           ONLY: ${{ inputs.only }}
         run: |
           mkdir -p "$RUNNER_TEMP/freeze"
-          "$RUNNER_TEMP/venv/bin/python" .github/scripts/draft_freeze_v01.py tag \
+          "$RUNNER_TEMP/venv/bin/python" .github/scripts/draft_freeze.py tag \
             --tag "${{ inputs.tag }}" \
             --only "$ONLY" \
             $DRY_RUN \
             -o "$RUNNER_TEMP/freeze/tag-report.json"
-      - name: Archive v0.1.0 cards and benchmark data
+      - name: Archive cards and benchmark data
         env:
           HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
@@ -60,7 +60,7 @@ jobs:
           ONLY: ${{ inputs.only }}
           DATASET: ${{ inputs.archive_dataset }}
         run: |
-          "$RUNNER_TEMP/venv/bin/python" .github/scripts/draft_freeze_v01.py archive \
+          "$RUNNER_TEMP/venv/bin/python" .github/scripts/draft_freeze.py archive \
             --revision "${{ inputs.tag }}" \
             $FALLBACK_MAIN \
             --only "$ONLY" \

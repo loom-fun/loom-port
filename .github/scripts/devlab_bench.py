@@ -11,7 +11,7 @@ and never deleting repositories).
 Subcommands:
   toolchain    Record binary + source hashes for a built v0.2.0 toolchain.
   schedule     Inspect loom-draft repos, apply retry/concurrency limits, and
-               dispatch devlab-bench-model-v02.yml jobs.
+               dispatch devlab-bench-model.yml jobs.
   prepare      Resolve GGUF(s) + tokenizer from lp_0.1.0 (or explicit HF args),
                download into the runner cache, and select export capacities.
   export       Run loom-port v0.2.0 and stage portable package files.
@@ -19,7 +19,7 @@ Subcommands:
                greedy parity + Strix Halo prefill/decode throughput.
   bench-llama  Measure the exact same prompts on llama-server (llamacpp-rocm).
   publish      Merge measurements with lp_0.1.0 baseline numbers, render
-               bench_v02.json / README.md / REPORT.md, and push to lp_0.2.0.
+               bench.json / README.md / REPORT.md, and push to lp_0.2.0.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from draft_freeze_v01 import (  # noqa: E402
+from draft_freeze import (  # noqa: E402
     DEFAULT_TAG as V01_TAG,
     GPU,
     ORG,
@@ -65,7 +65,7 @@ from draft_freeze_v01 import (  # noqa: E402
 V02_BRANCH = "lp_0.2.0"
 V02_TAG = "loom-port-0.2"
 SET_TAGS = ("loom-reference-set", "loom-target-set")
-MODEL_WORKFLOW = "devlab-bench-model-v02.yml"
+MODEL_WORKFLOW = "devlab-bench-model.yml"
 TOOLS_WORKFLOW = "devlab-build-tools.yml"
 DEFAULT_PLATFORM = "amdgpu:gfx1151"
 DEFAULT_CONTEXT = 33280  # 32768 + 512 (multiple of 64) for 32k prefill+decode
@@ -137,7 +137,7 @@ def parse_iso(value: str) -> datetime.datetime:
 
 
 def run_title(repo: str, toolchain_sha: str) -> str:
-    return f"bench-v02 {repo} {toolchain_sha[:16]}"
+    return f"bench {repo} {toolchain_sha[:16]}"
 
 
 def gh_api(
@@ -1563,7 +1563,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
 
     stage = out_dir / "portable_pkg"
     stage.mkdir(parents=True, exist_ok=True)
-    (stage / "bench_v02.json").write_text(
+    (stage / "bench.json").write_text(
         json.dumps(record, indent=2) + "\n", encoding="utf-8"
     )
     (stage / "README.md").write_text(readme, encoding="utf-8")
@@ -1624,7 +1624,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
 
 
 def fetch_bench_runs() -> Dict[Tuple[str, str], List[Dict[str, Any]]]:
-    """{(repo, toolchain_sha[:16]): [workflow_run]} for devlab-bench-model-v02.yml."""
+    """{(repo, toolchain_sha[:16]): [workflow_run]} for devlab-bench-model.yml."""
     runs: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
     page = 1
     while True:
@@ -1639,7 +1639,7 @@ def fetch_bench_runs() -> Dict[Tuple[str, str], List[Dict[str, Any]]]:
         items = payload.get("workflow_runs") or []
         for run in items:
             title = run.get("display_title") or ""
-            match = re.fullmatch(r"bench-v02 (\S+) ([0-9a-f]{16})", title)
+            match = re.fullmatch(r"bench (\S+) ([0-9a-f]{16})", title)
             if match:
                 runs.setdefault((match.group(1), match.group(2)), []).append(run)
         if len(items) < 100:
@@ -1847,10 +1847,10 @@ def cmd_schedule(args: argparse.Namespace) -> int:
         bench_record = None
         if branch_sha:
             if cached_entry.get("branch_sha") == branch_sha:
-                bench_record = cached_entry.get("bench_v02")
+                bench_record = cached_entry.get("bench")
             else:
                 try:
-                    p = hf_hub_download(repo, "bench_v02.json", revision=args.branch)
+                    p = hf_hub_download(repo, "bench.json", revision=args.branch)
                     bench_record = json.loads(Path(p).read_text(encoding="utf-8"))
                 except Exception:  # noqa: BLE001
                     bench_record = None
@@ -1867,7 +1867,7 @@ def cmd_schedule(args: argparse.Namespace) -> int:
             missing_v01_tag += 1
             continue
         if branch_sha:
-            cache[repo] = {"branch_sha": branch_sha, "bench_v02": bench_record}
+            cache[repo] = {"branch_sha": branch_sha, "bench": bench_record}
 
         if is_measured_v02(bench_record, toolchain_sha, args.rebench_policy):
             already_measured += 1
@@ -1901,7 +1901,7 @@ def cmd_schedule(args: argparse.Namespace) -> int:
     ]
     if missing_v01_tag and not picked and not already_measured:
         lines.append(
-            f"- **Action needed:** Run `draft-freeze-v01.yml` first to tag existing "
+            f"- **Action needed:** Run `draft-freeze.yml` first to tag existing "
             f"`{args.org}` repos with `{V01_TAG}` before benchmarking v0.2.0."
         )
 

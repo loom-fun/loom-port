@@ -1,10 +1,10 @@
 # Copyright 2026 AMD ROCm™ Software
 # SPDX-License-Identifier: MIT
-name: devlab-bench-v02
+name: devlab-bench
 
 # Every 15 minutes: find loom-draft cards (reference set first, then target set)
 # that are frozen at tag lp_0.1.0 and have not yet been measured on branch
-# lp_0.2.0, then dispatch devlab-bench-model-v02.yml up to --max waiting /
+# lp_0.2.0, then dispatch devlab-bench-model.yml up to --max waiting /
 # --limit active DevLab Strix Halo runners.
 on:
   schedule:
@@ -59,7 +59,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: devlab-bench-v02-schedule
+  group: devlab-bench-schedule
   cancel-in-progress: false
 
 jobs:
@@ -72,7 +72,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -q huggingface_hub
-      - name: Resolve latest v0.2.0 toolchain metadata
+      - name: Resolve latest toolchain metadata
         id: tools
         env:
           GH_TOKEN: ${{ github.token }}
@@ -87,15 +87,15 @@ jobs:
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/toolchain"
           if [[ -n "$run_id" ]]; then
-            gh run download "$run_id" -n devlab-v02-toolchain -D "$RUNNER_TEMP/toolchain" || true
+            gh run download "$run_id" -n devlab-toolchain -D "$RUNNER_TEMP/toolchain" || true
           fi
       - name: Restore scheduler cache
         uses: actions/cache/restore@v4
         with:
-          path: bench-v02-cache.json
-          key: devlab-bench-v02-cache-${{ github.run_id }}
-          restore-keys: devlab-bench-v02-cache-
-      - name: Schedule v0.2.0 DevLab runs
+          path: bench-cache.json
+          key: devlab-bench-cache-${{ github.run_id }}
+          restore-keys: devlab-bench-cache-
+      - name: Schedule DevLab runs
         env:
           HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
           GH_TOKEN: ${{ github.token }}
@@ -104,9 +104,9 @@ jobs:
           ONLY: ${{ inputs.only }}
           FORCE: ${{ inputs.force }}
         run: |
-          "$RUNNER_TEMP/venv/bin/python" .github/scripts/devlab_bench_v02.py schedule \
+          "$RUNNER_TEMP/venv/bin/python" .github/scripts/devlab_bench.py schedule \
             --branch "${{ inputs.branch || 'lp_0.2.0' }}" \
-            --cache bench-v02-cache.json \
+            --cache bench-cache.json \
             --max "${{ inputs.max || '10' }}" \
             --limit "${{ inputs.limit || '20' }}" \
             --ref "${{ github.ref_name }}" \
@@ -124,5 +124,5 @@ jobs:
         uses: actions/cache/save@v4
         if: always()
         with:
-          path: bench-v02-cache.json
-          key: devlab-bench-v02-cache-${{ github.run_id }}
+          path: bench-cache.json
+          key: devlab-bench-cache-${{ github.run_id }}

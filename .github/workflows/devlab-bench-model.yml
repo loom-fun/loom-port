@@ -1,12 +1,12 @@
 # Copyright 2026 AMD ROCm™ Software
 # SPDX-License-Identifier: MIT
-name: devlab-bench-model-v02
+name: devlab-bench-model
 
-# Benchmarks one loom-draft model with loom-port v0.2.0 + pinned loom-serve on
-# a DevLab Strix Halo runner (against llama.cpp ROCm on the same runner) and
-# publishes the portable package + results to branch lp_0.2.0 (preserving main
-# and tag lp_0.1.0 untouched).
-run-name: bench-v02 ${{ inputs.repo }} ${{ inputs.toolchain_sha }}
+# Benchmarks one loom-draft model with loom-port + pinned loom-serve on a
+# DevLab Strix Halo runner (against llama.cpp ROCm on the same runner) and
+# publishes the portable package + results to the target branch (default
+# lp_0.2.0), leaving main and tag lp_0.1.0 untouched.
+run-name: bench ${{ inputs.repo }} ${{ inputs.toolchain_sha }}
 
 on:
   workflow_dispatch:
@@ -15,7 +15,7 @@ on:
         description: "Target repo (loom-draft/NAME)"
         required: true
       branch:
-        description: "Target HF branch to publish v0.2.0 results to"
+        description: "Target HF branch to publish results to"
         default: "lp_0.2.0"
       toolchain_sha:
         description: "First 16 hex chars of toolchain SHA-256 (used in run title)"
@@ -62,7 +62,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: devlab-bench-v02-${{ inputs.repo }}
+  group: devlab-bench-${{ inputs.repo }}
   cancel-in-progress: false
 
 jobs:
@@ -77,9 +77,9 @@ jobs:
       - name: Prepare workspace and runner caches
         run: |
           set -euo pipefail
-          cache_root="$(cd "$RUNNER_TEMP/.." && pwd)/devlab-v02-cache"
+          cache_root="$(cd "$RUNNER_TEMP/.." && pwd)/devlab-bench-cache"
           mkdir -p "$cache_root/hf" "$cache_root/llamacpp"
-          work=$(mktemp -d "$RUNNER_TEMP/devlab-v02.XXXXXX")
+          work=$(mktemp -d "$RUNNER_TEMP/devlab-bench.XXXXXX")
           {
             echo "WORK=$work"
             echo "HF_HOME=$cache_root/hf"
@@ -88,7 +88,7 @@ jobs:
           } >> "$GITHUB_ENV"
           python3 -m venv "$work/venv"
           "$work/venv/bin/pip" install -q huggingface_hub tokenizers
-      - name: Acquire v0.2.0 toolchain
+      - name: Acquire toolchain
         env:
           TOOLS_RUN_ID: ${{ inputs.tools_run_id }}
         run: |
@@ -96,7 +96,7 @@ jobs:
           mkdir -p "$WORK/tools/bin"
           downloaded=0
           if [[ -n "$TOOLS_RUN_ID" ]]; then
-            if gh run download "$TOOLS_RUN_ID" -n devlab-v02-tools -D "$WORK/tools"; then
+            if gh run download "$TOOLS_RUN_ID" -n devlab-tools -D "$WORK/tools"; then
               chmod +x "$WORK/tools/bin/loom-port" "$WORK/tools/bin/loom-model-inspect" "$WORK/tools/bin/loom-serve" || true
               if "$WORK/tools/bin/loom-port" --version && "$WORK/tools/bin/loom-serve" --version; then
                 downloaded=1
@@ -111,7 +111,7 @@ jobs:
               --output "$WORK/bazel-bin-tools/bazel"
             echo "5a408715e932c0250d28bd84555f12edbf70117de42f9181691c736eacc4a992  $WORK/bazel-bin-tools/bazel" | sha256sum --check --status
             chmod +x "$WORK/bazel-bin-tools/bazel"
-            bazel_out="$(cd "$RUNNER_TEMP/.." && pwd)/devlab-v02-bazel"
+            bazel_out="$(cd "$RUNNER_TEMP/.." && pwd)/devlab-bazel"
             "$WORK/bazel-bin-tools/bazel" --output_base="$bazel_out" build -c opt --features=-thin_lto //:native //:loom-serve
             output() { "$WORK/bazel-bin-tools/bazel" --output_base="$bazel_out" cquery -c opt --features=-thin_lto --output=files "$1"; }
             cp -L "$(output //:loom-port)" "$WORK/tools/bin/loom-port"
@@ -119,7 +119,7 @@ jobs:
             cp -L "$(output //tools/loom-port:asset_bundle)" "$WORK/tools/bin/loom-port.assets"
             cp -L "$(output //:loom-serve)" "$WORK/tools/bin/loom-serve"
             chmod +x "$WORK/tools/bin/loom-port" "$WORK/tools/bin/loom-model-inspect" "$WORK/tools/bin/loom-serve"
-            "$PY" .github/scripts/devlab_bench_v02.py toolchain \
+            "$PY" .github/scripts/devlab_bench.py toolchain \
               --bin-dir "$WORK/tools/bin" \
               --repo-root "$GITHUB_WORKSPACE" \
               --commit "${{ github.sha }}" \
@@ -132,7 +132,7 @@ jobs:
           GGUF_FILE: ${{ inputs.gguf_file }}
           TOK_REPO: ${{ inputs.tokenizer_repo }}
         run: |
-          "$PY" .github/scripts/devlab_bench_v02.py prepare \
+          "$PY" .github/scripts/devlab_bench.py prepare \
             --repo "${{ inputs.repo }}" \
             --work "$WORK" \
             --bin-dir "$WORK/tools/bin" \
@@ -143,18 +143,18 @@ jobs:
             ${GGUF_FILE:+--gguf-file "$GGUF_FILE"} \
             ${TOK_REPO:+--tokenizer-repo "$TOK_REPO"} \
             ${FAST_OVERRIDE:+--fast "$FAST_OVERRIDE"}
-      # Step names below are inspected by devlab_bench_v02.py schedule:
+      # Step names below are inspected by devlab_bench.py schedule:
       # failures in "export with loom-port" or "bench loom-serve" block retries on this toolchain;
       # failures elsewhere (download, llama.cpp, runner loss) are retried as infra failures.
       - name: export with loom-port
         run: |
-          "$PY" .github/scripts/devlab_bench_v02.py export \
+          "$PY" .github/scripts/devlab_bench.py export \
             --work "$WORK" \
             --bin-dir "$WORK/tools/bin" \
             --toolchain "$WORK/tools/toolchain.json"
       - name: bench loom-serve
         run: |
-          "$PY" .github/scripts/devlab_bench_v02.py bench-loom \
+          "$PY" .github/scripts/devlab_bench.py bench-loom \
             --work "$WORK" \
             --bin-dir "$WORK/tools/bin" \
             --device amdgpu \
@@ -162,7 +162,7 @@ jobs:
             --memory-bytes "${{ inputs.memory_bytes }}"
       - name: bench llama.cpp
         run: |
-          "$PY" .github/scripts/devlab_bench_v02.py bench-llama \
+          "$PY" .github/scripts/devlab_bench.py bench-llama \
             --work "$WORK" \
             --llamacpp "${{ inputs.llamacpp }}" \
             --llamacpp-cache "$LLAMACPP_CACHE"
@@ -178,14 +178,14 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: devlab-bench-v02
+          name: devlab-bench
           path: ${{ env.WORK }}/out
           retention-days: 30
       - name: Clean up
         if: always()
         run: |
           case "${WORK:-}" in
-            "$RUNNER_TEMP"/devlab-v02.*) rm -rf -- "$WORK" ;;
+            "$RUNNER_TEMP"/devlab-bench.*) rm -rf -- "$WORK" ;;
           esac
 
   publish:
@@ -200,13 +200,13 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install -q huggingface_hub
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: devlab-bench-v02
+          name: devlab-bench
           path: out
-      - name: Publish v0.2.0 package and benchmark card to lp_0.2.0 branch
+      - name: Publish package and benchmark card
         env:
           HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
         run: |
-          "$RUNNER_TEMP/venv/bin/python" .github/scripts/devlab_bench_v02.py publish \
+          "$RUNNER_TEMP/venv/bin/python" .github/scripts/devlab_bench.py publish \
             --out out \
             --branch "${{ inputs.branch }}" \
             --run "${{ github.run_id }}" \

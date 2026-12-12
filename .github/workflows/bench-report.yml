@@ -1,14 +1,14 @@
 # Copyright 2026 AMD ROCm™ Software
 # SPDX-License-Identifier: MIT
-name: Report v0.2.0 vs v0.1.0 benchmarks
+name: Benchmark report
 
-# Aggregates bench_v02.json across loom-draft (branch lp_0.2.0) and compares
+# Aggregates bench.json across loom-draft (default branch lp_0.2.0) and compares
 # Strix Halo throughput against llama.cpp and v0.1.0 (tag lp_0.1.0).
 on:
   workflow_dispatch:
     inputs:
       branch:
-        description: "v0.2.0 branch on loom-draft repos"
+        description: "Target branch on loom-draft repos"
         default: "lp_0.2.0"
       v01_tag:
         description: "v0.1.0 freeze tag on loom-draft repos"
@@ -27,18 +27,18 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install -q huggingface_hub
-      - name: Build v0.2.0 vs v0.1.0 report
+      - name: Build benchmark report
         env:
           HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
         run: |
           mkdir -p "$RUNNER_TEMP/report"
-          "$RUNNER_TEMP/venv/bin/python" .github/scripts/bench_v02_report.py \
+          "$RUNNER_TEMP/venv/bin/python" .github/scripts/bench_report.py \
             --branch "${{ inputs.branch }}" \
             --v01-tag "${{ inputs.v01_tag }}" \
-            -o "$RUNNER_TEMP/report/report-v02.json" \
-            --output-md "$RUNNER_TEMP/report/report-v02.md"
+            -o "$RUNNER_TEMP/report/report.json" \
+            --output-md "$RUNNER_TEMP/report/report.md"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: bench-v02-report
+          name: bench-report
           path: ${{ runner.temp }}/report
           retention-days: 30

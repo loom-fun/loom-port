@@ -1,9 +1,10 @@
 # Copyright 2026 AMD ROCm™ Software
 # SPDX-License-Identifier: MIT
-name: Build DevLab v0.2.0 tools
+name: Build DevLab tools
 
 # Builds loom-port, loom-model-inspect, loom-port.assets, and the pinned/patched
-# loom-serve once per commit so devlab-bench-model-v02.yml jobs do not rebuild
+# loom-serve once per commit on a DevLab Strix Halo runner (where the ROCm AMDGPU
+# device toolchain is installed) so devlab-bench-model.yml jobs do not rebuild
 # Bazel on every model runner.
 on:
   push:
@@ -17,11 +18,6 @@ on:
       - "tools/**"
       - "build_tools/patches/**"
   workflow_dispatch:
-    inputs:
-      build_on_devlab:
-        description: "Build on a Strix Halo DevLab runner instead of ubuntu-24.04"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -32,7 +28,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ${{ inputs.build_on_devlab && fromJSON('["strix-halo", "devlab-dispatch", "Linux", "self-hosted"]') || 'ubuntu-24.04' }}
+    runs-on: [strix-halo, devlab-dispatch, Linux, self-hosted]
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -49,9 +45,10 @@ jobs:
       - name: Build native tools and pinned loom-serve
         run: |
           set -euo pipefail
-          bazel build -c opt --features=-thin_lto //:native //:loom-serve
-          output() { bazel cquery -c opt --features=-thin_lto --output=files "$1"; }
-          stage="$RUNNER_TEMP/devlab-v02-tools"
+          bazel_out="$(cd "$RUNNER_TEMP/.." && pwd)/devlab-bazel"
+          bazel --output_base="$bazel_out" build -c opt --features=-thin_lto //:native //:loom-serve
+          output() { bazel --output_base="$bazel_out" cquery -c opt --features=-thin_lto --output=files "$1"; }
+          stage="$RUNNER_TEMP/devlab-tools"
           mkdir -p "$stage/bin"
           cp -L "$(output //:loom-port)" "$stage/bin/loom-port"
           cp -L "$(output //:loom-model-inspect)" "$stage/bin/loom-model-inspect"
@@ -61,20 +58,20 @@ jobs:
           "$stage/bin/loom-port" --version
           "$stage/bin/loom-model-inspect" --version
           "$stage/bin/loom-serve" --version
-          python3 .github/scripts/devlab_bench_v02.py toolchain \
+          python3 .github/scripts/devlab_bench.py toolchain \
             --bin-dir "$stage/bin" \
             --repo-root "$GITHUB_WORKSPACE" \
             --commit "${{ github.sha }}" \
             -o "$stage/toolchain.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: devlab-v02-tools
-          path: ${{ runner.temp }}/devlab-v02-tools
+          name: devlab-tools
+          path: ${{ runner.temp }}/devlab-tools
           retention-days: 30
           if-no-files-found: error
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: devlab-v02-toolchain
-          path: ${{ runner.temp }}/devlab-v02-tools/toolchain.json
+          name: devlab-toolchain
+          path: ${{ runner.temp }}/devlab-tools/toolchain.json
           retention-days: 30
           if-no-files-found: error

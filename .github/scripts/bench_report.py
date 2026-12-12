@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: MIT
 """Aggregate v0.2.0 Strix Halo benchmarks from loom-draft and compare to v0.1.0.
 
-Reads bench_v02.json from the lp_0.2.0 branch of every loom-draft model repo
+Reads bench.json from the lp_0.2.0 branch of every loom-draft model repo
 and compares against v0.1.0 Strix Halo numbers (from a local archive
-summary.json created by draft_freeze_v01.py archive, or live from tag lp_0.1.0).
+summary.json created by draft_freeze.py archive, or live from tag lp_0.1.0).
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from devlab_bench_v02 import SET_TAGS, V02_BRANCH  # noqa: E402
-from draft_freeze_v01 import (  # noqa: E402
+from devlab_bench import SET_TAGS, V02_BRANCH  # noqa: E402
+from draft_freeze import (  # noqa: E402
     DEFAULT_TAG as V01_TAG,
     ORG,
     TIMED_METRICS,
@@ -189,7 +189,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--v01-tag", default=V01_TAG)
     parser.add_argument(
         "--v01-archive-summary",
-        help="Optional summary.json from draft_freeze_v01.py archive (avoids Hub reads)",
+        help="Optional summary.json from draft_freeze.py archive (avoids Hub reads)",
     )
     parser.add_argument("--jobs", type=int, default=12)
     parser.add_argument("-o", "--output-json", required=True)
@@ -216,7 +216,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         v02_rec = None
         v01_rec = None
         try:
-            p = hf_hub_download(repo, "bench_v02.json", revision=args.branch)
+            p = hf_hub_download(repo, "bench.json", revision=args.branch)
             v02_rec = json.loads(Path(p).read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001
             v02_rec = None

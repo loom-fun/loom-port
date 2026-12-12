@@ -16,9 +16,9 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import bench_v02_report as rep  # noqa: E402
-import devlab_bench_v02 as bench  # noqa: E402
-import draft_freeze_v01 as freeze  # noqa: E402
+import bench_report as rep  # noqa: E402
+import devlab_bench as bench  # noqa: E402
+import draft_freeze as freeze  # noqa: E402
 
 
 class FakeRef:
