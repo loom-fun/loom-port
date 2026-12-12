@@ -1,0 +1,79 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+name: Freeze and archive loom-draft v0.1.0
+
+# Run once before starting v0.2.0 benchmarking on loom-draft:
+# 1. Tags every existing loom-draft/* model repo's current main commit with lp_0.1.0.
+# 2. Exports every repo's info.json, cards, and manifest into a standalone archive
+#    artifact (and optionally uploads it to an HF dataset repo).
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview tags and build archive without mutating Hugging Face"
+        type: boolean
+        default: true
+      tag:
+        description: "Git tag name to create on every loom-draft model repo"
+        default: "lp_0.1.0"
+      archive_dataset:
+        description: "Optional HF dataset repo to upload the archive to (e.g. loom-draft/lp-0.1.0-archive)"
+        default: ""
+      only:
+        description: "Optional comma-separated repo names to limit scope (empty = all)"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: draft-freeze-v01
+  cancel-in-progress: false
+
+jobs:
+  freeze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Set up Python environment
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q huggingface_hub
+      - name: Tag loom-draft repos
+        env:
+          HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/freeze"
+          "$RUNNER_TEMP/venv/bin/python" .github/scripts/draft_freeze_v01.py tag \
+            --tag "${{ inputs.tag }}" \
+            --only "$ONLY" \
+            $DRY_RUN \
+            -o "$RUNNER_TEMP/freeze/tag-report.json"
+      - name: Archive v0.1.0 cards and benchmark data
+        env:
+          HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+          FALLBACK_MAIN: ${{ inputs.dry_run && '--fallback-main' || '' }}
+          ONLY: ${{ inputs.only }}
+          DATASET: ${{ inputs.archive_dataset }}
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" .github/scripts/draft_freeze_v01.py archive \
+            --revision "${{ inputs.tag }}" \
+            $FALLBACK_MAIN \
+            --only "$ONLY" \
+            --out "$RUNNER_TEMP/freeze/archive" \
+            ${DATASET:+--upload-dataset "$DATASET"} \
+            $DRY_RUN
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: loom-draft-${{ inputs.tag }}-archive
+          path: |
+            ${{ runner.temp }}/freeze/tag-report.json
+            ${{ runner.temp }}/freeze/archive/manifest.json
+            ${{ runner.temp }}/freeze/archive/summary.json
+            ${{ runner.temp }}/freeze/archive/*-archive.tar.gz
+          retention-days: 90
