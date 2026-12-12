@@ -1,0 +1,128 @@
+# Copyright 2026 AMD ROCm™ Software
+# SPDX-License-Identifier: MIT
+name: devlab-bench
+
+# Every 15 minutes: find loom-draft cards (reference set first, then target set)
+# that are frozen at tag lp_0.1.0 and have not yet been measured on branch
+# lp_0.2.0, then dispatch devlab-bench-model.yml up to --max waiting /
+# --limit active DevLab Strix Halo runners.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      max:
+        description: "Max runs waiting for a DevLab runner"
+        default: "10"
+      limit:
+        description: "Max unfinished runs (queued or running)"
+        default: "20"
+      dry_run:
+        description: "List what would start without dispatching"
+        type: boolean
+        default: false
+      branch:
+        description: "Target Hugging Face branch on each loom-draft repo"
+        default: "lp_0.2.0"
+      rebench_policy:
+        description: "missing (only unmeasured repos) or toolchain (re-run when toolchain changes)"
+        type: choice
+        options:
+          - missing
+          - toolchain
+        default: "missing"
+      require_v01_tag:
+        description: "Require lp_0.1.0 freeze tag on existing repos before scheduling"
+        type: boolean
+        default: true
+      tools_run_id:
+        description: "Explicit devlab-build-tools.yml run ID (empty = latest successful)"
+        default: ""
+      context_capacity:
+        description: "Target context capacity (clamped to model native context, multiple of 64)"
+        default: "33280"
+      prefill_capacity:
+        description: "Target prefill capacity"
+        default: "512"
+      llamacpp:
+        description: "lemonade-sdk/llamacpp-rocm release tag"
+        default: "b1384"
+      only:
+        description: "Optional comma-separated loom-draft repo names to restrict scheduling"
+        default: ""
+      force:
+        description: "Comma-separated loom-draft repos to start even if earlier runs failed"
+        default: ""
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: devlab-bench-schedule
+  cancel-in-progress: false
+
+jobs:
+  schedule:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Set up Python environment
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q huggingface_hub
+      - name: Resolve latest toolchain metadata
+        id: tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TOOLS_RUN: ${{ inputs.tools_run_id }}
+        run: |
+          set -euo pipefail
+          run_id="$INPUT_TOOLS_RUN"
+          if [[ -z "$run_id" ]]; then
+            run_id=$(gh run list --workflow devlab-build-tools.yml --branch "${{ github.ref_name }}" \
+              --status success --limit 1 --json databaseId --jq '.[0].databaseId // ""' || true)
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/toolchain"
+          if [[ -n "$run_id" ]]; then
+            gh run download "$run_id" -n devlab-toolchain -D "$RUNNER_TEMP/toolchain" || true
+          fi
+      - name: Restore scheduler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: bench-cache.json
+          key: devlab-bench-cache-${{ github.run_id }}
+          restore-keys: devlab-bench-cache-
+      - name: Schedule DevLab runs
+        env:
+          HF_TOKEN: ${{ secrets.HF_LOOM_DRAFT_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+          REQ_TAG: ${{ github.event_name == 'workflow_dispatch' && !inputs.require_v01_tag && '--no-require-v01-tag' || '--require-v01-tag' }}
+          ONLY: ${{ inputs.only }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" .github/scripts/devlab_bench.py schedule \
+            --branch "${{ inputs.branch || 'lp_0.2.0' }}" \
+            --cache bench-cache.json \
+            --max "${{ inputs.max || '10' }}" \
+            --limit "${{ inputs.limit || '20' }}" \
+            --ref "${{ github.ref_name }}" \
+            --tools-run-id "${{ steps.tools.outputs.run_id }}" \
+            --toolchain-json "$RUNNER_TEMP/toolchain/toolchain.json" \
+            --context-capacity "${{ inputs.context_capacity || '33280' }}" \
+            --prefill-capacity "${{ inputs.prefill_capacity || '512' }}" \
+            --llamacpp "${{ inputs.llamacpp || 'b1384' }}" \
+            --rebench-policy "${{ inputs.rebench_policy || 'missing' }}" \
+            $REQ_TAG \
+            --only "$ONLY" \
+            --force "$FORCE" \
+            $DRY_RUN
+      - name: Save scheduler cache
+        uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: bench-cache.json
+          key: devlab-bench-cache-${{ github.run_id }}
