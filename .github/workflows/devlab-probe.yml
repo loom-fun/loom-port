@@ -1,0 +1,18 @@
+name: devlab-probe
+
+on:
+  push:
+    branches: [probe/devlab-runner]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: [strix-halo, devlab-dispatch, Linux, self-hosted]
+    timeout-minutes: 10
+    steps:
+      - run: |
+          echo "runner: $RUNNER_NAME"
+          hostname
+          uname -a
