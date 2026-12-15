@@ -24,7 +24,9 @@ REPORTS_DIR = OUT_ROOT / "reports"
 LOGS_DIR = REPORTS_DIR / "logs"
 TAG = os.environ.get("TOP500_TAG", "top500")
 
-MANIFEST = json.loads(Path(os.environ.get("TOP500_MANIFEST", V3 / "manifest.json")).read_text())
+MANIFEST = json.loads(
+    Path(os.environ.get("TOP500_MANIFEST", V3 / "manifest.json")).read_text()
+)
 RUN = {
     "scripts_commit": subprocess.run(
         ["git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "HEAD"],
@@ -32,9 +34,13 @@ RUN = {
         text=True,
         check=True,
     ).stdout.strip(),
-    "run_date": datetime.date.fromtimestamp((V3 / "summary.json").stat().st_mtime).isoformat(),
+    "run_date": datetime.date.fromtimestamp(
+        (V3 / "summary.json").stat().st_mtime
+    ).isoformat(),
 }
-BASELINE_DATE = datetime.date.fromtimestamp((V2 / "summary.json").stat().st_mtime).isoformat()
+BASELINE_DATE = datetime.date.fromtimestamp(
+    (V2 / "summary.json").stat().st_mtime
+).isoformat()
 WHEEL_COMMIT = MANIFEST["commit"][:7]
 SCRIPTS_COMMIT = RUN["scripts_commit"][:7]
 RUN_DATE = RUN["run_date"]
@@ -74,7 +80,10 @@ def classify_unsupported(rec, diag):
         or "token_embd.weight" in b
         or "qwen4exp.block_count" in b
     ):
-        return ("01-qwen4exp-tensor-rank-storage", "Qwen4Exp tensor rank / storage / schema")
+        return (
+            "01-qwen4exp-tensor-rank-storage",
+            "Qwen4Exp tensor rank / storage / schema",
+        )
     if b.startswith("unsupported architecture:"):
         return ("02-unsupported-architecture", "Unsupported GGUF architecture")
     if (
@@ -102,9 +111,18 @@ def classify_unsupported(rec, diag):
         or "token/context capacities" in b
         or "context/prefill capacities" in b
     ):
-        return ("06-inkling2-context-capacity", "Context / prefill / loop capacity (Inkling2)")
-    if "select-templates cannot resolve template.apply" in b or "select-templates" in out:
-        return ("07-kernel-template-selection", "Kernel template selection (select-templates)")
+        return (
+            "06-inkling2-context-capacity",
+            "Context / prefill / loop capacity (Inkling2)",
+        )
+    if (
+        "select-templates cannot resolve template.apply" in b
+        or "select-templates" in out
+    ):
+        return (
+            "07-kernel-template-selection",
+            "Kernel template selection (select-templates)",
+        )
     if "rotary policy" in b or "LongRoPE" in b or "rope.dimension_sections" in b:
         return ("08-decoder-geometry-rotary", "Decoder geometry / rotary policy")
     if b.startswith("missing required"):
@@ -170,24 +188,26 @@ for (slug, label), pairs in sorted(cat_items.items()):
             if v2r
             else ("skipped" if r["checkpoint"] in v2_sk else "not in v2 sweep")
         )
-        log_lines.extend([
-            "-" * 90,
-            f"[Attempt #{r['attempt_rank']} | Hub #{r['hub_rank']}] {r['checkpoint']}",
-            f"  URL                 : https://huggingface.co/{r['checkpoint']}",
-            f"  Revision            : {d.get('revision', '')}",
-            f"  Downloads           : {r['downloads']:,}",
-            f"  GGUF Architecture   : {r.get('gguf_architecture', 'unknown')}",
-            f"  Quant / File        : {r.get('quant_picked', '')} | {r.get('file', '')} ({r.get('parts', 1)} part(s), {r.get('total_size_gb', 0.0):.3f} GB)",
-            f"  Context Length / Cap: {d.get('context_length')} / {d.get('context_capacity')}",
-            f"  External Tokenizer  : {d.get('tokenizer_repository') or 'none (embedded GGUF)'}",
-            f"  Category            : {label}",
-            f"  Unsupported Bucket  : {r.get('unsupported_bucket', '')}",
-            f"  v2 Result           : {v2_state}",
-            f"  Exit Code           : {d.get('exit_code')}",
-            f"  Repro Command       : {d.get('repro_cmd', '')}",
-            "",
-            "  --- Full loom-port stdout/stderr ---",
-        ])
+        log_lines.extend(
+            [
+                "-" * 90,
+                f"[Attempt #{r['attempt_rank']} | Hub #{r['hub_rank']}] {r['checkpoint']}",
+                f"  URL                 : https://huggingface.co/{r['checkpoint']}",
+                f"  Revision            : {d.get('revision', '')}",
+                f"  Downloads           : {r['downloads']:,}",
+                f"  GGUF Architecture   : {r.get('gguf_architecture', 'unknown')}",
+                f"  Quant / File        : {r.get('quant_picked', '')} | {r.get('file', '')} ({r.get('parts', 1)} part(s), {r.get('total_size_gb', 0.0):.3f} GB)",
+                f"  Context Length / Cap: {d.get('context_length')} / {d.get('context_capacity')}",
+                f"  External Tokenizer  : {d.get('tokenizer_repository') or 'none (embedded GGUF)'}",
+                f"  Category            : {label}",
+                f"  Unsupported Bucket  : {r.get('unsupported_bucket', '')}",
+                f"  v2 Result           : {v2_state}",
+                f"  Exit Code           : {d.get('exit_code')}",
+                f"  Repro Command       : {d.get('repro_cmd', '')}",
+                "",
+                "  --- Full loom-port stdout/stderr ---",
+            ]
+        )
         for ln in (d.get("loom_port_output") or "(empty)").splitlines():
             log_lines.append(f"  | {ln}")
         if d.get("capture_error"):
@@ -211,7 +231,10 @@ for (slug, label), pairs in sorted(cat_items.items()):
                 log_lines.append(f"  | {h}")
             enc_hist = cat_sum.get("encoding_histogram") or {}
             if enc_hist:
-                log_lines.append("  | Encodings: " + ", ".join(f"{k}: {v}" for k, v in enc_hist.items()))
+                log_lines.append(
+                    "  | Encodings: "
+                    + ", ".join(f"{k}: {v}" for k, v in enc_hist.items())
+                )
             matched = cat_sum.get("error_matched_tensors") or []
             if matched:
                 log_lines.append("  | Tensors referenced by error:")
@@ -224,7 +247,9 @@ for (slug, label), pairs in sorted(cat_items.items()):
                     log_lines.append(f"  |   {t}")
         elif d.get("inspect_error"):
             log_lines.append("")
-            log_lines.append(f"  --- loom-model-inspect --catalog error (rc={d.get('inspect_exit_code')}) ---")
+            log_lines.append(
+                f"  --- loom-model-inspect --catalog error (rc={d.get('inspect_exit_code')}) ---"
+            )
             for ln in str(d["inspect_error"]).splitlines():
                 log_lines.append(f"  | {ln}")
 
@@ -244,7 +269,9 @@ for (slug, label), pairs in sorted(cat_items.items()):
             ]
             if keep_keys:
                 log_lines.append("")
-                log_lines.append("  --- GGUF metadata (architecture & tokenizer keys) ---")
+                log_lines.append(
+                    "  --- GGUF metadata (architecture & tokenizer keys) ---"
+                )
                 for k in keep_keys[:45]:
                     log_lines.append(f"  | {k} = {meta[k]}")
         log_lines.append("")
@@ -299,10 +326,27 @@ dropped = [r for r in s2["attempted"] if r["checkpoint"] not in v3_cps]
 # 4. CSVs
 # ---------------------------------------------------------------------------
 att_fields = [
-    "attempt_rank", "hub_rank", "checkpoint", "downloads", "likes", "state",
-    "gguf_architecture", "quant_picked", "parts", "total_size_gb", "context_length",
-    "bytes_fetched", "range_calls", "resolve_seconds", "export_seconds", "total_seconds",
-    "unsupported_category", "unsupported_bucket", "detail", "log_file", "v2_state",
+    "attempt_rank",
+    "hub_rank",
+    "checkpoint",
+    "downloads",
+    "likes",
+    "state",
+    "gguf_architecture",
+    "quant_picked",
+    "parts",
+    "total_size_gb",
+    "context_length",
+    "bytes_fetched",
+    "range_calls",
+    "resolve_seconds",
+    "export_seconds",
+    "total_seconds",
+    "unsupported_category",
+    "unsupported_bucket",
+    "detail",
+    "log_file",
+    "v2_state",
 ]
 att_csv_path = REPORTS_DIR / f"{TAG}-attempted.csv"
 with open(att_csv_path, "w", newline="", encoding="utf-8") as f:
@@ -324,11 +368,23 @@ with open(att_csv_path, "w", newline="", encoding="utf-8") as f:
             log_file = "none"
         else:
             slug, cat_label = rec_cat[r["checkpoint"]]
-            bucket = (r.get("unsupported_bucket") or "").strip() or "unknown_unsupported_error"
+            bucket = (
+                r.get("unsupported_bucket") or ""
+            ).strip() or "unknown_unsupported_error"
             d = diag_by_cp[r["checkpoint"]]
-            out_lines = [ln.strip() for ln in (d.get("loom_port_output") or "").splitlines() if ln.strip()]
-            err_lines = [ln for ln in out_lines if not ln.startswith("loom-port: detected AMD GPU")]
-            detail = " | ".join(err_lines[:3]) if err_lines else (r.get("detail") or bucket)
+            out_lines = [
+                ln.strip()
+                for ln in (d.get("loom_port_output") or "").splitlines()
+                if ln.strip()
+            ]
+            err_lines = [
+                ln
+                for ln in out_lines
+                if not ln.startswith("loom-port: detected AMD GPU")
+            ]
+            detail = (
+                " | ".join(err_lines[:3]) if err_lines else (r.get("detail") or bucket)
+            )
             if len(detail) > 260:
                 detail = detail[:257] + "..."
             log_file = f"reports/logs/{slug}.log"
@@ -356,12 +412,22 @@ with open(att_csv_path, "w", newline="", encoding="utf-8") as f:
             "v2_state": v2_label(r["checkpoint"]),
         }
         for k, v in row.items():
-            assert v is not None and str(v).strip() != "", f"Blank cell {k} on {r['checkpoint']}"
+            assert (
+                v is not None and str(v).strip() != ""
+            ), f"Blank cell {k} on {r['checkpoint']}"
         w.writerow(row)
 
 sk_fields = [
-    "hub_rank", "checkpoint", "downloads", "likes", "skip_category", "skipped_size_gb",
-    "bytes_fetched", "range_calls", "total_seconds", "detail",
+    "hub_rank",
+    "checkpoint",
+    "downloads",
+    "likes",
+    "skip_category",
+    "skipped_size_gb",
+    "bytes_fetched",
+    "range_calls",
+    "total_seconds",
+    "detail",
 ]
 sk_csv_path = REPORTS_DIR / f"{TAG}-skipped.csv"
 with open(sk_csv_path, "w", newline="", encoding="utf-8") as f:
@@ -382,7 +448,9 @@ with open(sk_csv_path, "w", newline="", encoding="utf-8") as f:
             "detail": str(r.get("detail") or "skipped").replace("\n", " ").strip(),
         }
         for k, v in row.items():
-            assert v is not None and str(v).strip() != "", f"Blank cell {k} on skipped {r['checkpoint']}"
+            assert (
+                v is not None and str(v).strip() != ""
+            ), f"Blank cell {k} on skipped {r['checkpoint']}"
         w.writerow(row)
 
 # ---------------------------------------------------------------------------
@@ -461,7 +529,10 @@ lines.append("")
 
 
 def table_rows(rows, extra):
-    out = ["| Hub # | Checkpoint | Downloads | Arch | Quant | " + extra[0] + " |", "| ---: | --- | ---: | --- | --- | --- |"]
+    out = [
+        "| Hub # | Checkpoint | Downloads | Arch | Quant | " + extra[0] + " |",
+        "| ---: | --- | ---: | --- | --- | --- |",
+    ]
     for r in rows:
         out.append(
             f"| {r['hub_rank']} | {hf(r['checkpoint'])} | {fmt_dl(r['downloads'])} | `{r.get('gguf_architecture')}` "
@@ -474,21 +545,32 @@ if newly_converted:
     lines += [f"### Newly converted ({len(newly_converted)}, unsupported in v2)", ""]
     lines += table_rows(
         newly_converted,
-        ("v2 rejection", lambda r: f"`{esc(v2_att[r['checkpoint']].get('unsupported_bucket'))}`"),
+        (
+            "v2 rejection",
+            lambda r: f"`{esc(v2_att[r['checkpoint']].get('unsupported_bucket'))}`",
+        ),
     )
     lines.append("")
 if regressed:
     lines += [f"### Regressions ({len(regressed)}, converted in v2)", ""]
     lines += table_rows(
         regressed,
-        ("v3 rejection", lambda r: f"`{esc(r.get('unsupported_bucket') or r.get('detail'))}`"),
+        (
+            "v3 rejection",
+            lambda r: f"`{esc(r.get('unsupported_bucket') or r.get('detail'))}`",
+        ),
     )
     lines.append("")
 if bucket_changed:
     lines += [f"### Still unsupported, different error ({len(bucket_changed)})", ""]
-    lines += ["| Hub # | Checkpoint | v2 error | v3 error |", "| ---: | --- | --- | --- |"]
+    lines += [
+        "| Hub # | Checkpoint | v2 error | v3 error |",
+        "| ---: | --- | --- | --- |",
+    ]
     for r, old_b in bucket_changed:
-        lines.append(f"| {r['hub_rank']} | {hf(r['checkpoint'])} | `{esc(old_b)}` | `{esc(r.get('unsupported_bucket'))}` |")
+        lines.append(
+            f"| {r['hub_rank']} | {hf(r['checkpoint'])} | `{esc(old_b)}` | `{esc(r.get('unsupported_bucket'))}` |"
+        )
     lines.append("")
 new_by_state = collections.Counter(r["state"] for r in new_entrants)
 lines += [
@@ -499,10 +581,19 @@ lines += [
 ]
 lines += table_rows(
     sorted(new_entrants, key=lambda r: -r["downloads"])[:25],
-    ("v3 result", lambda r: "converted" if r["state"] == "converted" else f"`{esc(r.get('unsupported_bucket') or r.get('detail'))}`"),
+    (
+        "v3 result",
+        lambda r: (
+            "converted"
+            if r["state"] == "converted"
+            else f"`{esc(r.get('unsupported_bucket') or r.get('detail'))}`"
+        ),
+    ),
 )
 if len(new_entrants) > 25:
-    lines.append(f"\n_Top 25 by downloads shown; filter `v2_state == new` in the CSV for all {len(new_entrants)}._")
+    lines.append(
+        f"\n_Top 25 by downloads shown; filter `v2_state == new` in the CSV for all {len(new_entrants)}._"
+    )
 lines += ["", "---", "", "## Failure Categories Ordered by Download Impact", ""]
 lines += [
     "| Priority | Category | Repos | v2 Repos | Downloads | Diagnostic Log File | Top Specific Error Buckets |",
@@ -513,7 +604,9 @@ for idx, (slug, label, cnt, dl, top_b, _) in enumerate(cat_rows, 1):
         f"| {idx} | **{label}** | {cnt} | {v2_cat_counts.get(label, 0)} | {dl / 1e6:.2f}M "
         f"| [`reports/logs/{slug}.log`](logs/{slug}.log) | {top_b} |"
     )
-lines.append(f"| | **Total** | **{n_unsup}** | **{sum(v2_cat_counts.values())}** | **{dl_unsup / 1e6:.2f}M** | {len(cat_rows)} grouped log files | |")
+lines.append(
+    f"| | **Total** | **{n_unsup}** | **{sum(v2_cat_counts.values())}** | **{dl_unsup / 1e6:.2f}M** | {len(cat_rows)} grouped log files | |"
+)
 lines += ["", "---", "", "## Per-Category Detail", "", "<!-- CATEGORY-NOTES -->", ""]
 
 for idx, (slug, label, cnt, dl, _top_b, pairs) in enumerate(cat_rows, 1):
@@ -526,7 +619,8 @@ for idx, (slug, label, cnt, dl, _top_b, pairs) in enumerate(cat_rows, 1):
     lines += [
         f"### {idx}. {label} (`{cnt}` repos · `{dl / 1e6:.2f}M` downloads)",
         f"- **Log:** [`reports/logs/{slug}.log`](logs/{slug}.log)",
-        "- **Architectures:** " + ", ".join(f"`{a}` ({n})" for a, n in a_cnt.most_common(8)),
+        "- **Architectures:** "
+        + ", ".join(f"`{a}` ({n})" for a, n in a_cnt.most_common(8)),
         "- **Error buckets:**",
     ]
     for b, (n, bdl) in sorted(b_stats.items(), key=lambda x: (-x[1][1], -x[1][0]))[:8]:
@@ -551,25 +645,46 @@ for r in att:
     a_stats[a][0 if r["state"] == "converted" else 1] += 1
     a_stats[a][2] += r["downloads"]
 a_rows = sorted(a_stats.items(), key=lambda x: (-(x[1][0] + x[1][1]), -x[1][2]))
-lines += ["| Architecture | Attempted | Converted | Unsupported | Conversion Rate | Downloads |", "| --- | ---: | ---: | ---: | ---: | ---: |"]
+lines += [
+    "| Architecture | Attempted | Converted | Unsupported | Conversion Rate | Downloads |",
+    "| --- | ---: | ---: | ---: | ---: | ---: |",
+]
 for a, (c, u, dl) in a_rows[:25]:
-    lines.append(f"| `{a}` | {c + u} | {c} | {u} | {pct(c, c + u):.1f}% | {dl / 1e6:.2f}M |")
+    lines.append(
+        f"| `{a}` | {c + u} | {c} | {u} | {pct(c, c + u):.1f}% | {dl / 1e6:.2f}M |"
+    )
 rem = a_rows[25:]
 if rem:
     rc, ru, rdl = (sum(x[1][i] for x in rem) for i in range(3))
-    lines.append(f"| _Other ({len(rem)} architectures)_ | {rc + ru} | {rc} | {ru} | {pct(rc, rc + ru):.1f}% | {rdl / 1e6:.2f}M |")
+    lines.append(
+        f"| _Other ({len(rem)} architectures)_ | {rc + ru} | {rc} | {ru} | {pct(rc, rc + ru):.1f}% | {rdl / 1e6:.2f}M |"
+    )
 
-lines += ["", "## Conversion Rate by Attempt Band", "", "| Attempt Band | Converted | Unsupported | Conversion Rate | Downloads |", "| --- | ---: | ---: | ---: | ---: |"]
+lines += [
+    "",
+    "## Conversion Rate by Attempt Band",
+    "",
+    "| Attempt Band | Converted | Unsupported | Conversion Rate | Downloads |",
+    "| --- | ---: | ---: | ---: | ---: |",
+]
 for start in range(0, n_att, 100):
     sl = att[start : start + 100]
     c = sum(1 for r in sl if r["state"] == "converted")
-    lines.append(f"| `{start + 1}–{start + len(sl)}` | {c} | {len(sl) - c} | {pct(c, len(sl)):.1f}% | {sum(r['downloads'] for r in sl) / 1e6:.1f}M |")
+    lines.append(
+        f"| `{start + 1}–{start + len(sl)}` | {c} | {len(sl) - c} | {pct(c, len(sl)):.1f}% | {sum(r['downloads'] for r in sl) / 1e6:.1f}M |"
+    )
 
 sk_stats = collections.defaultdict(lambda: [0, 0])
 for r in sk:
     sk_stats[r.get("skip_category") or "Other skip"][0] += 1
     sk_stats[r.get("skip_category") or "Other skip"][1] += r["downloads"]
-lines += ["", f"## Pre-Export Skips ({len(sk)} across {s3['total_scanned']} scanned · {dl_sk / 1e6:.1f}M downloads)", "", "| Skip Reason | Repos | Downloads |", "| --- | ---: | ---: |"]
+lines += [
+    "",
+    f"## Pre-Export Skips ({len(sk)} across {s3['total_scanned']} scanned · {dl_sk / 1e6:.1f}M downloads)",
+    "",
+    "| Skip Reason | Repos | Downloads |",
+    "| --- | ---: | ---: |",
+]
 for reason, (n, dl) in sorted(sk_stats.items(), key=lambda x: -x[1][0]):
     lines.append(f"| {reason} | {n} | {dl / 1e6:.1f}M |")
 
@@ -584,7 +699,7 @@ lines += [
     f"- **`loom-port`:** nightly wheel `{MANIFEST['wheel']['filename']}` from `{MANIFEST['commit']}` "
     f"(HRX `{MANIFEST['hrx_system_sha'][:12]}`).",
     f"- **Sweep scripts:** `.github/workflows/scripts` and `reports/tools` at `{RUN['scripts_commit']}`; `loom_draft.DEFAULT_QUANT` priority list with deterministic tie-breaking, size-aware fallback (`max_gb=50`), `prefill_capacity=512`, 300 s export timeout, 8 workers.",
-    "- **Discovery:** `HfApi.list_models(filter=\"gguf\", sort=\"downloads\")` filtered by `draft_sync.is_llm_model`, streamed in rank order until exactly "
+    '- **Discovery:** `HfApi.list_models(filter="gguf", sort="downloads")` filtered by `draft_sync.is_llm_model`, streamed in rank order until exactly '
     f"{n_att} checkpoints were attempted (skips do not count).",
     "- **Header-only fetch:** bounded GGUF header reads via HTTP `Range` into sparse local files sized to the Hub LFS entry; no full weights are downloaded.",
     f"- **Diagnostics:** every unsupported model was re-run with full stdout/stderr capture, `loom-model-inspect --catalog`, GGUF scalar metadata, and chat-template context extraction "
@@ -594,8 +709,12 @@ lines += [
 ]
 (REPORTS_DIR / "DEV-TRIAGE.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-print(f"converted={n_conv} unsupported={n_unsup} errors={len(errs)} skipped={len(sk)} capture_errors={len(capture_errors)}")
-print(f"delta={dict(delta)} dropped={len(dropped)} newly_converted={len(newly_converted)} regressed={len(regressed)} bucket_changed={len(bucket_changed)}")
+print(
+    f"converted={n_conv} unsupported={n_unsup} errors={len(errs)} skipped={len(sk)} capture_errors={len(capture_errors)}"
+)
+print(
+    f"delta={dict(delta)} dropped={len(dropped)} newly_converted={len(newly_converted)} regressed={len(regressed)} bucket_changed={len(bucket_changed)}"
+)
 for p in sorted(REPORTS_DIR.rglob("*")):
     if p.is_file():
         print(f"  {p.relative_to(OUT_ROOT)!s:60s} {p.stat().st_size / 1024:8.1f} KB")

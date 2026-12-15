@@ -17,13 +17,17 @@ import sys
 import time
 import urllib.error
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".github" / "workflows" / "scripts"))
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[2] / ".github" / "workflows" / "scripts")
+)
 import loom_draft  # noqa: E402
 from huggingface_hub import HfApi, get_token  # noqa: E402
 
 ROOT = Path(os.environ.get("TOP500_ROOT", "/tmp/top500-loom-port"))
 LOOM_PORT = shutil.which("loom-port") or sys.exit("loom-port not found on PATH")
-LOOM_INSPECT = shutil.which("loom-model-inspect") or sys.exit("loom-model-inspect not found on PATH")
+LOOM_INSPECT = shutil.which("loom-model-inspect") or sys.exit(
+    "loom-model-inspect not found on PATH"
+)
 SUMMARY = ROOT / "summary.json"
 WORK_ROOT = ROOT / "diag_work"
 OUT_JSONL = ROOT / "unsupported_diagnostics.jsonl"
@@ -114,7 +118,12 @@ def summarize_catalog(catalog_text, error_text):
     """Build a compact, developer-useful summary of loom-model-inspect --catalog output."""
     lines = catalog_text.splitlines()
     if not lines:
-        return {"header": [], "encoding_histogram": {}, "key_tensors": [], "error_matched_tensors": []}
+        return {
+            "header": [],
+            "encoding_histogram": {},
+            "key_tensors": [],
+            "error_matched_tensors": [],
+        }
 
     header = []
     enc_hist = {}
@@ -122,7 +131,9 @@ def summarize_catalog(catalog_text, error_text):
     error_matched = []
 
     # Extract any tensor names mentioned in error_text (e.g. token_embd.weight, blk.15.attn_k.weight)
-    mentioned = set(re.findall(r"[A-Za-z0-9_.*]+\.(?:weight|bias|scale|scales|a)", error_text or ""))
+    mentioned = set(
+        re.findall(r"[A-Za-z0-9_.*]+\.(?:weight|bias|scale|scales|a)", error_text or "")
+    )
     # Also check layer number in error (e.g. "layer 39")
     m_layer = re.search(r"layer\s+(\d+)", error_text or "")
     target_layer = f"blk.{m_layer.group(1)}." if m_layer else None
@@ -167,7 +178,11 @@ def extract_chat_template_snippet(template_str, error_text):
             f"{'>' if i == line_no else ' '} {i:4d}: {t_lines[i - 1]}"
             for i in range(lo, hi + 1)
         ]
-        return {"focus_line": line_no, "total_lines": len(t_lines), "snippet": "\n".join(snippet)}
+        return {
+            "focus_line": line_no,
+            "total_lines": len(t_lines),
+            "snippet": "\n".join(snippet),
+        }
     return None
 
 
@@ -179,7 +194,9 @@ def capture_one(rec, api, hf_token):
     model_work = WORK_ROOT / f"{attempt_rank:03d}_{name}"
     shutil.rmtree(model_work, ignore_errors=True)
 
-    def retrying_range_fetch(repo, filename, revision, start, end, *, file_size, token=None):
+    def retrying_range_fetch(
+        repo, filename, revision, start, end, *, file_size, token=None
+    ):
         for backoff in (3, 10, 25, 0):
             try:
                 return loom_draft.fetch_hf_range(
@@ -248,7 +265,9 @@ def capture_one(rec, api, hf_token):
         out["model_id"] = src.get("model_id")
 
         gguf = str(src["gguf"])
-        extra_parts = [str(f["gguf"]) for f in (src.get("files") or [])[1:] if f.get("gguf")]
+        extra_parts = [
+            str(f["gguf"]) for f in (src.get("files") or [])[1:] if f.get("gguf")
+        ]
 
         # Build exact reproducible CLI command (display form)
         cli_parts = [
@@ -261,7 +280,9 @@ def capture_one(rec, api, hf_token):
         for fobj in (src.get("files") or [])[1:]:
             cli_parts.append(f"--gguf-part={fobj['file']}")
         if src.get("tokenizer"):
-            cli_parts.append(f"--tokenizer=<tokenizer.json from {src.get('tokenizer_repository')}>")
+            cli_parts.append(
+                f"--tokenizer=<tokenizer.json from {src.get('tokenizer_repository')}>"
+            )
         out["repro_cmd"] = " ".join(cli_parts)
 
         # 1. Run loom-port export (full stdout/stderr)
@@ -286,11 +307,17 @@ def capture_one(rec, api, hf_token):
         ]
         try:
             iproc = subprocess.run(
-                icmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60
+                icmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=60,
             )
             out["inspect_exit_code"] = iproc.returncode
             if iproc.returncode == 0:
-                out["catalog_summary"] = summarize_catalog(iproc.stdout, out["loom_port_output"])
+                out["catalog_summary"] = summarize_catalog(
+                    iproc.stdout, out["loom_port_output"]
+                )
             else:
                 out["inspect_error"] = (iproc.stdout or "").strip()[:1000]
         except Exception as exc:
@@ -325,7 +352,9 @@ def main():
     WORK_ROOT.mkdir(parents=True, exist_ok=True)
     summary = json.loads(SUMMARY.read_text())
     unsup = [r for r in summary["attempted"] if r["state"] == "unsupported"]
-    print(f"Capturing full diagnostics for {len(unsup)} unsupported models...", flush=True)
+    print(
+        f"Capturing full diagnostics for {len(unsup)} unsupported models...", flush=True
+    )
 
     hf_token = get_token()
     api = HfApi(token=hf_token)
@@ -348,7 +377,10 @@ def main():
     with open(OUT_JSONL, "w", encoding="utf-8") as f:
         for r in results:
             f.write(json.dumps(r) + "\n")
-    print(f"Wrote {len(results)} diagnostics to {OUT_JSONL} in {time.monotonic() - t0:.1f}s", flush=True)
+    print(
+        f"Wrote {len(results)} diagnostics to {OUT_JSONL} in {time.monotonic() - t0:.1f}s",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":
