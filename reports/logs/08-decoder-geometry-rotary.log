@@ -1,0 +1,547 @@
+==========================================================================================
+LOOM-PORT UNSUPPORTED DIAGNOSTIC LOGS — Decoder geometry / rotary policy
+Category Slug : 08-decoder-geometry-rotary
+Models        : 8 checkpoints (1.43M downloads)
+Source Commit : 20cad5a (main, sweep scripts)
+loom-port     : 0.2.0.dev0 (nightly bbb57cc, --platform=amdgpu:gfx1151)
+Run Date      : 2026-12-15
+==========================================================================================
+
+------------------------------------------------------------------------------------------
+[Attempt #191 | Hub #242] ggml-org-dev/test-model-router-download
+  URL                 : https://huggingface.co/ggml-org-dev/test-model-router-download
+  Revision            : 14ae54fcf1d362961d70e97d2f0c2c36f5e33fee
+  Downloads           : 310,732
+  GGUF Architecture   : llama
+  Quant / File        : F16 | test-model-router-download-F16.gguf (1 part(s), 0.003 GB)
+  Context Length / Cap: 2048 / 2048
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Decoder geometry / rotary policy
+  Unsupported Bucket  : unsupported decoder geometry or rotary policy
+  v2 Result           : unsupported (unsupported decoder geometry or rotary policy)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=test-model-router-download-F16.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=2048
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported decoder geometry or rotary policy
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/191_ggml-org-dev-test-model-router-download-loom/source/checkpoint/test-model-router-download-F16.gguf"
+  | Tensors: 21 of 21
+  | Encodings: f16 (1): 16, f32 (0): 5
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[16, 32000] encoding=f16 (1) member=0 offset=724928 bytes=1024000
+  |   "blk.0.attn_q.weight" rank=2 shape=[16, 16] encoding=f16 (1) member=0 offset=1748928 bytes=512
+  |   "blk.0.attn_k.weight" rank=2 shape=[16, 16] encoding=f16 (1) member=0 offset=1749440 bytes=512
+  |   "blk.0.attn_v.weight" rank=2 shape=[16, 16] encoding=f16 (1) member=0 offset=1749952 bytes=512
+  |   "blk.0.attn_output.weight" rank=2 shape=[16, 16] encoding=f16 (1) member=0 offset=1750464 bytes=512
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[16, 64] encoding=f16 (1) member=0 offset=1750976 bytes=2048
+  |   "blk.0.ffn_down.weight" rank=2 shape=[64, 16] encoding=f16 (1) member=0 offset=1753024 bytes=2048
+  |   "blk.0.ffn_up.weight" rank=2 shape=[16, 64] encoding=f16 (1) member=0 offset=1755072 bytes=2048
+  |   "blk.0.attn_norm.weight" rank=1 shape=[16] encoding=f32 (0) member=0 offset=1757120 bytes=64
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[16] encoding=f32 (0) member=0 offset=1757184 bytes=64
+  |   "output_norm.weight" rank=1 shape=[16] encoding=f32 (0) member=0 offset=1765568 bytes=64
+  |   "output.weight" rank=2 shape=[16, 32000] encoding=f16 (1) member=0 offset=1765632 bytes=1024000
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 18
+  | _gguf.tensor_count = 21
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 1
+  | general.name = content
+  | llama.attention.head_count = 4
+  | llama.attention.head_count_kv = 4
+  | llama.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | llama.block_count = 2
+  | llama.context_length = 2048
+  | llama.embedding_length = 16
+  | llama.feed_forward_length = 64
+  | llama.rope.dimension_count = 4
+  | tokenizer.ggml.bos_token_id = 1
+  | tokenizer.ggml.eos_token_id = 2
+  | tokenizer.ggml.model = llama
+  | tokenizer.ggml.scores = <array[32000]>
+  | tokenizer.ggml.token_type = <array[32000]>
+  | tokenizer.ggml.tokens = <array[32000]>
+  | tokenizer.ggml.unknown_token_id = 0
+
+------------------------------------------------------------------------------------------
+[Attempt #235 | Hub #299] LiquidAI/LFM2.5-350M-GGUF
+  URL                 : https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF
+  Revision            : 657e078c94084481950a2d555a941481f715536b
+  Downloads           : 241,778
+  GGUF Architecture   : lfm2
+  Quant / File        : Q4_K_M | LFM2.5-350M-Q4_K_M.gguf (1 part(s), 0.229 GB)
+  Context Length / Cap: 128000 / 40960
+  External Tokenizer  : LiquidAI/LFM2.5-350M
+  Category            : Decoder geometry / rotary policy
+  Unsupported Bucket  : unsupported decoder geometry or rotary policy
+  v2 Result           : unsupported (unsupported decoder geometry or rotary policy)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=LFM2.5-350M-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from LiquidAI/LFM2.5-350M>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported decoder geometry or rotary policy
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "lfm2"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/235_LiquidAI-LFM2.5-350M-loom/source/checkpoint/LFM2.5-350M-Q4_K_M.gguf"
+  | Tensors: 148 of 148
+  | Encodings: q4_K (12): 82, f32 (0): 55, q6_K (14): 11
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[1024, 65536] encoding=q6_K (14) member=0 offset=2386656 bytes=55050240
+  |   "token_embd_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=57436896 bytes=4096
+  |   "blk.0.attn_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=57440992 bytes=4096
+  |   "blk.0.ffn_down.weight" rank=2 shape=[4608, 1024] encoding=q6_K (14) member=0 offset=57445088 bytes=3870720
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[1024, 4608] encoding=q4_K (12) member=0 offset=61315808 bytes=2654208
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=63970016 bytes=4096
+  |   "blk.0.ffn_up.weight" rank=2 shape=[1024, 4608] encoding=q4_K (12) member=0 offset=63974112 bytes=2654208
+  |   "blk.0.shortconv.conv.weight" rank=2 shape=[3, 1024] encoding=f32 (0) member=0 offset=66628320 bytes=12288
+  |   "blk.0.shortconv.in_proj.weight" rank=2 shape=[1024, 3072] encoding=q4_K (12) member=0 offset=66640608 bytes=1769472
+  |   "blk.0.shortconv.out_proj.weight" rank=2 shape=[1024, 1024] encoding=q4_K (12) member=0 offset=68410080 bytes=589824
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 37
+  | _gguf.tensor_count = 148
+  | _gguf.version = 3
+  | general.architecture = lfm2
+  | general.file_type = 15
+  | general.name = LFM2.5-350M
+  | general.quantization_version = 2
+  | lfm2.attention.head_count = 16
+  | lfm2.attention.head_count_kv = [0, 0, 8, 0, 0, 8, 0, 0, 8, 0, 8, 0, 8, 0, 8, 0]
+  | lfm2.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | lfm2.block_count = 16
+  | lfm2.context_length = 128000
+  | lfm2.embedding_length = 1024
+  | lfm2.feed_forward_length = 4608
+  | lfm2.rope.freq_base = 1000000.0
+  | lfm2.shortconv.l_cache = 3
+  | lfm2.vocab_size = 65536
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_sep_token = False
+  | tokenizer.ggml.bos_token_id = 1
+  | tokenizer.ggml.eos_token_id = 7
+  | tokenizer.ggml.merges = <array[63683]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 0
+  | tokenizer.ggml.pre = lfm2
+  | tokenizer.ggml.token_type = <array[65536]>
+  | tokenizer.ggml.tokens = <array[65536]>
+
+------------------------------------------------------------------------------------------
+[Attempt #254 | Hub #325] bartowski/SmolLM2-135M-Instruct-GGUF
+  URL                 : https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF
+  Revision            : 09816acd5d99df7be770d85ea30822623dab342c
+  Downloads           : 204,643
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | SmolLM2-135M-Instruct-Q4_K_M.gguf (1 part(s), 0.105 GB)
+  Context Length / Cap: 8192 / 8192
+  External Tokenizer  : HuggingFaceTB/SmolLM2-135M-Instruct
+  Category            : Decoder geometry / rotary policy
+  Unsupported Bucket  : unsupported decoder geometry or rotary policy
+  v2 Result           : unsupported (unsupported decoder geometry or rotary policy)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=SmolLM2-135M-Instruct-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=8192 --tokenizer=<tokenizer.json from HuggingFaceTB/SmolLM2-135M-Instruct>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported decoder geometry or rotary policy
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/254_bartowski-SmolLM2-135M-Instruct-loom/source/checkpoint/SmolLM2-135M-Instruct-Q4_K_M.gguf"
+  | Tensors: 272 of 272
+  | Encodings: q5_0 (6): 166, f32 (0): 61, q4_K (12): 16, q8_0 (8): 15, q6_K (14): 14
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[576, 49152] encoding=q8_0 (8) member=0 offset=1785952 bytes=30081024
+  |   "blk.0.attn_norm.weight" rank=1 shape=[576] encoding=f32 (0) member=0 offset=31866976 bytes=2304
+  |   "blk.0.ffn_down.weight" rank=2 shape=[1536, 576] encoding=q6_K (14) member=0 offset=31869280 bytes=725760
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[576, 1536] encoding=q5_0 (6) member=0 offset=32595040 bytes=608256
+  |   "blk.0.ffn_up.weight" rank=2 shape=[576, 1536] encoding=q5_0 (6) member=0 offset=33203296 bytes=608256
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[576] encoding=f32 (0) member=0 offset=33811552 bytes=2304
+  |   "blk.0.attn_k.weight" rank=2 shape=[576, 192] encoding=q5_0 (6) member=0 offset=33813856 bytes=76032
+  |   "blk.0.attn_output.weight" rank=2 shape=[576, 576] encoding=q5_0 (6) member=0 offset=33889888 bytes=228096
+  |   "blk.0.attn_q.weight" rank=2 shape=[576, 576] encoding=q5_0 (6) member=0 offset=34117984 bytes=228096
+  |   "blk.0.attn_v.weight" rank=2 shape=[576, 192] encoding=q8_0 (8) member=0 offset=34346080 bytes=117504
+  |   "output_norm.weight" rank=1 shape=[576] encoding=f32 (0) member=0 offset=105452128 bytes=2304
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 37
+  | _gguf.tensor_count = 272
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = Smollm2 135M 8k Lc100K Mix1 Ep2
+  | general.quantization_version = 2
+  | llama.attention.head_count = 9
+  | llama.attention.head_count_kv = 3
+  | llama.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | llama.block_count = 30
+  | llama.context_length = 8192
+  | llama.embedding_length = 576
+  | llama.feed_forward_length = 1536
+  | llama.rope.dimension_count = 64
+  | llama.rope.freq_base = 100000.0
+  | llama.vocab_size = 49152
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_space_prefix = False
+  | tokenizer.ggml.bos_token_id = 1
+  | tokenizer.ggml.eos_token_id = 2
+  | tokenizer.ggml.merges = <array[48900]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 2
+  | tokenizer.ggml.pre = smollm
+  | tokenizer.ggml.token_type = <array[49152]>
+  | tokenizer.ggml.tokens = <array[49152]>
+  | tokenizer.ggml.unknown_token_id = 0
+
+------------------------------------------------------------------------------------------
+[Attempt #259 | Hub #335] LiquidAI/LFM2.5-VL-450M-GGUF
+  URL                 : https://huggingface.co/LiquidAI/LFM2.5-VL-450M-GGUF
+  Revision            : 1abed04b6fe71314d8c446a1371c03d7c332266d
+  Downloads           : 195,648
+  GGUF Architecture   : lfm2
+  Quant / File        : Q4_K_M | LFM2.5-VL-450M-Q4_K_M.gguf (1 part(s), 0.229 GB)
+  Context Length / Cap: 128000 / 40960
+  External Tokenizer  : LiquidAI/LFM2.5-VL-450M
+  Category            : Decoder geometry / rotary policy
+  Unsupported Bucket  : unsupported decoder geometry or rotary policy
+  v2 Result           : unsupported (unsupported decoder geometry or rotary policy)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=LFM2.5-VL-450M-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from LiquidAI/LFM2.5-VL-450M>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported decoder geometry or rotary policy
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "lfm2"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/259_LiquidAI-LFM2.5-VL-450M-loom/source/checkpoint/LFM2.5-VL-450M-Q4_K_M.gguf"
+  | Tensors: 148 of 148
+  | Encodings: q4_K (12): 82, f32 (0): 55, q6_K (14): 11
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[1024, 65536] encoding=q6_K (14) member=0 offset=2388000 bytes=55050240
+  |   "token_embd_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=57438240 bytes=4096
+  |   "blk.0.attn_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=57442336 bytes=4096
+  |   "blk.0.ffn_down.weight" rank=2 shape=[4608, 1024] encoding=q6_K (14) member=0 offset=57446432 bytes=3870720
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[1024, 4608] encoding=q4_K (12) member=0 offset=61317152 bytes=2654208
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=63971360 bytes=4096
+  |   "blk.0.ffn_up.weight" rank=2 shape=[1024, 4608] encoding=q4_K (12) member=0 offset=63975456 bytes=2654208
+  |   "blk.0.shortconv.conv.weight" rank=2 shape=[3, 1024] encoding=f32 (0) member=0 offset=66629664 bytes=12288
+  |   "blk.0.shortconv.in_proj.weight" rank=2 shape=[1024, 3072] encoding=q4_K (12) member=0 offset=66641952 bytes=1769472
+  |   "blk.0.shortconv.out_proj.weight" rank=2 shape=[1024, 1024] encoding=q4_K (12) member=0 offset=68411424 bytes=589824
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 36
+  | _gguf.tensor_count = 148
+  | _gguf.version = 3
+  | general.architecture = lfm2
+  | general.file_type = 15
+  | general.name = Fc6221Ca597F3315E4F82Fc2Df606783267B34Ba
+  | general.quantization_version = 2
+  | lfm2.attention.head_count = 16
+  | lfm2.attention.head_count_kv = [0, 0, 8, 0, 0, 8, 0, 0, 8, 0, 8, 0, 8, 0, 8, 0]
+  | lfm2.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | lfm2.block_count = 16
+  | lfm2.context_length = 128000
+  | lfm2.embedding_length = 1024
+  | lfm2.feed_forward_length = 4608
+  | lfm2.rope.freq_base = 1000000.0
+  | lfm2.shortconv.l_cache = 3
+  | lfm2.vocab_size = 65536
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_sep_token = False
+  | tokenizer.ggml.bos_token_id = 1
+  | tokenizer.ggml.eos_token_id = 7
+  | tokenizer.ggml.merges = <array[63683]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 0
+  | tokenizer.ggml.pre = lfm2
+  | tokenizer.ggml.token_type = <array[65536]>
+  | tokenizer.ggml.tokens = <array[65536]>
+
+------------------------------------------------------------------------------------------
+[Attempt #289 | Hub #375] bartowski/Llama-3.3-70B-Instruct-GGUF
+  URL                 : https://huggingface.co/bartowski/Llama-3.3-70B-Instruct-GGUF
+  Revision            : b6c5c9f176f3279204034e1d16d393105e95cb88
+  Downloads           : 166,370
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | Llama-3.3-70B-Instruct-Q4_K_M.gguf (1 part(s), 42.520 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Decoder geometry / rotary policy
+  Unsupported Bucket  : unsupported decoder geometry or rotary policy
+  v2 Result           : unsupported (unsupported decoder geometry or rotary policy)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Llama-3.3-70B-Instruct-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported decoder geometry or rotary policy
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/289_bartowski-Llama-3.3-70B-Instruct-loom/source/checkpoint/Llama-3.3-70B-Instruct-Q4_K_M.gguf"
+  | Tensors: 724 of 724
+  | Encodings: q4_K (12): 441, f32 (0): 162, q6_K (14): 81, q5_K (13): 40
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[8192, 128256] encoding=q6_K (14) member=0 offset=7867104 bytes=861880320
+  |   "output_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=869747424 bytes=32768
+  |   "rope_freqs.weight" rank=1 shape=[64] encoding=f32 (0) member=0 offset=869780192 bytes=256
+  |   "token_embd.weight" rank=2 shape=[8192, 128256] encoding=q4_K (12) member=0 offset=869780448 bytes=591003648
+  |   "blk.0.attn_k.weight" rank=2 shape=[8192, 1024] encoding=q4_K (12) member=0 offset=1460784096 bytes=4718592
+  |   "blk.0.attn_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=1465502688 bytes=32768
+  |   "blk.0.attn_output.weight" rank=2 shape=[8192, 8192] encoding=q4_K (12) member=0 offset=1465535456 bytes=37748736
+  |   "blk.0.attn_q.weight" rank=2 shape=[8192, 8192] encoding=q4_K (12) member=0 offset=1503284192 bytes=37748736
+  |   "blk.0.attn_v.weight" rank=2 shape=[8192, 1024] encoding=q6_K (14) member=0 offset=1541032928 bytes=6881280
+  |   "blk.0.ffn_down.weight" rank=2 shape=[28672, 8192] encoding=q6_K (14) member=0 offset=1547914208 bytes=192675840
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[8192, 28672] encoding=q4_K (12) member=0 offset=1740590048 bytes=132120576
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=1872710624 bytes=32768
+  |   "blk.0.ffn_up.weight" rank=2 shape=[8192, 28672] encoding=q4_K (12) member=0 offset=1872743392 bytes=132120576
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 40
+  | _gguf.tensor_count = 724
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = Llama 3.3 70B Instruct
+  | general.quantization_version = 2
+  | llama.attention.head_count = 64
+  | llama.attention.head_count_kv = 8
+  | llama.attention.key_length = 128
+  | llama.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | llama.attention.value_length = 128
+  | llama.block_count = 80
+  | llama.context_length = 131072
+  | llama.embedding_length = 8192
+  | llama.feed_forward_length = 28672
+  | llama.rope.dimension_count = 128
+  | llama.rope.freq_base = 500000.0
+  | llama.vocab_size = 128256
+  | tokenizer.ggml.bos_token_id = 128000
+  | tokenizer.ggml.eos_token_id = 128009
+  | tokenizer.ggml.merges = <array[280147]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 128004
+  | tokenizer.ggml.pre = llama-bpe
+  | tokenizer.ggml.token_type = <array[128256]>
+  | tokenizer.ggml.tokens = <array[128256]>
+
+------------------------------------------------------------------------------------------
+[Attempt #310 | Hub #405] LiquidAI/LFM2-700M-GGUF
+  URL                 : https://huggingface.co/LiquidAI/LFM2-700M-GGUF
+  Revision            : fd39e80d7a5ac61494ffff577e61bbbfddbd0d02
+  Downloads           : 146,425
+  GGUF Architecture   : lfm2
+  Quant / File        : Q4_K_M | LFM2-700M-Q4_K_M.gguf (1 part(s), 0.469 GB)
+  Context Length / Cap: 128000 / 40960
+  External Tokenizer  : LiquidAI/LFM2-700M
+  Category            : Decoder geometry / rotary policy
+  Unsupported Bucket  : unsupported decoder geometry or rotary policy
+  v2 Result           : unsupported (unsupported decoder geometry or rotary policy)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=LFM2-700M-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from LiquidAI/LFM2-700M>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported decoder geometry or rotary policy
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "lfm2"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/310_LiquidAI-LFM2-700M-loom/source/checkpoint/LFM2-700M-Q4_K_M.gguf"
+  | Tensors: 148 of 148
+  | Encodings: q4_K (12): 82, f32 (0): 55, q6_K (14): 11
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[1536, 65536] encoding=q6_K (14) member=0 offset=2383808 bytes=82575360
+  |   "token_embd_norm.weight" rank=1 shape=[1536] encoding=f32 (0) member=0 offset=84959168 bytes=6144
+  |   "blk.0.attn_norm.weight" rank=1 shape=[1536] encoding=f32 (0) member=0 offset=84965312 bytes=6144
+  |   "blk.0.ffn_down.weight" rank=2 shape=[6912, 1536] encoding=q6_K (14) member=0 offset=84971456 bytes=8709120
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[1536, 6912] encoding=q4_K (12) member=0 offset=93680576 bytes=5971968
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[1536] encoding=f32 (0) member=0 offset=99652544 bytes=6144
+  |   "blk.0.ffn_up.weight" rank=2 shape=[1536, 6912] encoding=q4_K (12) member=0 offset=99658688 bytes=5971968
+  |   "blk.0.shortconv.conv.weight" rank=2 shape=[3, 1536] encoding=f32 (0) member=0 offset=105630656 bytes=18432
+  |   "blk.0.shortconv.in_proj.weight" rank=2 shape=[1536, 4608] encoding=q4_K (12) member=0 offset=105649088 bytes=3981312
+  |   "blk.0.shortconv.out_proj.weight" rank=2 shape=[1536, 1536] encoding=q4_K (12) member=0 offset=109630400 bytes=1327104
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 34
+  | _gguf.tensor_count = 148
+  | _gguf.version = 3
+  | general.architecture = lfm2
+  | general.file_type = 15
+  | general.name = LFM2 700M
+  | general.quantization_version = 2
+  | lfm2.attention.head_count = 24
+  | lfm2.attention.head_count_kv = [0, 0, 8, 0, 0, 8, 0, 0, 8, 0, 8, 0, 8, 0, 8, 0]
+  | lfm2.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | lfm2.block_count = 16
+  | lfm2.context_length = 128000
+  | lfm2.embedding_length = 1536
+  | lfm2.feed_forward_length = 6912
+  | lfm2.rope.freq_base = 1000000.0
+  | lfm2.shortconv.l_cache = 3
+  | lfm2.vocab_size = 65536
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.add_sep_token = False
+  | tokenizer.ggml.bos_token_id = 1
+  | tokenizer.ggml.eos_token_id = 7
+  | tokenizer.ggml.merges = <array[63683]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 0
+  | tokenizer.ggml.pre = lfm2
+  | tokenizer.ggml.token_type = <array[65536]>
+  | tokenizer.ggml.tokens = <array[65536]>
+
+------------------------------------------------------------------------------------------
+[Attempt #459 | Hub #603] ggml-org/GLM-OCR-GGUF
+  URL                 : https://huggingface.co/ggml-org/GLM-OCR-GGUF
+  Revision            : 65a42de1148dbed2297e922b5dbc7d9b70c36578
+  Downloads           : 83,665
+  GGUF Architecture   : glm4
+  Quant / File        : Q8_0 | GLM-OCR-Q8_0.gguf (1 part(s), 0.950 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : zai-org/GLM-OCR
+  Category            : Decoder geometry / rotary policy
+  Unsupported Bucket  : unsupported architecture feature: glm4.rope.dimension_sections
+  v2 Result           : unsupported (unsupported architecture feature: glm4.rope.dimension_sections)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=GLM-OCR-Q8_0.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from zai-org/GLM-OCR>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported architecture feature: glm4.rope.dimension_sections
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "glm4"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/459_ggml-org-GLM-OCR-loom/source/checkpoint/GLM-OCR-Q8_0.gguf"
+  | Tensors: 179 of 179
+  | Encodings: q8_0 (8): 107, f32 (0): 72
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[1536, 59392] encoding=q8_0 (8) member=0 offset=3274368 bytes=96927744
+  |   "output_norm.weight" rank=1 shape=[1536] encoding=f32 (0) member=0 offset=100202112 bytes=6144
+  |   "token_embd.weight" rank=2 shape=[1536, 59392] encoding=q8_0 (8) member=0 offset=100208256 bytes=96927744
+  |   "blk.0.attn_k.weight" rank=2 shape=[1536, 1024] encoding=q8_0 (8) member=0 offset=197136000 bytes=1671168
+  |   "blk.0.attn_norm.weight" rank=1 shape=[1536] encoding=f32 (0) member=0 offset=198807168 bytes=6144
+  |   "blk.0.attn_output.weight" rank=2 shape=[2048, 1536] encoding=q8_0 (8) member=0 offset=198813312 bytes=3342336
+  |   "blk.0.attn_q.weight" rank=2 shape=[1536, 2048] encoding=q8_0 (8) member=0 offset=202155648 bytes=3342336
+  |   "blk.0.attn_v.weight" rank=2 shape=[1536, 1024] encoding=q8_0 (8) member=0 offset=205497984 bytes=1671168
+  |   "blk.0.ffn_down.weight" rank=2 shape=[4608, 1536] encoding=q8_0 (8) member=0 offset=207169152 bytes=7520256
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[1536] encoding=f32 (0) member=0 offset=214689408 bytes=6144
+  |   "blk.0.ffn_up.weight" rank=2 shape=[1536, 9216] encoding=q8_0 (8) member=0 offset=214695552 bytes=15040512
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[1536] encoding=f32 (0) member=0 offset=229736064 bytes=6144
+  |   "blk.0.post_ffw_norm.weight" rank=1 shape=[1536] encoding=f32 (0) member=0 offset=229742208 bytes=6144
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 32
+  | _gguf.tensor_count = 179
+  | _gguf.version = 3
+  | general.architecture = glm4
+  | general.file_type = 7
+  | general.quantization_version = 2
+  | glm4.attention.head_count = 16
+  | glm4.attention.head_count_kv = 8
+  | glm4.attention.key_length = 128
+  | glm4.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | glm4.attention.value_length = 128
+  | glm4.block_count = 17
+  | glm4.context_length = 131072
+  | glm4.embedding_length = 1536
+  | glm4.feed_forward_length = 4608
+  | glm4.nextn_predict_layers = 1
+  | glm4.rope.dimension_count = 128
+  | glm4.rope.dimension_sections = [16, 24, 24, 0]
+  | glm4.rope.freq_base = 10000.0
+  | tokenizer.ggml.bos_token_id = 59246
+  | tokenizer.ggml.eos_token_id = 59246
+  | tokenizer.ggml.eot_token_id = 59253
+  | tokenizer.ggml.merges = <array[106026]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 59246
+  | tokenizer.ggml.pre = chatglm-bpe
+  | tokenizer.ggml.token_type = <array[59392]>
+  | tokenizer.ggml.tokens = <array[59392]>
+  | tokenizer.ggml.unknown_token_id = 59246
+
+------------------------------------------------------------------------------------------
+[Attempt #480 | Hub #631] MaziyarPanahi/Phi-3.5-mini-instruct-GGUF
+  URL                 : https://huggingface.co/MaziyarPanahi/Phi-3.5-mini-instruct-GGUF
+  Revision            : 53fbed70b1fbf95c833c095523825cce68ebc063
+  Downloads           : 78,769
+  GGUF Architecture   : phi3
+  Quant / File        : Q4_K_M | Phi-3.5-mini-instruct.Q4_K_M.gguf (1 part(s), 2.393 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : microsoft/Phi-3.5-mini-instruct
+  Category            : Decoder geometry / rotary policy
+  Unsupported Bucket  : unsupported LongRoPE factor geometry
+  v2 Result           : unsupported (unsupported LongRoPE factor geometry)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Phi-3.5-mini-instruct.Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from microsoft/Phi-3.5-mini-instruct>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported LongRoPE factor geometry
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "phi3"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/480_MaziyarPanahi-Phi-3.5-mini-instruct-loom/source/checkpoint/Phi-3.5-mini-instruct.Q4_K_M.gguf"
+  | Tensors: 197 of 197
+  | Encodings: q4_K (12): 81, f32 (0): 67, q5_K (13): 32, q6_K (14): 17
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[3072, 32064] encoding=q4_K (12) member=0 offset=738656 bytes=55406592
+  |   "blk.0.attn_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=56145248 bytes=12288
+  |   "blk.0.ffn_down.weight" rank=2 shape=[8192, 3072] encoding=q6_K (14) member=0 offset=56157536 bytes=20643840
+  |   "blk.0.ffn_up.weight" rank=2 shape=[3072, 16384] encoding=q4_K (12) member=0 offset=76801376 bytes=28311552
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=105112928 bytes=12288
+  |   "blk.0.attn_output.weight" rank=2 shape=[3072, 3072] encoding=q4_K (12) member=0 offset=105125216 bytes=5308416
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[3072, 9216] encoding=q5_K (13) member=0 offset=110433632 bytes=19464192
+  |   "output.weight" rank=2 shape=[3072, 32064] encoding=q6_K (14) member=0 offset=1532400992 bytes=80801280
+  |   "output_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=2393219936 bytes=12288
+  |   "rope_factors_long.weight" rank=1 shape=[48] encoding=f32 (0) member=0 offset=2393232224 bytes=192
+  |   "rope_factors_short.weight" rank=1 shape=[48] encoding=f32 (0) member=0 offset=2393232416 bytes=192
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 40
+  | _gguf.tensor_count = 197
+  | _gguf.version = 3
+  | general.architecture = phi3
+  | general.file_type = 15
+  | general.name = Phi 3.5 Mini Instruct
+  | general.quantization_version = 2
+  | phi3.attention.head_count = 32
+  | phi3.attention.head_count_kv = 32
+  | phi3.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | phi3.attention.sliding_window = 262144
+  | phi3.block_count = 32
+  | phi3.context_length = 131072
+  | phi3.embedding_length = 3072
+  | phi3.feed_forward_length = 8192
+  | phi3.rope.dimension_count = 96
+  | phi3.rope.freq_base = 10000.0
+  | phi3.rope.scaling.attn_factor = 1.190238118171692
+  | phi3.rope.scaling.original_context_length = 4096
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 1
+  | tokenizer.ggml.eos_token_id = 32000
+  | tokenizer.ggml.model = llama
+  | tokenizer.ggml.padding_token_id = 32000
+  | tokenizer.ggml.pre = default
+  | tokenizer.ggml.scores = <array[32064]>
+  | tokenizer.ggml.token_type = <array[32064]>
+  | tokenizer.ggml.tokens = <array[32064]>
+  | tokenizer.ggml.unknown_token_id = 0

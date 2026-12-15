@@ -1,0 +1,2217 @@
+==========================================================================================
+LOOM-PORT UNSUPPORTED DIAGNOSTIC LOGS — Tokenizer / EOS policy mismatch
+Category Slug : 04-tokenizer-eos-policy
+Models        : 31 checkpoints (6.96M downloads)
+Source Commit : 20cad5a (main, sweep scripts)
+loom-port     : 0.2.0.dev0 (nightly bbb57cc, --platform=amdgpu:gfx1151)
+Run Date      : 2026-12-15
+==========================================================================================
+
+------------------------------------------------------------------------------------------
+[Attempt #91 | Hub #115] openbmb/MiniCPM5-2B-GGUF
+  URL                 : https://huggingface.co/openbmb/MiniCPM5-2B-GGUF
+  Revision            : 8ad02b786ab81e33d465e1c80562640c55ab2877
+  Downloads           : 819,010
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | MiniCPM5-2B-Q4_K_M.gguf (1 part(s), 1.561 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/minicpm5'; supply --tokenizer
+  v2 Result           : unsupported (cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/minicpm5'; supply --tokenizer)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=MiniCPM5-2B-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/minicpm5'; supply --tokenizer
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/091_openbmb-MiniCPM5-2B-loom/source/checkpoint/MiniCPM5-2B-Q4_K_M.gguf"
+  | Tensors: 381 of 381
+  | Encodings: q4_K (12): 253, f32 (0): 85, q6_K (14): 43
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[2048, 130560] encoding=q6_K (14) member=0 offset=5145568 bytes=219340800
+  |   "output_norm.weight" rank=1 shape=[2048] encoding=f32 (0) member=0 offset=224486368 bytes=8192
+  |   "token_embd.weight" rank=2 shape=[2048, 130560] encoding=q4_K (12) member=0 offset=224494560 bytes=150405120
+  |   "blk.0.attn_k.weight" rank=2 shape=[2048, 256] encoding=q4_K (12) member=0 offset=374899680 bytes=294912
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2048] encoding=f32 (0) member=0 offset=375194592 bytes=8192
+  |   "blk.0.attn_output.weight" rank=2 shape=[2048, 2048] encoding=q4_K (12) member=0 offset=375202784 bytes=2359296
+  |   "blk.0.attn_q.weight" rank=2 shape=[2048, 2048] encoding=q4_K (12) member=0 offset=377562080 bytes=2359296
+  |   "blk.0.attn_v.weight" rank=2 shape=[2048, 256] encoding=q6_K (14) member=0 offset=379921376 bytes=430080
+  |   "blk.0.ffn_down.weight" rank=2 shape=[6144, 2048] encoding=q6_K (14) member=0 offset=380351456 bytes=10321920
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[2048, 6144] encoding=q4_K (12) member=0 offset=390673376 bytes=7077888
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[2048] encoding=f32 (0) member=0 offset=397751264 bytes=8192
+  |   "blk.0.ffn_up.weight" rank=2 shape=[2048, 6144] encoding=q4_K (12) member=0 offset=397759456 bytes=7077888
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 36
+  | _gguf.tensor_count = 381
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = MiniCPM5 2.6B
+  | general.quantization_version = 2
+  | llama.attention.head_count = 16
+  | llama.attention.head_count_kv = 2
+  | llama.attention.key_length = 128
+  | llama.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | llama.attention.value_length = 128
+  | llama.block_count = 42
+  | llama.context_length = 131072
+  | llama.embedding_length = 2048
+  | llama.feed_forward_length = 6144
+  | llama.rope.dimension_count = 128
+  | llama.rope.freq_base = 5000000.0
+  | llama.vocab_size = 130560
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.add_sep_token = False
+  | tokenizer.ggml.bos_token_id = 0
+  | tokenizer.ggml.eos_token_id = 1
+  | tokenizer.ggml.merges = <array[129794]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 1
+  | tokenizer.ggml.pre = minicpm5
+  | tokenizer.ggml.token_type = <array[130560]>
+  | tokenizer.ggml.tokens = <array[130560]>
+  | tokenizer.ggml.unknown_token_id = 130074
+
+------------------------------------------------------------------------------------------
+[Attempt #132 | Hub #162] ggml-org/models-moved
+  URL                 : https://huggingface.co/ggml-org/models-moved
+  Revision            : 499bc8821c6b12b4e53c5bffcb21ec206f212d81
+  Downloads           : 556,017
+  GGUF Architecture   : phi2
+  Quant / File        : Q8_0 | phi-2/ggml-model-q8_0.gguf (1 part(s), 2.958 GB)
+  Context Length / Cap: 2048 / 2048
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/<missing>'; supply --tokenizer
+  v2 Result           : unsupported (cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/<missing>'; supply --tokenizer)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=phi-2/ggml-model-q8_0.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=2048
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/<missing>'; supply --tokenizer
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "phi2"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/132_ggml-org-models-moved-loom/source/checkpoint/phi-2/ggml-model-q8_0.gguf"
+  | Tensors: 325 of 325
+  | Encodings: f32 (0): 195, q8_0 (8): 130
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[2560, 51200] encoding=q8_0 (8) member=0 offset=1806176 bytes=139264000
+  |   "blk.0.attn_norm.bias" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=141070176 bytes=10240
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=141080416 bytes=10240
+  |   "blk.0.attn_qkv.bias" rank=1 shape=[7680] encoding=f32 (0) member=0 offset=141090656 bytes=30720
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[2560, 7680] encoding=q8_0 (8) member=0 offset=141121376 bytes=20889600
+  |   "blk.0.attn_output.bias" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=162010976 bytes=10240
+  |   "blk.0.attn_output.weight" rank=2 shape=[2560, 2560] encoding=q8_0 (8) member=0 offset=162021216 bytes=6963200
+  |   "blk.0.ffn_up.bias" rank=1 shape=[10240] encoding=f32 (0) member=0 offset=168984416 bytes=40960
+  |   "blk.0.ffn_up.weight" rank=2 shape=[2560, 10240] encoding=q8_0 (8) member=0 offset=169025376 bytes=27852800
+  |   "blk.0.ffn_down.bias" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=196878176 bytes=10240
+  |   "blk.0.ffn_down.weight" rank=2 shape=[10240, 2560] encoding=q8_0 (8) member=0 offset=196888416 bytes=27852800
+  |   "output.bias" rank=1 shape=[51200] encoding=f32 (0) member=0 offset=2651221856 bytes=204800
+  |   "output.weight" rank=2 shape=[2560, 51200] encoding=q8_0 (8) member=0 offset=2651426656 bytes=139264000
+  |   "output_norm.bias" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=2790690656 bytes=10240
+  |   "output_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=2790700896 bytes=10240
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 20
+  | _gguf.tensor_count = 325
+  | _gguf.version = 3
+  | general.architecture = phi2
+  | general.file_type = 7
+  | general.name = Phi2
+  | general.quantization_version = 2
+  | phi2.attention.head_count = 32
+  | phi2.attention.head_count_kv = 32
+  | phi2.attention.layer_norm_epsilon = 9.999999747378752e-06
+  | phi2.block_count = 32
+  | phi2.context_length = 2048
+  | phi2.embedding_length = 2560
+  | phi2.feed_forward_length = 10240
+  | phi2.rope.dimension_count = 32
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.bos_token_id = 50256
+  | tokenizer.ggml.eos_token_id = 50256
+  | tokenizer.ggml.merges = <array[50000]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.token_type = <array[51200]>
+  | tokenizer.ggml.tokens = <array[51200]>
+  | tokenizer.ggml.unknown_token_id = 50256
+
+------------------------------------------------------------------------------------------
+[Attempt #147 | Hub #183] bartowski/Meta-Llama-3.1-8B-Instruct-GGUF
+  URL                 : https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF
+  Revision            : bf5b95e96dac0462e2a09145ec66cae9a3f12067
+  Downloads           : 463,859
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf (1 part(s), 4.921 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/llama-bpe'; supply --tokenizer
+  v2 Result           : unsupported (cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/llama-bpe'; supply --tokenizer)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/llama-bpe'; supply --tokenizer
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/147_bartowski-Meta-Llama-3.1-8B-Instruct-loom/source/checkpoint/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf"
+  | Tensors: 292 of 292
+  | Encodings: q4_K (12): 193, f32 (0): 66, q6_K (14): 33
+  | Global + blk.0 tensors (first 20):
+  |   "rope_freqs.weight" rank=1 shape=[64] encoding=f32 (0) member=0 offset=7840928 bytes=256
+  |   "token_embd.weight" rank=2 shape=[4096, 128256] encoding=q4_K (12) member=0 offset=7841184 bytes=295501824
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=303343008 bytes=16384
+  |   "blk.0.ffn_down.weight" rank=2 shape=[14336, 4096] encoding=q6_K (14) member=0 offset=303359392 bytes=48168960
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 14336] encoding=q4_K (12) member=0 offset=351528352 bytes=33030144
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 14336] encoding=q4_K (12) member=0 offset=384558496 bytes=33030144
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=417588640 bytes=16384
+  |   "blk.0.attn_k.weight" rank=2 shape=[4096, 1024] encoding=q4_K (12) member=0 offset=417605024 bytes=2359296
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=419964320 bytes=9437184
+  |   "blk.0.attn_q.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=429401504 bytes=9437184
+  |   "blk.0.attn_v.weight" rank=2 shape=[4096, 1024] encoding=q6_K (14) member=0 offset=438838688 bytes=3440640
+  |   "output.weight" rank=2 shape=[4096, 128256] encoding=q6_K (14) member=0 offset=4441580960 bytes=430940160
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=4920722848 bytes=16384
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 33
+  | _gguf.tensor_count = 292
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = Meta Llama 3.1 8B Instruct
+  | general.quantization_version = 2
+  | llama.attention.head_count = 32
+  | llama.attention.head_count_kv = 8
+  | llama.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | llama.block_count = 32
+  | llama.context_length = 131072
+  | llama.embedding_length = 4096
+  | llama.feed_forward_length = 14336
+  | llama.rope.dimension_count = 128
+  | llama.rope.freq_base = 500000.0
+  | llama.vocab_size = 128256
+  | tokenizer.ggml.bos_token_id = 128000
+  | tokenizer.ggml.eos_token_id = 128009
+  | tokenizer.ggml.merges = <array[280147]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.pre = llama-bpe
+  | tokenizer.ggml.token_type = <array[128256]>
+  | tokenizer.ggml.tokens = <array[128256]>
+
+------------------------------------------------------------------------------------------
+[Attempt #173 | Hub #217] ibm-granite/granite-4.2-8b-GGUF
+  URL                 : https://huggingface.co/ibm-granite/granite-4.2-8b-GGUF
+  Revision            : 40810e10af3567962da08f06a982d795f4238bd5
+  Downloads           : 355,338
+  GGUF Architecture   : granite
+  Quant / File        : Q4_K_M | granite-4.2-8b-Q4_K_M.gguf (1 part(s), 5.348 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : ibm-granite/granite-4.2-8b
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication requires <|endoftext|>
+  v2 Result           : unsupported (publication requires <|endoftext|>)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=granite-4.2-8b-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from ibm-granite/granite-4.2-8b>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication requires <|endoftext|>
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "granite"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/173_ibm-granite-granite-4.2-8b-loom/source/checkpoint/granite-4.2-8b-Q4_K_M.gguf"
+  | Tensors: 363 of 363
+  | Encodings: q4_K (12): 241, f32 (0): 81, q6_K (14): 41
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[4096, 100352] encoding=q6_K (14) member=0 offset=3571840 bytes=337182720
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=340754560 bytes=16384
+  |   "token_embd.weight" rank=2 shape=[4096, 100352] encoding=q4_K (12) member=0 offset=340770944 bytes=231211008
+  |   "blk.0.attn_k.weight" rank=2 shape=[4096, 1024] encoding=q4_K (12) member=0 offset=571981952 bytes=2359296
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=574341248 bytes=16384
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=574357632 bytes=9437184
+  |   "blk.0.attn_q.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=583794816 bytes=9437184
+  |   "blk.0.attn_v.weight" rank=2 shape=[4096, 1024] encoding=q6_K (14) member=0 offset=593232000 bytes=3440640
+  |   "blk.0.ffn_down.weight" rank=2 shape=[12800, 4096] encoding=q6_K (14) member=0 offset=596672640 bytes=43008000
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 12800] encoding=q4_K (12) member=0 offset=639680640 bytes=29491200
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=669171840 bytes=16384
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 12800] encoding=q4_K (12) member=0 offset=669188224 bytes=29491200
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 41
+  | _gguf.tensor_count = 363
+  | _gguf.version = 3
+  | general.architecture = granite
+  | general.file_type = 15
+  | general.name = Granite 4.2 8b
+  | general.quantization_version = 2
+  | granite.attention.head_count = 32
+  | granite.attention.head_count_kv = 8
+  | granite.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | granite.attention.scale = 0.0078125
+  | granite.block_count = 40
+  | granite.context_length = 131072
+  | granite.embedding_length = 4096
+  | granite.embedding_scale = 1.0
+  | granite.feed_forward_length = 12800
+  | granite.logit_scale = 1.0
+  | granite.residual_scale = 1.0
+  | granite.rope.dimension_count = 128
+  | granite.rope.freq_base = 10000000.0
+  | granite.vocab_size = 100352
+  | tokenizer.ggml.add_space_prefix = False
+  | tokenizer.ggml.bos_token_id = 100283
+  | tokenizer.ggml.eos_token_id = 100257
+  | tokenizer.ggml.merges = <array[100000]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 100257
+  | tokenizer.ggml.pre = granite-docling
+  | tokenizer.ggml.token_type = <array[100352]>
+  | tokenizer.ggml.tokens = <array[100352]>
+  | tokenizer.ggml.unknown_token_id = 100269
+
+------------------------------------------------------------------------------------------
+[Attempt #175 | Hub #219] ibm-granite/granite-4.2-3b-GGUF
+  URL                 : https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF
+  Revision            : c40945d71cd90f249a56985e8155551a9188dc30
+  Downloads           : 344,093
+  GGUF Architecture   : granite
+  Quant / File        : Q4_K_M | granite-4.2-3b-Q4_K_M.gguf (1 part(s), 2.244 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : ibm-granite/granite-4.2-3b
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication requires <|endoftext|>
+  v2 Result           : unsupported (publication requires <|endoftext|>)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=granite-4.2-3b-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from ibm-granite/granite-4.2-3b>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication requires <|endoftext|>
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "granite"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/175_ibm-granite-granite-4.2-3b-loom/source/checkpoint/granite-4.2-3b-Q4_K_M.gguf"
+  | Tensors: 363 of 363
+  | Encodings: q4_K (12): 241, f32 (0): 81, q6_K (14): 41
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[2560, 100352] encoding=q6_K (14) member=0 offset=3571232 bytes=210739200
+  |   "output_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=214310432 bytes=10240
+  |   "token_embd.weight" rank=2 shape=[2560, 100352] encoding=q4_K (12) member=0 offset=214320672 bytes=144506880
+  |   "blk.0.attn_k.weight" rank=2 shape=[2560, 512] encoding=q4_K (12) member=0 offset=358827552 bytes=737280
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=359564832 bytes=10240
+  |   "blk.0.attn_output.weight" rank=2 shape=[2560, 2560] encoding=q4_K (12) member=0 offset=359575072 bytes=3686400
+  |   "blk.0.attn_q.weight" rank=2 shape=[2560, 2560] encoding=q4_K (12) member=0 offset=363261472 bytes=3686400
+  |   "blk.0.attn_v.weight" rank=2 shape=[2560, 512] encoding=q6_K (14) member=0 offset=366947872 bytes=1075200
+  |   "blk.0.ffn_down.weight" rank=2 shape=[8192, 2560] encoding=q6_K (14) member=0 offset=368023072 bytes=17203200
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[2560, 8192] encoding=q4_K (12) member=0 offset=385226272 bytes=11796480
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=397022752 bytes=10240
+  |   "blk.0.ffn_up.weight" rank=2 shape=[2560, 8192] encoding=q4_K (12) member=0 offset=397032992 bytes=11796480
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 35
+  | _gguf.tensor_count = 363
+  | _gguf.version = 3
+  | general.architecture = granite
+  | general.file_type = 15
+  | general.name = Granite 4.2 3b
+  | general.quantization_version = 2
+  | granite.attention.head_count = 40
+  | granite.attention.head_count_kv = 8
+  | granite.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | granite.attention.scale = 0.015625
+  | granite.block_count = 40
+  | granite.context_length = 131072
+  | granite.embedding_length = 2560
+  | granite.embedding_scale = 1.0
+  | granite.feed_forward_length = 8192
+  | granite.logit_scale = 1.0
+  | granite.residual_scale = 1.0
+  | granite.rope.dimension_count = 64
+  | granite.rope.freq_base = 10000000.0
+  | granite.vocab_size = 100352
+  | tokenizer.ggml.add_space_prefix = False
+  | tokenizer.ggml.bos_token_id = 100283
+  | tokenizer.ggml.eos_token_id = 100257
+  | tokenizer.ggml.merges = <array[100000]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 100257
+  | tokenizer.ggml.pre = granite-docling
+  | tokenizer.ggml.token_type = <array[100352]>
+  | tokenizer.ggml.tokens = <array[100352]>
+  | tokenizer.ggml.unknown_token_id = 100269
+
+------------------------------------------------------------------------------------------
+[Attempt #176 | Hub #220] unsloth/Phi-4-mini-instruct-GGUF
+  URL                 : https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF
+  Revision            : 78eb92a46fc37e6b524df991ed9aca9bc6aa7b80
+  Downloads           : 343,363
+  GGUF Architecture   : phi3
+  Quant / File        : Q4_K_M | Phi-4-mini-instruct-Q4_K_M.gguf (1 part(s), 2.492 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : microsoft/Phi-4-mini-instruct
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : lib/loom_port/tokenizer_materialization.cc:32: INVALID_ARGUMENT; token convention requires exact unnormalized added-token matching
+  v2 Result           : unsupported (lib/loom_port/tokenizer_materialization.cc:32: INVALID_ARGUMENT; token convention requires exact unnormalized added-token matching)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Phi-4-mini-instruct-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from microsoft/Phi-4-mini-instruct>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: lib/loom_port/tokenizer_materialization.cc:32: INVALID_ARGUMENT; token convention requires exact unnormalized added-token matching
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "phi3"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/176_unsloth-Phi-4-mini-instruct-loom/source/checkpoint/Phi-4-mini-instruct-Q4_K_M.gguf"
+  | Tensors: 196 of 196
+  | Encodings: q4_K (12): 80, f32 (0): 67, q5_K (13): 32, q6_K (14): 17
+  | Global + blk.0 tensors (first 20):
+  |   "output_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=8250976 bytes=12288
+  |   "rope_factors_long.weight" rank=1 shape=[48] encoding=f32 (0) member=0 offset=8263264 bytes=192
+  |   "rope_factors_short.weight" rank=1 shape=[48] encoding=f32 (0) member=0 offset=8263456 bytes=192
+  |   "token_embd.weight" rank=2 shape=[3072, 200064] encoding=q6_K (14) member=0 offset=8263648 bytes=504161280
+  |   "blk.0.attn_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=512424928 bytes=12288
+  |   "blk.0.attn_output.weight" rank=2 shape=[3072, 3072] encoding=q4_K (12) member=0 offset=512437216 bytes=5308416
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[3072, 5120] encoding=q5_K (13) member=0 offset=517745632 bytes=10813440
+  |   "blk.0.ffn_down.weight" rank=2 shape=[8192, 3072] encoding=q6_K (14) member=0 offset=528559072 bytes=20643840
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=549202912 bytes=12288
+  |   "blk.0.ffn_up.weight" rank=2 shape=[3072, 16384] encoding=q4_K (12) member=0 offset=549215200 bytes=28311552
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 35
+  | _gguf.tensor_count = 196
+  | _gguf.version = 3
+  | general.architecture = phi3
+  | general.file_type = 15
+  | general.name = Phi 4 Mini Instruct
+  | general.quantization_version = 2
+  | phi3.attention.head_count = 24
+  | phi3.attention.head_count_kv = 8
+  | phi3.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | phi3.attention.sliding_window = 262144
+  | phi3.block_count = 32
+  | phi3.context_length = 131072
+  | phi3.embedding_length = 3072
+  | phi3.feed_forward_length = 8192
+  | phi3.rope.dimension_count = 96
+  | phi3.rope.freq_base = 10000.0
+  | phi3.rope.scaling.attn_factor = 1.190238118171692
+  | phi3.rope.scaling.original_context_length = 4096
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 199999
+  | tokenizer.ggml.eos_token_id = 200020
+  | tokenizer.ggml.merges = <array[199742]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 200029
+  | tokenizer.ggml.pre = gpt-4o
+  | tokenizer.ggml.token_type = <array[200064]>
+  | tokenizer.ggml.tokens = <array[200064]>
+  | tokenizer.ggml.unknown_token_id = 3251
+
+------------------------------------------------------------------------------------------
+[Attempt #182 | Hub #229] llm-jp/llm-jp-4-33b-thinking-gguf
+  URL                 : https://huggingface.co/llm-jp/llm-jp-4-33b-thinking-gguf
+  Revision            : 5cc3036af53ec184bf862a30ef2961e880aeb81f
+  Downloads           : 327,546
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | llm-jp-4-33b-thinking-Q4_K_M.gguf (1 part(s), 20.164 GB)
+  Context Length / Cap: 65536 / 40960
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'llama/default'; supply --tokenizer
+  v2 Result           : unsupported (cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'llama/default'; supply --tokenizer)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=llm-jp-4-33b-thinking-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'llama/default'; supply --tokenizer
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/182_llm-jp-llm-jp-4-33b-thinking-loom/source/checkpoint/llm-jp-4-33b-thinking-Q4_K_M.gguf"
+  | Tensors: 579 of 579
+  | Encodings: q4_K (12): 385, f32 (0): 129, q6_K (14): 65
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[5120, 196608] encoding=q6_K (14) member=0 offset=4855648 bytes=825753600
+  |   "output_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=830609248 bytes=20480
+  |   "token_embd.weight" rank=2 shape=[5120, 196608] encoding=q4_K (12) member=0 offset=830629728 bytes=566231040
+  |   "blk.0.attn_k.weight" rank=2 shape=[5120, 1024] encoding=q4_K (12) member=0 offset=1396860768 bytes=2949120
+  |   "blk.0.attn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1399809888 bytes=20480
+  |   "blk.0.attn_output.weight" rank=2 shape=[5120, 5120] encoding=q4_K (12) member=0 offset=1399830368 bytes=14745600
+  |   "blk.0.attn_q.weight" rank=2 shape=[5120, 5120] encoding=q4_K (12) member=0 offset=1414575968 bytes=14745600
+  |   "blk.0.attn_v.weight" rank=2 shape=[5120, 1024] encoding=q6_K (14) member=0 offset=1429321568 bytes=4300800
+  |   "blk.0.ffn_down.weight" rank=2 shape=[27648, 5120] encoding=q6_K (14) member=0 offset=1433622368 bytes=116121600
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[5120, 27648] encoding=q4_K (12) member=0 offset=1549743968 bytes=79626240
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1629370208 bytes=20480
+  |   "blk.0.ffn_up.weight" rank=2 shape=[5120, 27648] encoding=q4_K (12) member=0 offset=1629390688 bytes=79626240
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 41
+  | _gguf.tensor_count = 579
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = Llm Jp 4 33b Thinking
+  | general.quantization_version = 2
+  | llama.attention.head_count = 40
+  | llama.attention.head_count_kv = 8
+  | llama.attention.key_length = 128
+  | llama.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | llama.attention.value_length = 128
+  | llama.block_count = 64
+  | llama.context_length = 65536
+  | llama.embedding_length = 5120
+  | llama.feed_forward_length = 27648
+  | llama.rope.dimension_count = 128
+  | llama.rope.freq_base = 500000.0
+  | llama.vocab_size = 196608
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 1
+  | tokenizer.ggml.eos_token_id = 2
+  | tokenizer.ggml.mask_token_id = 3
+  | tokenizer.ggml.model = llama
+  | tokenizer.ggml.padding_token_id = 4
+  | tokenizer.ggml.pre = default
+  | tokenizer.ggml.scores = <array[196608]>
+  | tokenizer.ggml.seperator_token_id = 7
+  | tokenizer.ggml.token_type = <array[196608]>
+  | tokenizer.ggml.tokens = <array[196608]>
+  | tokenizer.ggml.unknown_token_id = 0
+
+------------------------------------------------------------------------------------------
+[Attempt #190 | Hub #240] ibm-granite/granite-4.2-30b-GGUF
+  URL                 : https://huggingface.co/ibm-granite/granite-4.2-30b-GGUF
+  Revision            : b9528693a048ec5dd5a93a5ffd08595e71aa66b7
+  Downloads           : 312,326
+  GGUF Architecture   : granite
+  Quant / File        : Q4_K_M | granite-4.2-30b-Q4_K_M.gguf (1 part(s), 17.721 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : ibm-granite/granite-4.2-30b
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication requires <|endoftext|>
+  v2 Result           : unsupported (publication requires <|endoftext|>)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=granite-4.2-30b-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from ibm-granite/granite-4.2-30b>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication requires <|endoftext|>
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "granite"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/190_ibm-granite-granite-4.2-30b-loom/source/checkpoint/granite-4.2-30b-Q4_K_M.gguf"
+  | Tensors: 579 of 579
+  | Encodings: q4_K (12): 385, f32 (0): 129, q6_K (14): 65
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[4096, 100352] encoding=q6_K (14) member=0 offset=3584736 bytes=337182720
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=340767456 bytes=16384
+  |   "token_embd.weight" rank=2 shape=[4096, 100352] encoding=q4_K (12) member=0 offset=340783840 bytes=231211008
+  |   "blk.0.attn_k.weight" rank=2 shape=[4096, 1024] encoding=q4_K (12) member=0 offset=571994848 bytes=2359296
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=574354144 bytes=16384
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=574370528 bytes=9437184
+  |   "blk.0.attn_q.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=583807712 bytes=9437184
+  |   "blk.0.attn_v.weight" rank=2 shape=[4096, 1024] encoding=q6_K (14) member=0 offset=593244896 bytes=3440640
+  |   "blk.0.ffn_down.weight" rank=2 shape=[32768, 4096] encoding=q6_K (14) member=0 offset=596685536 bytes=110100480
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 32768] encoding=q4_K (12) member=0 offset=706786016 bytes=75497472
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=782283488 bytes=16384
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 32768] encoding=q4_K (12) member=0 offset=782299872 bytes=75497472
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 41
+  | _gguf.tensor_count = 579
+  | _gguf.version = 3
+  | general.architecture = granite
+  | general.file_type = 15
+  | general.name = Granite 4.2 30b
+  | general.quantization_version = 2
+  | granite.attention.head_count = 32
+  | granite.attention.head_count_kv = 8
+  | granite.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | granite.attention.scale = 0.0078125
+  | granite.block_count = 64
+  | granite.context_length = 131072
+  | granite.embedding_length = 4096
+  | granite.embedding_scale = 1.0
+  | granite.feed_forward_length = 32768
+  | granite.logit_scale = 1.0
+  | granite.residual_scale = 1.0
+  | granite.rope.dimension_count = 128
+  | granite.rope.freq_base = 50000000.0
+  | granite.vocab_size = 100352
+  | tokenizer.ggml.add_space_prefix = False
+  | tokenizer.ggml.bos_token_id = 100283
+  | tokenizer.ggml.eos_token_id = 100257
+  | tokenizer.ggml.merges = <array[100000]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 100257
+  | tokenizer.ggml.pre = granite-docling
+  | tokenizer.ggml.token_type = <array[100352]>
+  | tokenizer.ggml.tokens = <array[100352]>
+  | tokenizer.ggml.unknown_token_id = 100269
+
+------------------------------------------------------------------------------------------
+[Attempt #203 | Hub #257] Esobold/EsoTest_GGUFs
+  URL                 : https://huggingface.co/Esobold/EsoTest_GGUFs
+  Revision            : d98dfccc66717ab82635c26e9c71ef8276edf1da
+  Downloads           : 288,693
+  GGUF Architecture   : gemma4
+  Quant / File        : Q4_K_M | Gpb.Q4_K_M.gguf (1 part(s), 18.687 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gemma4/<missing>'; supply --tokenizer
+  v2 Result           : unsupported (cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gemma4/<missing>'; supply --tokenizer)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Gpb.Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gemma4/<missing>'; supply --tokenizer
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "gemma4"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/203_Esobold-EsoTest_GGUFs-loom/source/checkpoint/Gpb.Q4_K_M.gguf"
+  | Tensors: 833 of 833
+  | Encodings: f32 (0): 422, q4_K (12): 355, q6_K (14): 56
+  | Global + blk.0 tensors (first 20):
+  |   "output_norm.weight" rank=1 shape=[5376] encoding=f32 (0) member=0 offset=15832256 bytes=21504
+  |   "rope_freqs.weight" rank=1 shape=[256] encoding=f32 (0) member=0 offset=15853760 bytes=1024
+  |   "token_embd.weight" rank=2 shape=[5376, 262144] encoding=q6_K (14) member=0 offset=15854784 bytes=1156055040
+  |   "blk.0.attn_k.weight" rank=2 shape=[5376, 4096] encoding=q4_K (12) member=0 offset=1171909824 bytes=12386304
+  |   "blk.0.attn_k_norm.weight" rank=1 shape=[256] encoding=f32 (0) member=0 offset=1184296128 bytes=1024
+  |   "blk.0.attn_norm.weight" rank=1 shape=[5376] encoding=f32 (0) member=0 offset=1184297152 bytes=21504
+  |   "blk.0.attn_output.weight" rank=2 shape=[8192, 5376] encoding=q4_K (12) member=0 offset=1184318656 bytes=24772608
+  |   "blk.0.attn_q.weight" rank=2 shape=[5376, 8192] encoding=q4_K (12) member=0 offset=1209091264 bytes=24772608
+  |   "blk.0.attn_q_norm.weight" rank=1 shape=[256] encoding=f32 (0) member=0 offset=1233863872 bytes=1024
+  |   "blk.0.attn_v.weight" rank=2 shape=[5376, 4096] encoding=q6_K (14) member=0 offset=1233864896 bytes=18063360
+  |   "blk.0.ffn_down.weight" rank=2 shape=[21504, 5376] encoding=q6_K (14) member=0 offset=1251928256 bytes=94832640
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[5376, 21504] encoding=q4_K (12) member=0 offset=1346760896 bytes=65028096
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[5376] encoding=f32 (0) member=0 offset=1411788992 bytes=21504
+  |   "blk.0.ffn_up.weight" rank=2 shape=[5376, 21504] encoding=q4_K (12) member=0 offset=1411810496 bytes=65028096
+  |   "blk.0.layer_output_scale.weight" rank=1 shape=[1] encoding=f32 (0) member=0 offset=1476838592 bytes=4
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[5376] encoding=f32 (0) member=0 offset=1476838624 bytes=21504
+  |   "blk.0.post_ffw_norm.weight" rank=1 shape=[5376] encoding=f32 (0) member=0 offset=1476860128 bytes=21504
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 42
+  | _gguf.tensor_count = 833
+  | _gguf.version = 3
+  | gemma4.attention.head_count = 32
+  | gemma4.attention.head_count_kv = <array[60]>
+  | gemma4.attention.key_length = 512
+  | gemma4.attention.key_length_swa = 256
+  | gemma4.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | gemma4.attention.shared_kv_layers = 0
+  | gemma4.attention.sliding_window = 1024
+  | gemma4.attention.sliding_window_pattern = <array[60]>
+  | gemma4.attention.value_length = 512
+  | gemma4.attention.value_length_swa = 256
+  | gemma4.block_count = 60
+  | gemma4.context_length = 262144
+  | gemma4.embedding_length = 5376
+  | gemma4.embedding_length_per_layer_input = 0
+  | gemma4.feed_forward_length = 21504
+  | gemma4.final_logit_softcapping = 30.0
+  | gemma4.rope.dimension_count = 512
+  | gemma4.rope.dimension_count_swa = 256
+  | gemma4.rope.freq_base = 1000000.0
+  | gemma4.rope.freq_base_swa = 10000.0
+  | general.architecture = gemma4
+  | general.file_type = 15
+  | general.name = Gpb
+  | general.quantization_version = 2
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_space_prefix = False
+  | tokenizer.ggml.bos_token_id = 2
+  | tokenizer.ggml.eos_token_id = 1
+  | tokenizer.ggml.mask_token_id = 4
+  | tokenizer.ggml.merges = <array[514906]>
+  | tokenizer.ggml.model = gemma4
+  | tokenizer.ggml.padding_token_id = 0
+  | tokenizer.ggml.scores = <array[262144]>
+  | tokenizer.ggml.token_type = <array[262144]>
+  | tokenizer.ggml.tokens = <array[262144]>
+  | tokenizer.ggml.unknown_token_id = 3
+
+------------------------------------------------------------------------------------------
+[Attempt #207 | Hub #263] HuggingFaceBio/Carbon-8B-GGUF
+  URL                 : https://huggingface.co/HuggingFaceBio/Carbon-8B-GGUF
+  Revision            : 4a5102de4eb935dd97cdb8aac0e584897ff91846
+  Downloads           : 274,381
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | carbon-8b-q4_k_m.gguf (1 part(s), 5.548 GB)
+  Context Length / Cap: 32768 / 32768
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=carbon-8b-q4_k_m.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=32768
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/207_HuggingFaceBio-Carbon-8B-loom/source/checkpoint/carbon-8b-q4_k_m.gguf"
+  | Tensors: 291 of 291
+  | Encodings: q4_K (12): 192, f32 (0): 65, q6_K (14): 32, q8_0 (8): 2
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[4096, 155776] encoding=q8_0 (8) member=0 offset=6026368 bytes=677937152
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=683963520 bytes=16384
+  |   "token_embd.weight" rank=2 shape=[4096, 155776] encoding=q8_0 (8) member=0 offset=683979904 bytes=677937152
+  |   "blk.0.attn_k.weight" rank=2 shape=[4096, 1024] encoding=q4_K (12) member=0 offset=1361917056 bytes=2359296
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=1364276352 bytes=16384
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=1364292736 bytes=9437184
+  |   "blk.0.attn_q.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=1373729920 bytes=9437184
+  |   "blk.0.attn_v.weight" rank=2 shape=[4096, 1024] encoding=q6_K (14) member=0 offset=1383167104 bytes=3440640
+  |   "blk.0.ffn_down.weight" rank=2 shape=[14336, 4096] encoding=q6_K (14) member=0 offset=1386607744 bytes=48168960
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 14336] encoding=q4_K (12) member=0 offset=1434776704 bytes=33030144
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=1467806848 bytes=16384
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 14336] encoding=q4_K (12) member=0 offset=1467823232 bytes=33030144
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 32
+  | _gguf.tensor_count = 291
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = Carbon 8B
+  | general.quantization_version = 2
+  | llama.attention.head_count = 32
+  | llama.attention.head_count_kv = 8
+  | llama.attention.key_length = 128
+  | llama.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | llama.attention.value_length = 128
+  | llama.block_count = 32
+  | llama.context_length = 32768
+  | llama.embedding_length = 4096
+  | llama.feed_forward_length = 14336
+  | llama.rope.dimension_count = 128
+  | llama.rope.freq_base = 5000000.0
+  | llama.vocab_size = 155776
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_space_prefix = False
+  | tokenizer.ggml.bos_token_id = 1
+  | tokenizer.ggml.eos_token_id = 151643
+  | tokenizer.ggml.merges = <array[151387]>
+  | tokenizer.ggml.model = hybriddna
+  | tokenizer.ggml.padding_token_id = 151643
+  | tokenizer.ggml.pre = qwen2
+  | tokenizer.ggml.token_type = <array[155776]>
+  | tokenizer.ggml.tokens = <array[155776]>
+
+------------------------------------------------------------------------------------------
+[Attempt #213 | Hub #270] HuggingFaceBio/Carbon-3B-GGUF
+  URL                 : https://huggingface.co/HuggingFaceBio/Carbon-3B-GGUF
+  Revision            : 9afa5fb04c48d25b617d7edf6f6bb1fe68905ba1
+  Downloads           : 263,349
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | carbon-3b-q4_k_m.gguf (1 part(s), 2.285 GB)
+  Context Length / Cap: 32768 / 32768
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=carbon-3b-q4_k_m.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=32768
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/213_HuggingFaceBio-Carbon-3B-loom/source/checkpoint/carbon-3b-q4_k_m.gguf"
+  | Tensors: 272 of 272
+  | Encodings: q4_K (12): 182, f32 (0): 61, q6_K (14): 28, q8_0 (8): 1
+  | Global + blk.0 tensors (first 20):
+  |   "output_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=6025504 bytes=12288
+  |   "token_embd.weight" rank=2 shape=[3072, 155776] encoding=q8_0 (8) member=0 offset=6037792 bytes=508452864
+  |   "blk.0.attn_k.weight" rank=2 shape=[3072, 384] encoding=q4_K (12) member=0 offset=514490656 bytes=663552
+  |   "blk.0.attn_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=515154208 bytes=12288
+  |   "blk.0.attn_output.weight" rank=2 shape=[3072, 3072] encoding=q4_K (12) member=0 offset=515166496 bytes=5308416
+  |   "blk.0.attn_q.weight" rank=2 shape=[3072, 3072] encoding=q4_K (12) member=0 offset=520474912 bytes=5308416
+  |   "blk.0.attn_v.weight" rank=2 shape=[3072, 384] encoding=q6_K (14) member=0 offset=525783328 bytes=967680
+  |   "blk.0.ffn_down.weight" rank=2 shape=[8448, 3072] encoding=q6_K (14) member=0 offset=526751008 bytes=21288960
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[3072, 8448] encoding=q4_K (12) member=0 offset=548039968 bytes=14598144
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=562638112 bytes=12288
+  |   "blk.0.ffn_up.weight" rank=2 shape=[3072, 8448] encoding=q4_K (12) member=0 offset=562650400 bytes=14598144
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 36
+  | _gguf.tensor_count = 272
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = Carbon 3B
+  | general.quantization_version = 2
+  | llama.attention.head_count = 32
+  | llama.attention.head_count_kv = 4
+  | llama.attention.key_length = 96
+  | llama.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | llama.attention.value_length = 96
+  | llama.block_count = 30
+  | llama.context_length = 32768
+  | llama.embedding_length = 3072
+  | llama.feed_forward_length = 8448
+  | llama.rope.dimension_count = 96
+  | llama.rope.freq_base = 5000000.0
+  | llama.vocab_size = 155776
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_space_prefix = False
+  | tokenizer.ggml.bos_token_id = 1
+  | tokenizer.ggml.eos_token_id = 151643
+  | tokenizer.ggml.merges = <array[151387]>
+  | tokenizer.ggml.model = hybriddna
+  | tokenizer.ggml.padding_token_id = 151643
+  | tokenizer.ggml.pre = qwen2
+  | tokenizer.ggml.token_type = <array[155776]>
+  | tokenizer.ggml.tokens = <array[155776]>
+
+------------------------------------------------------------------------------------------
+[Attempt #234 | Hub #298] Mungert/DeepSeek-R1-Distill-Llama-70B-GGUF
+  URL                 : https://huggingface.co/Mungert/DeepSeek-R1-Distill-Llama-70B-GGUF
+  Revision            : bcdbd5dc0ab2183eb122c7e848a4f33ff5308641
+  Downloads           : 241,953
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | DeepSeek-R1-Distill-Llama-70B-q4_k_m.gguf (1 part(s), 42.791 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=DeepSeek-R1-Distill-Llama-70B-q4_k_m.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/234_Mungert-DeepSeek-R1-Distill-Llama-70B-loom/source/checkpoint/DeepSeek-R1-Distill-Llama-70B-q4_k_m.gguf"
+  | Tensors: 724 of 724
+  | Encodings: q4_K (12): 440, f32 (0): 162, q6_K (14): 82, q5_K (13): 40
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[8192, 128256] encoding=q6_K (14) member=0 offset=7864384 bytes=861880320
+  |   "output_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=869744704 bytes=32768
+  |   "rope_freqs.weight" rank=1 shape=[64] encoding=f32 (0) member=0 offset=869777472 bytes=256
+  |   "token_embd.weight" rank=2 shape=[8192, 128256] encoding=q6_K (14) member=0 offset=869777728 bytes=861880320
+  |   "blk.0.attn_k.weight" rank=2 shape=[8192, 1024] encoding=q4_K (12) member=0 offset=1731658048 bytes=4718592
+  |   "blk.0.attn_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=1736376640 bytes=32768
+  |   "blk.0.attn_output.weight" rank=2 shape=[8192, 8192] encoding=q4_K (12) member=0 offset=1736409408 bytes=37748736
+  |   "blk.0.attn_q.weight" rank=2 shape=[8192, 8192] encoding=q4_K (12) member=0 offset=1774158144 bytes=37748736
+  |   "blk.0.attn_v.weight" rank=2 shape=[8192, 1024] encoding=q6_K (14) member=0 offset=1811906880 bytes=6881280
+  |   "blk.0.ffn_down.weight" rank=2 shape=[28672, 8192] encoding=q6_K (14) member=0 offset=1818788160 bytes=192675840
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[8192, 28672] encoding=q4_K (12) member=0 offset=2011464000 bytes=132120576
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=2143584576 bytes=32768
+  |   "blk.0.ffn_up.weight" rank=2 shape=[8192, 28672] encoding=q4_K (12) member=0 offset=2143617344 bytes=132120576
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 37
+  | _gguf.tensor_count = 724
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = DeepSeek-R1-Distill-Llama-70B
+  | general.quantization_version = 2
+  | llama.attention.head_count = 64
+  | llama.attention.head_count_kv = 8
+  | llama.attention.key_length = 128
+  | llama.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | llama.attention.value_length = 128
+  | llama.block_count = 80
+  | llama.context_length = 131072
+  | llama.embedding_length = 8192
+  | llama.feed_forward_length = 28672
+  | llama.rope.dimension_count = 128
+  | llama.rope.freq_base = 500000.0
+  | llama.vocab_size = 128256
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 128000
+  | tokenizer.ggml.eos_token_id = 128001
+  | tokenizer.ggml.merges = <array[280147]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 128001
+  | tokenizer.ggml.pre = llama-bpe
+  | tokenizer.ggml.token_type = <array[128256]>
+  | tokenizer.ggml.tokens = <array[128256]>
+
+------------------------------------------------------------------------------------------
+[Attempt #236 | Hub #300] unsloth/DeepSeek-R1-Distill-Qwen-1.5B-GGUF
+  URL                 : https://huggingface.co/unsloth/DeepSeek-R1-Distill-Qwen-1.5B-GGUF
+  Revision            : 3cb4d15544a2a5e07439592b9a0965b6445fbd34
+  Downloads           : 237,765
+  GGUF Architecture   : qwen2
+  Quant / File        : UD-Q4_K_XL | DeepSeek-R1-Distill-Qwen-1.5B-UD-Q4_K_XL.gguf (1 part(s), 1.189 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=DeepSeek-R1-Distill-Qwen-1.5B-UD-Q4_K_XL.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen2"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/236_unsloth-DeepSeek-R1-Distill-Qwen-1.5B-loom/source/checkpoint/DeepSeek-R1-Distill-Qwen-1.5B-UD-Q4_K_XL.gguf"
+  | Tensors: 339 of 339
+  | Encodings: q4_K (12): 150, f32 (0): 141, q6_K (14): 30, q5_K (13): 17, q3_K (11): 1
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[1536, 151936] encoding=q6_K (14) member=0 offset=5951072 bytes=191439360
+  |   "output_norm.weight" rank=1 shape=[1536] encoding=f32 (0) member=0 offset=197390432 bytes=6144
+  |   "token_embd.weight" rank=2 shape=[1536, 151936] encoding=q6_K (14) member=0 offset=197396576 bytes=191439360
+  |   "blk.0.attn_k.bias" rank=1 shape=[256] encoding=f32 (0) member=0 offset=388835936 bytes=1024
+  |   "blk.0.attn_k.weight" rank=2 shape=[1536, 256] encoding=q5_K (13) member=0 offset=388836960 bytes=270336
+  |   "blk.0.attn_norm.weight" rank=1 shape=[1536] encoding=f32 (0) member=0 offset=389107296 bytes=6144
+  |   "blk.0.attn_output.weight" rank=2 shape=[1536, 1536] encoding=q5_K (13) member=0 offset=389113440 bytes=1622016
+  |   "blk.0.attn_q.bias" rank=1 shape=[1536] encoding=f32 (0) member=0 offset=390735456 bytes=6144
+  |   "blk.0.attn_q.weight" rank=2 shape=[1536, 1536] encoding=q4_K (12) member=0 offset=390741600 bytes=1327104
+  |   "blk.0.attn_v.bias" rank=1 shape=[256] encoding=f32 (0) member=0 offset=392068704 bytes=1024
+  |   "blk.0.attn_v.weight" rank=2 shape=[1536, 256] encoding=q4_K (12) member=0 offset=392069728 bytes=221184
+  |   "blk.0.ffn_down.weight" rank=2 shape=[8960, 1536] encoding=q5_K (13) member=0 offset=392290912 bytes=9461760
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[1536, 8960] encoding=q4_K (12) member=0 offset=401752672 bytes=7741440
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[1536] encoding=f32 (0) member=0 offset=409494112 bytes=6144
+  |   "blk.0.ffn_up.weight" rank=2 shape=[1536, 8960] encoding=q4_K (12) member=0 offset=409500256 bytes=7741440
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 38
+  | _gguf.tensor_count = 339
+  | _gguf.version = 3
+  | general.architecture = qwen2
+  | general.file_type = 15
+  | general.name = Deepseek-R1-Distill-Qwen-1.5B
+  | general.quantization_version = 2
+  | qwen2.attention.head_count = 12
+  | qwen2.attention.head_count_kv = 2
+  | qwen2.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen2.block_count = 28
+  | qwen2.context_length = 131072
+  | qwen2.embedding_length = 1536
+  | qwen2.feed_forward_length = 8960
+  | qwen2.rope.freq_base = 10000.0
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 151646
+  | tokenizer.ggml.eos_token_id = 151643
+  | tokenizer.ggml.merges = <array[151387]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 151643
+  | tokenizer.ggml.pre = deepseek-r1-qwen
+  | tokenizer.ggml.token_type = <array[151936]>
+  | tokenizer.ggml.tokens = <array[151936]>
+
+------------------------------------------------------------------------------------------
+[Attempt #278 | Hub #360] unsloth/DeepSeek-R1-Distill-Qwen-14B-GGUF
+  URL                 : https://huggingface.co/unsloth/DeepSeek-R1-Distill-Qwen-14B-GGUF
+  Revision            : 7b05b58b41f623e66fc74cd27b35475267b2f3e3
+  Downloads           : 175,664
+  GGUF Architecture   : qwen2
+  Quant / File        : Q4_K_M | DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf (1 part(s), 8.988 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : deepseek-ai/DeepSeek-R1-Distill-Qwen-14B
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from deepseek-ai/DeepSeek-R1-Distill-Qwen-14B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen2"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/278_unsloth-DeepSeek-R1-Distill-Qwen-14B-loom/source/checkpoint/DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf"
+  | Tensors: 579 of 579
+  | Encodings: q4_K (12): 289, f32 (0): 241, q6_K (14): 49
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[5120, 152064] encoding=q6_K (14) member=0 offset=5967008 bytes=638668800
+  |   "output_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=644635808 bytes=20480
+  |   "token_embd.weight" rank=2 shape=[5120, 152064] encoding=q4_K (12) member=0 offset=644656288 bytes=437944320
+  |   "blk.0.attn_k.bias" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=1082600608 bytes=4096
+  |   "blk.0.attn_k.weight" rank=2 shape=[5120, 1024] encoding=q4_K (12) member=0 offset=1082604704 bytes=2949120
+  |   "blk.0.attn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1085553824 bytes=20480
+  |   "blk.0.attn_output.weight" rank=2 shape=[5120, 5120] encoding=q4_K (12) member=0 offset=1085574304 bytes=14745600
+  |   "blk.0.attn_q.bias" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1100319904 bytes=20480
+  |   "blk.0.attn_q.weight" rank=2 shape=[5120, 5120] encoding=q4_K (12) member=0 offset=1100340384 bytes=14745600
+  |   "blk.0.attn_v.bias" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=1115085984 bytes=4096
+  |   "blk.0.attn_v.weight" rank=2 shape=[5120, 1024] encoding=q6_K (14) member=0 offset=1115090080 bytes=4300800
+  |   "blk.0.ffn_down.weight" rank=2 shape=[13824, 5120] encoding=q6_K (14) member=0 offset=1119390880 bytes=58060800
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[5120, 13824] encoding=q4_K (12) member=0 offset=1177451680 bytes=39813120
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1217264800 bytes=20480
+  |   "blk.0.ffn_up.weight" rank=2 shape=[5120, 13824] encoding=q4_K (12) member=0 offset=1217285280 bytes=39813120
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 27
+  | _gguf.tensor_count = 579
+  | _gguf.version = 3
+  | general.architecture = qwen2
+  | general.file_type = 15
+  | general.name = DeepSeek R1 Distill Qwen 14B
+  | general.quantization_version = 2
+  | qwen2.attention.head_count = 40
+  | qwen2.attention.head_count_kv = 8
+  | qwen2.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | qwen2.block_count = 48
+  | qwen2.context_length = 131072
+  | qwen2.embedding_length = 5120
+  | qwen2.feed_forward_length = 13824
+  | qwen2.rope.freq_base = 1000000.0
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 151646
+  | tokenizer.ggml.eos_token_id = 151643
+  | tokenizer.ggml.merges = <array[151387]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 151654
+  | tokenizer.ggml.pre = deepseek-r1-qwen
+  | tokenizer.ggml.token_type = <array[152064]>
+  | tokenizer.ggml.tokens = <array[152064]>
+
+------------------------------------------------------------------------------------------
+[Attempt #279 | Hub #361] M4-ai/TinyMistral-248M-v2-Instruct-GGUF
+  URL                 : https://huggingface.co/M4-ai/TinyMistral-248M-v2-Instruct-GGUF
+  Revision            : 114104e33976dc4e499866d2b5951c8558fa8d14
+  Downloads           : 175,510
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | TinyMistral-248M-v2-Instruct.Q4_K_M.gguf (1 part(s), 0.156 GB)
+  Context Length / Cap: 32768 / 32768
+  External Tokenizer  : Locutusque/TinyMistral-248M-v2-Instruct
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=TinyMistral-248M-v2-Instruct.Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=32768 --tokenizer=<tokenizer.json from Locutusque/TinyMistral-248M-v2-Instruct>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/279_M4-ai-TinyMistral-248M-v2-Instruct-loom/source/checkpoint/TinyMistral-248M-v2-Instruct.Q4_K_M.gguf"
+  | Tensors: 111 of 111
+  | Encodings: q4_K (12): 73, f32 (0): 25, q6_K (14): 13
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[1024, 32005] encoding=q6_K (14) member=0 offset=724320 bytes=26884200
+  |   "token_embd.weight" rank=2 shape=[1024, 32005] encoding=q4_K (12) member=0 offset=27608544 bytes=18434880
+  |   "blk.0.attn_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=46043424 bytes=4096
+  |   "blk.0.ffn_down.weight" rank=2 shape=[4096, 1024] encoding=q6_K (14) member=0 offset=46047520 bytes=3440640
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[1024, 4096] encoding=q4_K (12) member=0 offset=49488160 bytes=2359296
+  |   "blk.0.ffn_up.weight" rank=2 shape=[1024, 4096] encoding=q4_K (12) member=0 offset=51847456 bytes=2359296
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=54206752 bytes=4096
+  |   "blk.0.attn_k.weight" rank=2 shape=[1024, 256] encoding=q4_K (12) member=0 offset=54210848 bytes=147456
+  |   "blk.0.attn_output.weight" rank=2 shape=[1024, 1024] encoding=q4_K (12) member=0 offset=54358304 bytes=589824
+  |   "blk.0.attn_q.weight" rank=2 shape=[1024, 1024] encoding=q4_K (12) member=0 offset=54948128 bytes=589824
+  |   "blk.0.attn_v.weight" rank=2 shape=[1024, 256] encoding=q6_K (14) member=0 offset=55537952 bytes=215040
+  |   "output_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=155664672 bytes=4096
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 23
+  | _gguf.tensor_count = 111
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = .
+  | general.quantization_version = 2
+  | llama.attention.head_count = 32
+  | llama.attention.head_count_kv = 8
+  | llama.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | llama.block_count = 12
+  | llama.context_length = 32768
+  | llama.embedding_length = 1024
+  | llama.feed_forward_length = 4096
+  | llama.rope.dimension_count = 32
+  | llama.rope.freq_base = 10000.0
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 32000
+  | tokenizer.ggml.eos_token_id = 32001
+  | tokenizer.ggml.model = llama
+  | tokenizer.ggml.padding_token_id = 32001
+  | tokenizer.ggml.scores = <array[32005]>
+  | tokenizer.ggml.token_type = <array[32005]>
+  | tokenizer.ggml.tokens = <array[32005]>
+  | tokenizer.ggml.unknown_token_id = 0
+
+------------------------------------------------------------------------------------------
+[Attempt #283 | Hub #368] unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF
+  URL                 : https://huggingface.co/unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF
+  Revision            : 097680e4eed7a83b3df6b0bb5e5134099cadf1b0
+  Downloads           : 171,992
+  GGUF Architecture   : qwen2
+  Quant / File        : Q4_K_M | DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf (1 part(s), 4.683 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : deepseek-ai/DeepSeek-R1-Distill-Qwen-7B
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from deepseek-ai/DeepSeek-R1-Distill-Qwen-7B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen2"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/283_unsloth-DeepSeek-R1-Distill-Qwen-7B-loom/source/checkpoint/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf"
+  | Tensors: 339 of 339
+  | Encodings: q4_K (12): 169, f32 (0): 141, q6_K (14): 29
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[3584, 152064] encoding=q6_K (14) member=0 offset=5953248 bytes=447068160
+  |   "output_norm.weight" rank=1 shape=[3584] encoding=f32 (0) member=0 offset=453021408 bytes=14336
+  |   "token_embd.weight" rank=2 shape=[3584, 152064] encoding=q4_K (12) member=0 offset=453035744 bytes=306561024
+  |   "blk.0.attn_k.bias" rank=1 shape=[512] encoding=f32 (0) member=0 offset=759596768 bytes=2048
+  |   "blk.0.attn_k.weight" rank=2 shape=[3584, 512] encoding=q4_K (12) member=0 offset=759598816 bytes=1032192
+  |   "blk.0.attn_norm.weight" rank=1 shape=[3584] encoding=f32 (0) member=0 offset=760631008 bytes=14336
+  |   "blk.0.attn_output.weight" rank=2 shape=[3584, 3584] encoding=q4_K (12) member=0 offset=760645344 bytes=7225344
+  |   "blk.0.attn_q.bias" rank=1 shape=[3584] encoding=f32 (0) member=0 offset=767870688 bytes=14336
+  |   "blk.0.attn_q.weight" rank=2 shape=[3584, 3584] encoding=q4_K (12) member=0 offset=767885024 bytes=7225344
+  |   "blk.0.attn_v.bias" rank=1 shape=[512] encoding=f32 (0) member=0 offset=775110368 bytes=2048
+  |   "blk.0.attn_v.weight" rank=2 shape=[3584, 512] encoding=q6_K (14) member=0 offset=775112416 bytes=1505280
+  |   "blk.0.ffn_down.weight" rank=2 shape=[18944, 3584] encoding=q6_K (14) member=0 offset=776617696 bytes=55695360
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[3584, 18944] encoding=q4_K (12) member=0 offset=832313056 bytes=38191104
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[3584] encoding=f32 (0) member=0 offset=870504160 bytes=14336
+  |   "blk.0.ffn_up.weight" rank=2 shape=[3584, 18944] encoding=q4_K (12) member=0 offset=870518496 bytes=38191104
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 27
+  | _gguf.tensor_count = 339
+  | _gguf.version = 3
+  | general.architecture = qwen2
+  | general.file_type = 15
+  | general.name = DeepSeek R1 Distill Qwen 7B
+  | general.quantization_version = 2
+  | qwen2.attention.head_count = 28
+  | qwen2.attention.head_count_kv = 4
+  | qwen2.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen2.block_count = 28
+  | qwen2.context_length = 131072
+  | qwen2.embedding_length = 3584
+  | qwen2.feed_forward_length = 18944
+  | qwen2.rope.freq_base = 10000.0
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 151646
+  | tokenizer.ggml.eos_token_id = 151643
+  | tokenizer.ggml.merges = <array[151387]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 151654
+  | tokenizer.ggml.pre = deepseek-r1-qwen
+  | tokenizer.ggml.token_type = <array[152064]>
+  | tokenizer.ggml.tokens = <array[152064]>
+
+------------------------------------------------------------------------------------------
+[Attempt #296 | Hub #387] ggml-org/Voxtral-Mini-3B-2507-GGUF
+  URL                 : https://huggingface.co/ggml-org/Voxtral-Mini-3B-2507-GGUF
+  Revision            : 20616573013f28229fff61de74359d3eeff61f6a
+  Downloads           : 156,970
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | Voxtral-Mini-3B-2507-Q4_K_M.gguf (1 part(s), 2.473 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/tekken'; supply --tokenizer
+  v2 Result           : unsupported (cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/tekken'; supply --tokenizer)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Voxtral-Mini-3B-2507-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/tekken'; supply --tokenizer
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/296_ggml-org-Voxtral-Mini-3B-2507-loom/source/checkpoint/Voxtral-Mini-3B-2507-Q4_K_M.gguf"
+  | Tensors: 273 of 273
+  | Encodings: q4_K (12): 183, f32 (0): 61, q6_K (14): 29
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[3072, 131072] encoding=q6_K (14) member=0 offset=8410048 bytes=330301440
+  |   "output_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=338711488 bytes=12288
+  |   "token_embd.weight" rank=2 shape=[3072, 131072] encoding=q4_K (12) member=0 offset=338723776 bytes=226492416
+  |   "blk.0.attn_k.weight" rank=2 shape=[3072, 1024] encoding=q4_K (12) member=0 offset=565216192 bytes=1769472
+  |   "blk.0.attn_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=566985664 bytes=12288
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 3072] encoding=q4_K (12) member=0 offset=566997952 bytes=7077888
+  |   "blk.0.attn_q.weight" rank=2 shape=[3072, 4096] encoding=q4_K (12) member=0 offset=574075840 bytes=7077888
+  |   "blk.0.attn_v.weight" rank=2 shape=[3072, 1024] encoding=q6_K (14) member=0 offset=581153728 bytes=2580480
+  |   "blk.0.ffn_down.weight" rank=2 shape=[8192, 3072] encoding=q6_K (14) member=0 offset=583734208 bytes=20643840
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[3072, 8192] encoding=q4_K (12) member=0 offset=604378048 bytes=14155776
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=618533824 bytes=12288
+  |   "blk.0.ffn_up.weight" rank=2 shape=[3072, 8192] encoding=q4_K (12) member=0 offset=618546112 bytes=14155776
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 33
+  | _gguf.tensor_count = 273
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.quantization_version = 2
+  | llama.attention.head_count = 32
+  | llama.attention.head_count_kv = 8
+  | llama.attention.key_length = 128
+  | llama.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | llama.attention.value_length = 128
+  | llama.block_count = 30
+  | llama.context_length = 131072
+  | llama.embedding_length = 3072
+  | llama.feed_forward_length = 8192
+  | llama.rope.dimension_count = 128
+  | llama.rope.freq_base = 100000000.0
+  | llama.vocab_size = 131072
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 1
+  | tokenizer.ggml.eos_token_id = 2
+  | tokenizer.ggml.merges = <array[269443]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 11
+  | tokenizer.ggml.pre = tekken
+  | tokenizer.ggml.scores = <array[131072]>
+  | tokenizer.ggml.token_type = <array[131072]>
+  | tokenizer.ggml.tokens = <array[131072]>
+  | tokenizer.ggml.unknown_token_id = 0
+
+------------------------------------------------------------------------------------------
+[Attempt #329 | Hub #430] datalab-to/surya-ocr-2.5-gguf
+  URL                 : https://huggingface.co/datalab-to/surya-ocr-2.5-gguf
+  Revision            : bb8e8dc4ee1dd3609bf31b3f738d70589ffb7ec2
+  Downloads           : 137,438
+  GGUF Architecture   : qwen35
+  Quant / File        : Q8_0 | surya-2.5-Q8_0.gguf (1 part(s), 0.629 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : datalab-to/surya-ocr-2.5-gguf
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : external/hrx+/runtime/src/iree/tokenizer/special_tokens.c:256: RESOURCE_EXHAUSTED; too many distinct special token prefixes: 98 > 16
+  v2 Result           : unsupported (external/hrx+/runtime/src/iree/tokenizer/special_tokens.c:256: RESOURCE_EXHAUSTED; too many distinct special token prefixes: 98 > 16)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=surya-2.5-Q8_0.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from datalab-to/surya-ocr-2.5-gguf>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: external/hrx+/runtime/src/iree/tokenizer/special_tokens.c:256: RESOURCE_EXHAUSTED; too many distinct special token prefixes: 98 > 16
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/329_datalab-to-surya-ocr-2.5-loom/source/checkpoint/surya-2.5-Q8_0.gguf"
+  | Tensors: 320 of 320
+  | Encodings: q8_0 (8): 187, f32 (0): 133
+  | Global + blk.0 tensors (first 20):
+  |   "output_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=1654048 bytes=4096
+  |   "token_embd.weight" rank=2 shape=[1024, 88526] encoding=q8_0 (8) member=0 offset=1658144 bytes=96316288
+  |   "blk.0.attn_gate.weight" rank=2 shape=[1024, 2048] encoding=q8_0 (8) member=0 offset=97974432 bytes=2228224
+  |   "blk.0.attn_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=100202656 bytes=4096
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[1024, 6144] encoding=q8_0 (8) member=0 offset=100206752 bytes=6684672
+  |   "blk.0.ffn_down.weight" rank=2 shape=[3584, 1024] encoding=q8_0 (8) member=0 offset=106891424 bytes=3899392
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[1024, 3584] encoding=q8_0 (8) member=0 offset=110790816 bytes=3899392
+  |   "blk.0.ffn_up.weight" rank=2 shape=[1024, 3584] encoding=q8_0 (8) member=0 offset=114690208 bytes=3899392
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=118589600 bytes=4096
+  |   "blk.0.ssm_a" rank=1 shape=[16] encoding=f32 (0) member=0 offset=118593696 bytes=64
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[1024, 16] encoding=q8_0 (8) member=0 offset=118593760 bytes=17408
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[1024, 16] encoding=q8_0 (8) member=0 offset=118611168 bytes=17408
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 6144] encoding=f32 (0) member=0 offset=118628576 bytes=98304
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[16] encoding=f32 (0) member=0 offset=118726880 bytes=64
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=118726944 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[2048, 1024] encoding=q8_0 (8) member=0 offset=118727456 bytes=2228224
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 34
+  | _gguf.tensor_count = 320
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 7
+  | general.name = _Patched_Ckpt
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 8
+  | qwen35.attention.head_count_kv = 2
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 24
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 1024
+  | qwen35.feed_forward_length = 3584
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 2048
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 16
+  | tokenizer.ggml.eos_token_id = 2
+  | tokenizer.ggml.merges = <array[1]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 0
+  | tokenizer.ggml.pre = default
+  | tokenizer.ggml.token_type = <array[88526]>
+  | tokenizer.ggml.tokens = <array[88526]>
+  | tokenizer.ggml.unknown_token_id = 65424
+
+------------------------------------------------------------------------------------------
+[Attempt #331 | Hub #432] bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF
+  URL                 : https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF
+  Revision            : 361004151d4f4f6b446dc5e6d46fbf4422a80d5f
+  Downloads           : 136,361
+  GGUF Architecture   : qwen2
+  Quant / File        : Q4_K_M | DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf (1 part(s), 4.683 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : deepseek-ai/DeepSeek-R1-Distill-Qwen-7B
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from deepseek-ai/DeepSeek-R1-Distill-Qwen-7B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen2"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/331_bartowski-DeepSeek-R1-Distill-Qwen-7B-loom/source/checkpoint/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf"
+  | Tensors: 339 of 339
+  | Encodings: q4_K (12): 169, f32 (0): 141, q6_K (14): 29
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[3584, 152064] encoding=q6_K (14) member=0 offset=5953504 bytes=447068160
+  |   "output_norm.weight" rank=1 shape=[3584] encoding=f32 (0) member=0 offset=453021664 bytes=14336
+  |   "token_embd.weight" rank=2 shape=[3584, 152064] encoding=q4_K (12) member=0 offset=453036000 bytes=306561024
+  |   "blk.0.attn_k.bias" rank=1 shape=[512] encoding=f32 (0) member=0 offset=759597024 bytes=2048
+  |   "blk.0.attn_k.weight" rank=2 shape=[3584, 512] encoding=q4_K (12) member=0 offset=759599072 bytes=1032192
+  |   "blk.0.attn_norm.weight" rank=1 shape=[3584] encoding=f32 (0) member=0 offset=760631264 bytes=14336
+  |   "blk.0.attn_output.weight" rank=2 shape=[3584, 3584] encoding=q4_K (12) member=0 offset=760645600 bytes=7225344
+  |   "blk.0.attn_q.bias" rank=1 shape=[3584] encoding=f32 (0) member=0 offset=767870944 bytes=14336
+  |   "blk.0.attn_q.weight" rank=2 shape=[3584, 3584] encoding=q4_K (12) member=0 offset=767885280 bytes=7225344
+  |   "blk.0.attn_v.bias" rank=1 shape=[512] encoding=f32 (0) member=0 offset=775110624 bytes=2048
+  |   "blk.0.attn_v.weight" rank=2 shape=[3584, 512] encoding=q6_K (14) member=0 offset=775112672 bytes=1505280
+  |   "blk.0.ffn_down.weight" rank=2 shape=[18944, 3584] encoding=q6_K (14) member=0 offset=776617952 bytes=55695360
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[3584, 18944] encoding=q4_K (12) member=0 offset=832313312 bytes=38191104
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[3584] encoding=f32 (0) member=0 offset=870504416 bytes=14336
+  |   "blk.0.ffn_up.weight" rank=2 shape=[3584, 18944] encoding=q4_K (12) member=0 offset=870518752 bytes=38191104
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 30
+  | _gguf.tensor_count = 339
+  | _gguf.version = 3
+  | general.architecture = qwen2
+  | general.file_type = 15
+  | general.name = DeepSeek R1 Distill Qwen 7B
+  | general.quantization_version = 2
+  | qwen2.attention.head_count = 28
+  | qwen2.attention.head_count_kv = 4
+  | qwen2.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen2.block_count = 28
+  | qwen2.context_length = 131072
+  | qwen2.embedding_length = 3584
+  | qwen2.feed_forward_length = 18944
+  | qwen2.rope.freq_base = 10000.0
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 151646
+  | tokenizer.ggml.eos_token_id = 151643
+  | tokenizer.ggml.merges = <array[151387]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 151643
+  | tokenizer.ggml.pre = deepseek-r1-qwen
+  | tokenizer.ggml.token_type = <array[152064]>
+  | tokenizer.ggml.tokens = <array[152064]>
+
+------------------------------------------------------------------------------------------
+[Attempt #347 | Hub #453] SupraLabs/Supra2-100M-Instruct
+  URL                 : https://huggingface.co/SupraLabs/Supra2-100M-Instruct
+  Revision            : 2c90ade6ab47b910f48d0157a3e4c421d6311ed5
+  Downloads           : 125,899
+  GGUF Architecture   : qwen3
+  Quant / File        : F16 | Supra2-100M-SFT-F16.gguf (1 part(s), 0.203 GB)
+  Context Length / Cap: 2048 / 2048
+  External Tokenizer  : SupraLabs/Supra2-100M-Instruct
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Supra2-100M-SFT-F16.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=2048 --tokenizer=<tokenizer.json from SupraLabs/Supra2-100M-Instruct>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen3"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/347_SupraLabs-Supra2-100M-Instruct-loom/source/checkpoint/Supra2-100M-SFT-F16.gguf"
+  | Tensors: 134 of 134
+  | Encodings: f16 (1): 85, f32 (0): 49
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[768, 32768] encoding=f16 (1) member=0 offset=1170848 bytes=50331648
+  |   "blk.0.attn_norm.weight" rank=1 shape=[768] encoding=f32 (0) member=0 offset=51502496 bytes=3072
+  |   "blk.0.ffn_down.weight" rank=2 shape=[2048, 768] encoding=f16 (1) member=0 offset=51505568 bytes=3145728
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[768, 2048] encoding=f16 (1) member=0 offset=54651296 bytes=3145728
+  |   "blk.0.ffn_up.weight" rank=2 shape=[768, 2048] encoding=f16 (1) member=0 offset=57797024 bytes=3145728
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[768] encoding=f32 (0) member=0 offset=60942752 bytes=3072
+  |   "blk.0.attn_k_norm.weight" rank=1 shape=[64] encoding=f32 (0) member=0 offset=60945824 bytes=256
+  |   "blk.0.attn_k.weight" rank=2 shape=[768, 256] encoding=f16 (1) member=0 offset=60946080 bytes=393216
+  |   "blk.0.attn_output.weight" rank=2 shape=[768, 768] encoding=f16 (1) member=0 offset=61339296 bytes=1179648
+  |   "blk.0.attn_q_norm.weight" rank=1 shape=[64] encoding=f32 (0) member=0 offset=62518944 bytes=256
+  |   "blk.0.attn_q.weight" rank=2 shape=[768, 768] encoding=f16 (1) member=0 offset=62519200 bytes=1179648
+  |   "blk.0.attn_v.weight" rank=2 shape=[768, 256] encoding=f16 (1) member=0 offset=63698848 bytes=393216
+  |   "output_norm.weight" rank=1 shape=[768] encoding=f32 (0) member=0 offset=202577312 bytes=3072
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 29
+  | _gguf.tensor_count = 134
+  | _gguf.version = 3
+  | general.architecture = qwen3
+  | general.file_type = 1
+  | general.name = Supra2 100M SFT FINAL
+  | general.quantization_version = 2
+  | qwen3.attention.head_count = 12
+  | qwen3.attention.head_count_kv = 4
+  | qwen3.attention.key_length = 64
+  | qwen3.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen3.attention.value_length = 64
+  | qwen3.block_count = 12
+  | qwen3.context_length = 2048
+  | qwen3.embedding_length = 768
+  | qwen3.feed_forward_length = 2048
+  | qwen3.rope.freq_base = 10000.0
+  | tokenizer.ggml.bos_token_id = 0
+  | tokenizer.ggml.eos_token_id = 2
+  | tokenizer.ggml.mask_token_id = 4
+  | tokenizer.ggml.merges = <array[32483]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 1
+  | tokenizer.ggml.pre = qwen2
+  | tokenizer.ggml.token_type = <array[32768]>
+  | tokenizer.ggml.tokens = <array[32768]>
+  | tokenizer.ggml.unknown_token_id = 3
+
+------------------------------------------------------------------------------------------
+[Attempt #357 | Hub #466] bartowski/microsoft_Phi-4-mini-instruct-GGUF
+  URL                 : https://huggingface.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF
+  Revision            : 7ff82c2aaa4dde30121698a973765f39be5288c0
+  Downloads           : 120,615
+  GGUF Architecture   : phi3
+  Quant / File        : Q4_K_M | microsoft_Phi-4-mini-instruct-Q4_K_M.gguf (1 part(s), 2.492 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : microsoft/Phi-4-mini-instruct
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=microsoft_Phi-4-mini-instruct-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from microsoft/Phi-4-mini-instruct>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "phi3"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/357_bartowski-microsoft_Phi-4-mini-instruct-loom/source/checkpoint/microsoft_Phi-4-mini-instruct-Q4_K_M.gguf"
+  | Tensors: 196 of 196
+  | Encodings: q4_K (12): 80, f32 (0): 67, q5_K (13): 32, q6_K (14): 17
+  | Global + blk.0 tensors (first 20):
+  |   "output_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=8251392 bytes=12288
+  |   "rope_factors_long.weight" rank=1 shape=[48] encoding=f32 (0) member=0 offset=8263680 bytes=192
+  |   "rope_factors_short.weight" rank=1 shape=[48] encoding=f32 (0) member=0 offset=8263872 bytes=192
+  |   "token_embd.weight" rank=2 shape=[3072, 200064] encoding=q6_K (14) member=0 offset=8264064 bytes=504161280
+  |   "blk.0.attn_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=512425344 bytes=12288
+  |   "blk.0.attn_output.weight" rank=2 shape=[3072, 3072] encoding=q4_K (12) member=0 offset=512437632 bytes=5308416
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[3072, 5120] encoding=q5_K (13) member=0 offset=517746048 bytes=10813440
+  |   "blk.0.ffn_down.weight" rank=2 shape=[8192, 3072] encoding=q6_K (14) member=0 offset=528559488 bytes=20643840
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[3072] encoding=f32 (0) member=0 offset=549203328 bytes=12288
+  |   "blk.0.ffn_up.weight" rank=2 shape=[3072, 16384] encoding=q4_K (12) member=0 offset=549215616 bytes=28311552
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 40
+  | _gguf.tensor_count = 196
+  | _gguf.version = 3
+  | general.architecture = phi3
+  | general.file_type = 15
+  | general.name = Phi 4 Mini Instruct
+  | general.quantization_version = 2
+  | phi3.attention.head_count = 24
+  | phi3.attention.head_count_kv = 8
+  | phi3.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | phi3.attention.sliding_window = 262144
+  | phi3.block_count = 32
+  | phi3.context_length = 131072
+  | phi3.embedding_length = 3072
+  | phi3.feed_forward_length = 8192
+  | phi3.rope.dimension_count = 96
+  | phi3.rope.freq_base = 10000.0
+  | phi3.rope.scaling.attn_factor = 1.190238118171692
+  | phi3.rope.scaling.original_context_length = 4096
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 199999
+  | tokenizer.ggml.eos_token_id = 199999
+  | tokenizer.ggml.merges = <array[199742]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 199999
+  | tokenizer.ggml.pre = gpt-4o
+  | tokenizer.ggml.token_type = <array[200064]>
+  | tokenizer.ggml.tokens = <array[200064]>
+  | tokenizer.ggml.unknown_token_id = 199999
+
+------------------------------------------------------------------------------------------
+[Attempt #363 | Hub #476] unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF
+  URL                 : https://huggingface.co/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF
+  Revision            : eb48357c179d34dbf515983f798dfb8752a0f261
+  Downloads           : 115,124
+  GGUF Architecture   : qwen3
+  Quant / File        : UD-Q4_K_XL | DeepSeek-R1-0528-Qwen3-8B-UD-Q4_K_XL.gguf (1 part(s), 5.123 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : deepseek-ai/DeepSeek-R1-0528-Qwen3-8B
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=DeepSeek-R1-0528-Qwen3-8B-UD-Q4_K_XL.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from deepseek-ai/DeepSeek-R1-0528-Qwen3-8B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen3"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/363_unsloth-DeepSeek-R1-0528-Qwen3-8B-loom/source/checkpoint/DeepSeek-R1-0528-Qwen3-8B-UD-Q4_K_XL.gguf"
+  | Tensors: 399 of 399
+  | Encodings: q4_K (12): 155, f32 (0): 145, q6_K (14): 54, q5_K (13): 25, iq4_XS (23): 20
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[4096, 151936] encoding=q6_K (14) member=0 offset=5958144 bytes=510504960
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=516463104 bytes=16384
+  |   "token_embd.weight" rank=2 shape=[4096, 151936] encoding=q4_K (12) member=0 offset=516479488 bytes=350060544
+  |   "blk.0.attn_k.weight" rank=2 shape=[4096, 1024] encoding=q5_K (13) member=0 offset=866540032 bytes=2883584
+  |   "blk.0.attn_k_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=869423616 bytes=512
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=869424128 bytes=16384
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=869440512 bytes=9437184
+  |   "blk.0.attn_q.weight" rank=2 shape=[4096, 4096] encoding=q5_K (13) member=0 offset=878877696 bytes=11534336
+  |   "blk.0.attn_q_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=890412032 bytes=512
+  |   "blk.0.attn_v.weight" rank=2 shape=[4096, 1024] encoding=q6_K (14) member=0 offset=890412544 bytes=3440640
+  |   "blk.0.ffn_down.weight" rank=2 shape=[12288, 4096] encoding=q6_K (14) member=0 offset=893853184 bytes=41287680
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 12288] encoding=q5_K (13) member=0 offset=935140864 bytes=34603008
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=969743872 bytes=16384
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 12288] encoding=q5_K (13) member=0 offset=969760256 bytes=34603008
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 37
+  | _gguf.tensor_count = 399
+  | _gguf.version = 3
+  | general.architecture = qwen3
+  | general.file_type = 15
+  | general.name = Deepseek-R1-0528-Qwen3-8B
+  | general.quantization_version = 2
+  | qwen3.attention.head_count = 32
+  | qwen3.attention.head_count_kv = 8
+  | qwen3.attention.key_length = 128
+  | qwen3.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen3.attention.value_length = 128
+  | qwen3.block_count = 36
+  | qwen3.context_length = 131072
+  | qwen3.embedding_length = 4096
+  | qwen3.feed_forward_length = 12288
+  | qwen3.rope.freq_base = 1000000.0
+  | qwen3.rope.scaling.factor = 4.0
+  | qwen3.rope.scaling.original_context_length = 32768
+  | qwen3.rope.scaling.type = yarn
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 151643
+  | tokenizer.ggml.eos_token_id = 151645
+  | tokenizer.ggml.merges = <array[151387]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 151654
+  | tokenizer.ggml.pre = qwen2
+  | tokenizer.ggml.token_type = <array[151936]>
+  | tokenizer.ggml.tokens = <array[151936]>
+
+------------------------------------------------------------------------------------------
+[Attempt #394 | Hub #517] webAI-Official/TwIL-8B
+  URL                 : https://huggingface.co/webAI-Official/TwIL-8B
+  Revision            : 9563ba7dfb70eeca4a26654b195011cbf818e7d9
+  Downloads           : 104,986
+  GGUF Architecture   : granite
+  Quant / File        : Q4_K_M | TwIL-8B-Q4_K_M-verbose.gguf (1 part(s), 5.348 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : webAI-Official/TwIL-8B
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication requires <|endoftext|>
+  v2 Result           : unsupported (publication requires <|endoftext|>)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=TwIL-8B-Q4_K_M-verbose.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from webAI-Official/TwIL-8B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication requires <|endoftext|>
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "granite"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/394_webAI-Official-TwIL-8B-loom/source/checkpoint/TwIL-8B-Q4_K_M-verbose.gguf"
+  | Tensors: 363 of 363
+  | Encodings: q4_K (12): 241, f32 (0): 81, q6_K (14): 41
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[4096, 100352] encoding=q6_K (14) member=0 offset=3571136 bytes=337182720
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=340753856 bytes=16384
+  |   "token_embd.weight" rank=2 shape=[4096, 100352] encoding=q4_K (12) member=0 offset=340770240 bytes=231211008
+  |   "blk.0.attn_k.weight" rank=2 shape=[4096, 1024] encoding=q4_K (12) member=0 offset=571981248 bytes=2359296
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=574340544 bytes=16384
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=574356928 bytes=9437184
+  |   "blk.0.attn_q.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=583794112 bytes=9437184
+  |   "blk.0.attn_v.weight" rank=2 shape=[4096, 1024] encoding=q6_K (14) member=0 offset=593231296 bytes=3440640
+  |   "blk.0.ffn_down.weight" rank=2 shape=[12800, 4096] encoding=q6_K (14) member=0 offset=596671936 bytes=43008000
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 12800] encoding=q4_K (12) member=0 offset=639679936 bytes=29491200
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=669171136 bytes=16384
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 12800] encoding=q4_K (12) member=0 offset=669187520 bytes=29491200
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 33
+  | _gguf.tensor_count = 363
+  | _gguf.version = 3
+  | general.architecture = granite
+  | general.file_type = 15
+  | general.name = Hf_100
+  | general.quantization_version = 2
+  | granite.attention.head_count = 32
+  | granite.attention.head_count_kv = 8
+  | granite.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | granite.attention.scale = 0.0078125
+  | granite.block_count = 40
+  | granite.context_length = 131072
+  | granite.embedding_length = 4096
+  | granite.embedding_scale = 1.0
+  | granite.feed_forward_length = 12800
+  | granite.logit_scale = 1.0
+  | granite.residual_scale = 1.0
+  | granite.rope.dimension_count = 128
+  | granite.rope.freq_base = 10000000.0
+  | granite.vocab_size = 100352
+  | tokenizer.ggml.add_space_prefix = False
+  | tokenizer.ggml.bos_token_id = 100283
+  | tokenizer.ggml.eos_token_id = 100257
+  | tokenizer.ggml.merges = <array[100000]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 100257
+  | tokenizer.ggml.pre = granite-docling
+  | tokenizer.ggml.token_type = <array[100352]>
+  | tokenizer.ggml.tokens = <array[100352]>
+  | tokenizer.ggml.unknown_token_id = 100269
+
+------------------------------------------------------------------------------------------
+[Attempt #402 | Hub #527] bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF
+  URL                 : https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF
+  Revision            : 9f5d77d401799416e0702290a691038b44012e0c
+  Downloads           : 100,742
+  GGUF Architecture   : qwen2
+  Quant / File        : Q4_K_M | DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf (1 part(s), 8.988 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : deepseek-ai/DeepSeek-R1-Distill-Qwen-14B
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from deepseek-ai/DeepSeek-R1-Distill-Qwen-14B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen2"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/402_bartowski-DeepSeek-R1-Distill-Qwen-14B-loom/source/checkpoint/DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf"
+  | Tensors: 579 of 579
+  | Encodings: q4_K (12): 289, f32 (0): 241, q6_K (14): 49
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[5120, 152064] encoding=q6_K (14) member=0 offset=5967264 bytes=638668800
+  |   "output_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=644636064 bytes=20480
+  |   "token_embd.weight" rank=2 shape=[5120, 152064] encoding=q4_K (12) member=0 offset=644656544 bytes=437944320
+  |   "blk.0.attn_k.bias" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=1082600864 bytes=4096
+  |   "blk.0.attn_k.weight" rank=2 shape=[5120, 1024] encoding=q4_K (12) member=0 offset=1082604960 bytes=2949120
+  |   "blk.0.attn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1085554080 bytes=20480
+  |   "blk.0.attn_output.weight" rank=2 shape=[5120, 5120] encoding=q4_K (12) member=0 offset=1085574560 bytes=14745600
+  |   "blk.0.attn_q.bias" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1100320160 bytes=20480
+  |   "blk.0.attn_q.weight" rank=2 shape=[5120, 5120] encoding=q4_K (12) member=0 offset=1100340640 bytes=14745600
+  |   "blk.0.attn_v.bias" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=1115086240 bytes=4096
+  |   "blk.0.attn_v.weight" rank=2 shape=[5120, 1024] encoding=q6_K (14) member=0 offset=1115090336 bytes=4300800
+  |   "blk.0.ffn_down.weight" rank=2 shape=[13824, 5120] encoding=q6_K (14) member=0 offset=1119391136 bytes=58060800
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[5120, 13824] encoding=q4_K (12) member=0 offset=1177451936 bytes=39813120
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1217265056 bytes=20480
+  |   "blk.0.ffn_up.weight" rank=2 shape=[5120, 13824] encoding=q4_K (12) member=0 offset=1217285536 bytes=39813120
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 30
+  | _gguf.tensor_count = 579
+  | _gguf.version = 3
+  | general.architecture = qwen2
+  | general.file_type = 15
+  | general.name = DeepSeek R1 Distill Qwen 14B
+  | general.quantization_version = 2
+  | qwen2.attention.head_count = 40
+  | qwen2.attention.head_count_kv = 8
+  | qwen2.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | qwen2.block_count = 48
+  | qwen2.context_length = 131072
+  | qwen2.embedding_length = 5120
+  | qwen2.feed_forward_length = 13824
+  | qwen2.rope.freq_base = 1000000.0
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 151646
+  | tokenizer.ggml.eos_token_id = 151643
+  | tokenizer.ggml.merges = <array[151387]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 151643
+  | tokenizer.ggml.pre = deepseek-r1-qwen
+  | tokenizer.ggml.token_type = <array[152064]>
+  | tokenizer.ggml.tokens = <array[152064]>
+
+------------------------------------------------------------------------------------------
+[Attempt #411 | Hub #539] bartowski/Mistral-7B-Instruct-v0.3-GGUF
+  URL                 : https://huggingface.co/bartowski/Mistral-7B-Instruct-v0.3-GGUF
+  Revision            : 61fd4167fff3ab01ee1cfe0da183fa27a944db48
+  Downloads           : 97,243
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | Mistral-7B-Instruct-v0.3-Q4_K_M.gguf (1 part(s), 4.373 GB)
+  Context Length / Cap: 32768 / 32768
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'llama/default'; supply --tokenizer
+  v2 Result           : unsupported (cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'llama/default'; supply --tokenizer)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Mistral-7B-Instruct-v0.3-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=32768
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'llama/default'; supply --tokenizer
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/411_bartowski-Mistral-7B-Instruct-v0.3-loom/source/checkpoint/Mistral-7B-Instruct-v0.3-Q4_K_M.gguf"
+  | Tensors: 291 of 291
+  | Encodings: q4_K (12): 193, f32 (0): 65, q6_K (14): 33
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[4096, 32768] encoding=q4_K (12) member=0 offset=757984 bytes=75497472
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=76255456 bytes=16384
+  |   "blk.0.ffn_down.weight" rank=2 shape=[14336, 4096] encoding=q6_K (14) member=0 offset=76271840 bytes=48168960
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 14336] encoding=q4_K (12) member=0 offset=124440800 bytes=33030144
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 14336] encoding=q4_K (12) member=0 offset=157470944 bytes=33030144
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=190501088 bytes=16384
+  |   "blk.0.attn_k.weight" rank=2 shape=[4096, 1024] encoding=q4_K (12) member=0 offset=190517472 bytes=2359296
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=192876768 bytes=9437184
+  |   "blk.0.attn_q.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=202313952 bytes=9437184
+  |   "blk.0.attn_v.weight" rank=2 shape=[4096, 1024] encoding=q6_K (14) member=0 offset=211751136 bytes=3440640
+  |   "output.weight" rank=2 shape=[4096, 32768] encoding=q6_K (14) member=0 offset=2961805536 bytes=110100480
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=4372795616 bytes=16384
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 29
+  | _gguf.tensor_count = 291
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = Mistral-7B-Instruct-v0.3
+  | general.quantization_version = 2
+  | llama.attention.head_count = 32
+  | llama.attention.head_count_kv = 8
+  | llama.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | llama.block_count = 32
+  | llama.context_length = 32768
+  | llama.embedding_length = 4096
+  | llama.feed_forward_length = 14336
+  | llama.rope.dimension_count = 128
+  | llama.rope.freq_base = 1000000.0
+  | llama.vocab_size = 32768
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 1
+  | tokenizer.ggml.eos_token_id = 2
+  | tokenizer.ggml.model = llama
+  | tokenizer.ggml.pre = default
+  | tokenizer.ggml.scores = <array[32768]>
+  | tokenizer.ggml.token_type = <array[32768]>
+  | tokenizer.ggml.tokens = <array[32768]>
+  | tokenizer.ggml.unknown_token_id = 0
+
+------------------------------------------------------------------------------------------
+[Attempt #426 | Hub #560] bartowski/DeepSeek-R1-Distill-Llama-70B-GGUF
+  URL                 : https://huggingface.co/bartowski/DeepSeek-R1-Distill-Llama-70B-GGUF
+  Revision            : 1842c5f7280f933ead58adf8afd078672c9f6cd0
+  Downloads           : 91,527
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | DeepSeek-R1-Distill-Llama-70B-Q4_K_M.gguf (1 part(s), 42.520 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : deepseek-ai/DeepSeek-R1-Distill-Llama-70B
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=DeepSeek-R1-Distill-Llama-70B-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from deepseek-ai/DeepSeek-R1-Distill-Llama-70B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/426_bartowski-DeepSeek-R1-Distill-Llama-70B-loom/source/checkpoint/DeepSeek-R1-Distill-Llama-70B-Q4_K_M.gguf"
+  | Tensors: 724 of 724
+  | Encodings: q4_K (12): 441, f32 (0): 162, q6_K (14): 81, q5_K (13): 40
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[8192, 128256] encoding=q6_K (14) member=0 offset=7864224 bytes=861880320
+  |   "output_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=869744544 bytes=32768
+  |   "rope_freqs.weight" rank=1 shape=[64] encoding=f32 (0) member=0 offset=869777312 bytes=256
+  |   "token_embd.weight" rank=2 shape=[8192, 128256] encoding=q4_K (12) member=0 offset=869777568 bytes=591003648
+  |   "blk.0.attn_k.weight" rank=2 shape=[8192, 1024] encoding=q4_K (12) member=0 offset=1460781216 bytes=4718592
+  |   "blk.0.attn_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=1465499808 bytes=32768
+  |   "blk.0.attn_output.weight" rank=2 shape=[8192, 8192] encoding=q4_K (12) member=0 offset=1465532576 bytes=37748736
+  |   "blk.0.attn_q.weight" rank=2 shape=[8192, 8192] encoding=q4_K (12) member=0 offset=1503281312 bytes=37748736
+  |   "blk.0.attn_v.weight" rank=2 shape=[8192, 1024] encoding=q6_K (14) member=0 offset=1541030048 bytes=6881280
+  |   "blk.0.ffn_down.weight" rank=2 shape=[28672, 8192] encoding=q6_K (14) member=0 offset=1547911328 bytes=192675840
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[8192, 28672] encoding=q4_K (12) member=0 offset=1740587168 bytes=132120576
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=1872707744 bytes=32768
+  |   "blk.0.ffn_up.weight" rank=2 shape=[8192, 28672] encoding=q4_K (12) member=0 offset=1872740512 bytes=132120576
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 34
+  | _gguf.tensor_count = 724
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = DeepSeek R1 Distill Llama 70B
+  | general.quantization_version = 2
+  | llama.attention.head_count = 64
+  | llama.attention.head_count_kv = 8
+  | llama.attention.key_length = 128
+  | llama.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | llama.attention.value_length = 128
+  | llama.block_count = 80
+  | llama.context_length = 131072
+  | llama.embedding_length = 8192
+  | llama.feed_forward_length = 28672
+  | llama.rope.dimension_count = 128
+  | llama.rope.freq_base = 500000.0
+  | llama.vocab_size = 128256
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 128000
+  | tokenizer.ggml.eos_token_id = 128001
+  | tokenizer.ggml.merges = <array[280147]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 128001
+  | tokenizer.ggml.pre = llama-bpe
+  | tokenizer.ggml.token_type = <array[128256]>
+  | tokenizer.ggml.tokens = <array[128256]>
+
+------------------------------------------------------------------------------------------
+[Attempt #438 | Hub #579] bartowski/DeepSeek-R1-Distill-Qwen-32B-GGUF
+  URL                 : https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-32B-GGUF
+  Revision            : 1dc8cf9ffa5dd333057ea1b09ccf4772d8726dec
+  Downloads           : 88,287
+  GGUF Architecture   : qwen2
+  Quant / File        : Q4_K_M | DeepSeek-R1-Distill-Qwen-32B-Q4_K_M.gguf (1 part(s), 19.851 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : deepseek-ai/DeepSeek-R1-Distill-Qwen-32B
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication disagrees with declared EOS identity for selected layout
+  v2 Result           : unsupported (publication disagrees with declared EOS identity for selected layout)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=DeepSeek-R1-Distill-Qwen-32B-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from deepseek-ai/DeepSeek-R1-Distill-Qwen-32B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication disagrees with declared EOS identity for selected layout
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen2"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/438_bartowski-DeepSeek-R1-Distill-Qwen-32B-loom/source/checkpoint/DeepSeek-R1-Distill-Qwen-32B-Q4_K_M.gguf"
+  | Tensors: 771 of 771
+  | Encodings: q4_K (12): 385, f32 (0): 321, q6_K (14): 65
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[5120, 152064] encoding=q6_K (14) member=0 offset=5978272 bytes=638668800
+  |   "output_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=644647072 bytes=20480
+  |   "token_embd.weight" rank=2 shape=[5120, 152064] encoding=q4_K (12) member=0 offset=644667552 bytes=437944320
+  |   "blk.0.attn_k.bias" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=1082611872 bytes=4096
+  |   "blk.0.attn_k.weight" rank=2 shape=[5120, 1024] encoding=q4_K (12) member=0 offset=1082615968 bytes=2949120
+  |   "blk.0.attn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1085565088 bytes=20480
+  |   "blk.0.attn_output.weight" rank=2 shape=[5120, 5120] encoding=q4_K (12) member=0 offset=1085585568 bytes=14745600
+  |   "blk.0.attn_q.bias" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1100331168 bytes=20480
+  |   "blk.0.attn_q.weight" rank=2 shape=[5120, 5120] encoding=q4_K (12) member=0 offset=1100351648 bytes=14745600
+  |   "blk.0.attn_v.bias" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=1115097248 bytes=4096
+  |   "blk.0.attn_v.weight" rank=2 shape=[5120, 1024] encoding=q6_K (14) member=0 offset=1115101344 bytes=4300800
+  |   "blk.0.ffn_down.weight" rank=2 shape=[27648, 5120] encoding=q6_K (14) member=0 offset=1119402144 bytes=116121600
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[5120, 27648] encoding=q4_K (12) member=0 offset=1235523744 bytes=79626240
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1315149984 bytes=20480
+  |   "blk.0.ffn_up.weight" rank=2 shape=[5120, 27648] encoding=q4_K (12) member=0 offset=1315170464 bytes=79626240
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 30
+  | _gguf.tensor_count = 771
+  | _gguf.version = 3
+  | general.architecture = qwen2
+  | general.file_type = 15
+  | general.name = DeepSeek R1 Distill Qwen 32B
+  | general.quantization_version = 2
+  | qwen2.attention.head_count = 40
+  | qwen2.attention.head_count_kv = 8
+  | qwen2.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | qwen2.block_count = 64
+  | qwen2.context_length = 131072
+  | qwen2.embedding_length = 5120
+  | qwen2.feed_forward_length = 27648
+  | qwen2.rope.freq_base = 1000000.0
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 151646
+  | tokenizer.ggml.eos_token_id = 151643
+  | tokenizer.ggml.merges = <array[151387]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 151643
+  | tokenizer.ggml.pre = deepseek-r1-qwen
+  | tokenizer.ggml.token_type = <array[152064]>
+  | tokenizer.ggml.tokens = <array[152064]>
+
+------------------------------------------------------------------------------------------
+[Attempt #441 | Hub #582] NousResearch/Hermes-2-Pro-Mistral-7B-GGUF
+  URL                 : https://huggingface.co/NousResearch/Hermes-2-Pro-Mistral-7B-GGUF
+  Revision            : 594e3e33f57a2b8693972e6bf48ae4eff404f170
+  Downloads           : 88,137
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | Hermes-2-Pro-Mistral-7B.Q4_K_M.gguf (1 part(s), 4.369 GB)
+  Context Length / Cap: 32768 / 32768
+  External Tokenizer  : mistralai/Mistral-7B-v0.1
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : publication requires <|endoftext|>
+  v2 Result           : unsupported (publication requires <|endoftext|>)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Hermes-2-Pro-Mistral-7B.Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=32768 --tokenizer=<tokenizer.json from mistralai/Mistral-7B-v0.1>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: publication requires <|endoftext|>
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/441_NousResearch-Hermes-2-Pro-Mistral-7B-loom/source/checkpoint/Hermes-2-Pro-Mistral-7B.Q4_K_M.gguf"
+  | Tensors: 291 of 291
+  | Encodings: q4_K (12): 193, f32 (0): 65, q6_K (14): 33
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[4096, 32032] encoding=q4_K (12) member=0 offset=736000 bytes=73801728
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=74537728 bytes=16384
+  |   "blk.0.ffn_down.weight" rank=2 shape=[14336, 4096] encoding=q6_K (14) member=0 offset=74554112 bytes=48168960
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 14336] encoding=q4_K (12) member=0 offset=122723072 bytes=33030144
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 14336] encoding=q4_K (12) member=0 offset=155753216 bytes=33030144
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=188783360 bytes=16384
+  |   "blk.0.attn_k.weight" rank=2 shape=[4096, 1024] encoding=q4_K (12) member=0 offset=188799744 bytes=2359296
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=191159040 bytes=9437184
+  |   "blk.0.attn_q.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=200596224 bytes=9437184
+  |   "blk.0.attn_v.weight" rank=2 shape=[4096, 1024] encoding=q6_K (14) member=0 offset=210033408 bytes=3440640
+  |   "output.weight" rank=2 shape=[4096, 32032] encoding=q6_K (14) member=0 offset=3500202752 bytes=107627520
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=4368604928 bytes=16384
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 22
+  | _gguf.tensor_count = 291
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = jeffq
+  | general.quantization_version = 2
+  | llama.attention.head_count = 32
+  | llama.attention.head_count_kv = 8
+  | llama.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | llama.block_count = 32
+  | llama.context_length = 32768
+  | llama.embedding_length = 4096
+  | llama.feed_forward_length = 14336
+  | llama.rope.dimension_count = 128
+  | llama.rope.freq_base = 10000.0
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 1
+  | tokenizer.ggml.eos_token_id = 32000
+  | tokenizer.ggml.model = llama
+  | tokenizer.ggml.scores = <array[32032]>
+  | tokenizer.ggml.token_type = <array[32032]>
+  | tokenizer.ggml.tokens = <array[32032]>
+
+------------------------------------------------------------------------------------------
+[Attempt #443 | Hub #585] lmstudio-community/Muse-Glimmer-30B-GGUF
+  URL                 : https://huggingface.co/lmstudio-community/Muse-Glimmer-30B-GGUF
+  Revision            : c34cb7372a72fd3bec29e3a21e6c8e04e337d5ae
+  Downloads           : 87,764
+  GGUF Architecture   : muse-glimmer
+  Quant / File        : Q4_K_M | Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf (1 part(s), 16.757 GB)
+  Context Length / Cap: 131072 / 40960
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/llama4'; supply --tokenizer
+  v2 Result           : unsupported (cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/llama4'; supply --tokenizer)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/llama4'; supply --tokenizer
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "muse-glimmer"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/443_lmstudio-community-Muse-Glimmer-30B-loom/source/checkpoint/Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf"
+  | Tensors: 731 of 731
+  | Encodings: q4_K (12): 365, f32 (0): 313, q6_K (14): 52, q5_K (13): 1
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[6656, 202048] encoding=q4_K (12) member=0 offset=13116544 bytes=756467712
+  |   "blk.0.attn_norm.weight" rank=1 shape=[6656] encoding=f32 (0) member=0 offset=769584256 bytes=26624
+  |   "blk.0.ffn_down.weight" rank=2 shape=[19968, 6656] encoding=q6_K (14) member=0 offset=769610880 bytes=109025280
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[6656, 19968] encoding=q4_K (12) member=0 offset=878636160 bytes=74760192
+  |   "blk.0.ffn_up.weight" rank=2 shape=[6656, 19968] encoding=q4_K (12) member=0 offset=953396352 bytes=74760192
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[6656] encoding=f32 (0) member=0 offset=1028156544 bytes=26624
+  |   "blk.0.post_ffw_norm.weight" rank=1 shape=[6656] encoding=f32 (0) member=0 offset=1028183168 bytes=26624
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[6656] encoding=f32 (0) member=0 offset=1028209792 bytes=26624
+  |   "blk.0.attn_gate.weight" rank=2 shape=[6656, 4096] encoding=q4_K (12) member=0 offset=1028236416 bytes=15335424
+  |   "blk.0.attn_k.weight" rank=2 shape=[6656, 256] encoding=q4_K (12) member=0 offset=1043571840 bytes=958464
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 6656] encoding=q4_K (12) member=0 offset=1044530304 bytes=15335424
+  |   "blk.0.attn_q_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=1059865728 bytes=512
+  |   "blk.0.attn_k_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=1059866240 bytes=512
+  |   "blk.0.attn_q.weight" rank=2 shape=[6656, 4096] encoding=q4_K (12) member=0 offset=1059866752 bytes=15335424
+  |   "blk.0.attn_v.weight" rank=2 shape=[6656, 256] encoding=q6_K (14) member=0 offset=1075202176 bytes=1397760
+  |   "output.weight" rank=2 shape=[6656, 202048] encoding=q5_K (13) member=0 offset=13682975872 bytes=924571648
+  |   "output_norm.weight" rank=1 shape=[6656] encoding=f32 (0) member=0 offset=16756657280 bytes=26624
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 32
+  | _gguf.tensor_count = 731
+  | _gguf.version = 3
+  | general.architecture = muse-glimmer
+  | general.file_type = 15
+  | general.name = Muse Glimmer Hf
+  | general.quantization_version = 2
+  | muse-glimmer.attention.head_count = 32
+  | muse-glimmer.attention.head_count_kv = 2
+  | muse-glimmer.attention.key_length = 128
+  | muse-glimmer.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | muse-glimmer.attention.sliding_window = 2048
+  | muse-glimmer.attention.sliding_window_pattern = <array[52]>
+  | muse-glimmer.attention.value_length = 128
+  | muse-glimmer.block_count = 52
+  | muse-glimmer.context_length = 131072
+  | muse-glimmer.embedding_length = 6656
+  | muse-glimmer.feed_forward_length = 19968
+  | muse-glimmer.final_logit_softcapping = 20.0
+  | muse-glimmer.logit_scale = 0.1961161345243454
+  | muse-glimmer.rope.freq_base = 500000.0
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_sep_token = False
+  | tokenizer.ggml.bos_token_id = 200000
+  | tokenizer.ggml.eos_token_id = 200001
+  | tokenizer.ggml.eot_token_id = 200008
+  | tokenizer.ggml.merges = <array[439802]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 200018
+  | tokenizer.ggml.pre = llama4
+  | tokenizer.ggml.token_type = <array[202048]>
+  | tokenizer.ggml.tokens = <array[202048]>
+
+------------------------------------------------------------------------------------------
+[Attempt #471 | Hub #619] ggml-org/medgemma-2-26B-A4B-it-GGUF
+  URL                 : https://huggingface.co/ggml-org/medgemma-2-26B-A4B-it-GGUF
+  Revision            : 81e8c820099d82ce84cdc907dcc9618f9749e976
+  Downloads           : 81,133
+  GGUF Architecture   : gemma4
+  Quant / File        : Q4_K_M | medgemma-2-26B-A4B-it-Q4_K_M.gguf (1 part(s), 16.392 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gemma4/<missing>'; supply --tokenizer
+  v2 Result           : not in v2 sweep
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=medgemma-2-26B-A4B-it-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gemma4/<missing>'; supply --tokenizer
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "gemma4"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/471_ggml-org-medgemma-2-26B-A4B-it-loom/source/checkpoint/medgemma-2-26B-A4B-it-Q4_K_M.gguf"
+  | Tensors: 658 of 658
+  | Encodings: f32 (0): 392, q8_0 (8): 206, q5_0 (6): 30, q4_K (12): 30
+  | Global + blk.0 tensors (first 20):
+  |   "output_norm.weight" rank=1 shape=[2816] encoding=f32 (0) member=0 offset=15824000 bytes=11264
+  |   "rope_freqs.weight" rank=1 shape=[256] encoding=f32 (0) member=0 offset=15835264 bytes=1024
+  |   "token_embd.weight" rank=2 shape=[2816, 262144] encoding=q8_0 (8) member=0 offset=15836288 bytes=784334848
+  |   "blk.0.attn_k.weight" rank=2 shape=[2816, 2048] encoding=q8_0 (8) member=0 offset=800171136 bytes=6127616
+  |   "blk.0.attn_k_norm.weight" rank=1 shape=[256] encoding=f32 (0) member=0 offset=806298752 bytes=1024
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2816] encoding=f32 (0) member=0 offset=806299776 bytes=11264
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 2816] encoding=q8_0 (8) member=0 offset=806311040 bytes=12255232
+  |   "blk.0.attn_q.weight" rank=2 shape=[2816, 4096] encoding=q8_0 (8) member=0 offset=818566272 bytes=12255232
+  |   "blk.0.attn_q_norm.weight" rank=1 shape=[256] encoding=f32 (0) member=0 offset=830821504 bytes=1024
+  |   "blk.0.attn_v.weight" rank=2 shape=[2816, 2048] encoding=q8_0 (8) member=0 offset=830822528 bytes=6127616
+  |   "blk.0.ffn_down.weight" rank=2 shape=[2112, 2816] encoding=q8_0 (8) member=0 offset=836950144 bytes=6319104
+  |   "blk.0.ffn_down_exps.scale" rank=1 shape=[128] encoding=f32 (0) member=0 offset=843269248 bytes=512
+  |   "blk.0.ffn_down_exps.weight" rank=3 shape=[704, 2816, 128] encoding=q5_0 (6) member=0 offset=843269760 bytes=174456832
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[2816, 2112] encoding=q8_0 (8) member=0 offset=1017726592 bytes=6319104
+  |   "blk.0.ffn_gate_inp.scale" rank=1 shape=[2816] encoding=f32 (0) member=0 offset=1024045696 bytes=11264
+  |   "blk.0.ffn_gate_inp.weight" rank=2 shape=[2816, 128] encoding=f32 (0) member=0 offset=1024056960 bytes=1441792
+  |   "blk.0.ffn_gate_up_exps.weight" rank=3 shape=[2816, 1408, 128] encoding=q4_K (12) member=0 offset=1025498752 bytes=285474816
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[2816] encoding=f32 (0) member=0 offset=1310973568 bytes=11264
+  |   "blk.0.ffn_up.weight" rank=2 shape=[2816, 2112] encoding=q8_0 (8) member=0 offset=1310984832 bytes=6319104
+  |   "blk.0.layer_output_scale.weight" rank=1 shape=[1] encoding=f32 (0) member=0 offset=1317303936 bytes=4
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 53
+  | _gguf.tensor_count = 658
+  | _gguf.version = 3
+  | gemma4.attention.head_count = 16
+  | gemma4.attention.head_count_kv = <array[30]>
+  | gemma4.attention.key_length = 512
+  | gemma4.attention.key_length_swa = 256
+  | gemma4.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | gemma4.attention.shared_kv_layers = 0
+  | gemma4.attention.sliding_window = 1024
+  | gemma4.attention.sliding_window_pattern = <array[30]>
+  | gemma4.attention.value_length = 512
+  | gemma4.attention.value_length_swa = 256
+  | gemma4.block_count = 30
+  | gemma4.context_length = 262144
+  | gemma4.embedding_length = 2816
+  | gemma4.embedding_length_per_layer_input = 0
+  | gemma4.expert_count = 128
+  | gemma4.expert_feed_forward_length = 704
+  | gemma4.expert_used_count = 8
+  | gemma4.feed_forward_length = 2112
+  | gemma4.final_logit_softcapping = 30.0
+  | gemma4.rope.dimension_count = 512
+  | gemma4.rope.dimension_count_swa = 256
+  | gemma4.rope.freq_base = 1000000.0
+  | gemma4.rope.freq_base_swa = 10000.0
+  | general.architecture = gemma4
+  | general.file_type = 15
+  | general.name = medgemma-2-26B-A4B-it
+  | general.quantization_version = 2
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_space_prefix = False
+  | tokenizer.ggml.bos_token_id = 2
+  | tokenizer.ggml.eos_token_id = 1
+  | tokenizer.ggml.mask_token_id = 4
+  | tokenizer.ggml.merges = <array[514906]>
+  | tokenizer.ggml.model = gemma4
+  | tokenizer.ggml.padding_token_id = 0
+  | tokenizer.ggml.scores = <array[262144]>
+  | tokenizer.ggml.token_type = <array[262144]>
+  | tokenizer.ggml.tokens = <array[262144]>
+  | tokenizer.ggml.unknown_token_id = 3
+
+------------------------------------------------------------------------------------------
+[Attempt #491 | Hub #645] MaziyarPanahi/Llama-3-8B-Instruct-32k-v0.1-GGUF
+  URL                 : https://huggingface.co/MaziyarPanahi/Llama-3-8B-Instruct-32k-v0.1-GGUF
+  Revision            : 4251e4b7ec372ba0de6046137272a709e349f442
+  Downloads           : 77,034
+  GGUF Architecture   : llama
+  Quant / File        : Q4_K_M | Llama-3-8B-Instruct-32k-v0.1.Q4_K_M.gguf (1 part(s), 4.921 GB)
+  Context Length / Cap: 8192 / 8192
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Tokenizer / EOS policy mismatch
+  Unsupported Bucket  : cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/llama-bpe'; supply --tokenizer
+  v2 Result           : unsupported (cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/llama-bpe'; supply --tokenizer)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Llama-3-8B-Instruct-32k-v0.1.Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=8192
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: cannot reconstruct GGUF tokenizer: unsupported tokenizer.ggml.model/pre 'gpt2/llama-bpe'; supply --tokenizer
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "llama"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/491_MaziyarPanahi-Llama-3-8B-Instruct-32k-v0.1-loom/source/checkpoint/Llama-3-8B-Instruct-32k-v0.1.Q4_K_M.gguf"
+  | Tensors: 291 of 291
+  | Encodings: q4_K (12): 193, f32 (0): 65, q6_K (14): 33
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[4096, 128256] encoding=q4_K (12) member=0 offset=7836160 bytes=295501824
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=303337984 bytes=16384
+  |   "blk.0.ffn_down.weight" rank=2 shape=[14336, 4096] encoding=q6_K (14) member=0 offset=303354368 bytes=48168960
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 14336] encoding=q4_K (12) member=0 offset=351523328 bytes=33030144
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 14336] encoding=q4_K (12) member=0 offset=384553472 bytes=33030144
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=417583616 bytes=16384
+  |   "blk.0.attn_k.weight" rank=2 shape=[4096, 1024] encoding=q4_K (12) member=0 offset=417600000 bytes=2359296
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=419959296 bytes=9437184
+  |   "blk.0.attn_q.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=429396480 bytes=9437184
+  |   "blk.0.attn_v.weight" rank=2 shape=[4096, 1024] encoding=q6_K (14) member=0 offset=438833664 bytes=3440640
+  |   "output.weight" rank=2 shape=[4096, 128256] encoding=q6_K (14) member=0 offset=4441575936 bytes=430940160
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=4920717824 bytes=16384
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 26
+  | _gguf.tensor_count = 291
+  | _gguf.version = 3
+  | general.architecture = llama
+  | general.file_type = 15
+  | general.name = models--MaziyarPanahi--Llama-3-8B-Instruct-32k-v0.1
+  | general.quantization_version = 2
+  | llama.attention.head_count = 32
+  | llama.attention.head_count_kv = 8
+  | llama.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | llama.block_count = 32
+  | llama.context_length = 8192
+  | llama.embedding_length = 4096
+  | llama.feed_forward_length = 14336
+  | llama.rope.dimension_count = 128
+  | llama.rope.freq_base = 8000000.0
+  | llama.vocab_size = 128256
+  | tokenizer.ggml.bos_token_id = 128000
+  | tokenizer.ggml.eos_token_id = 128009
+  | tokenizer.ggml.merges = <array[280147]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.pre = llama-bpe
+  | tokenizer.ggml.token_type = <array[128256]>
+  | tokenizer.ggml.tokens = <array[128256]>

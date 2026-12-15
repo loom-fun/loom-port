@@ -1,0 +1,1056 @@
+==========================================================================================
+LOOM-PORT UNSUPPORTED DIAGNOSTIC LOGS — Kernel template selection (select-templates)
+Category Slug : 07-kernel-template-selection
+Models        : 11 checkpoints (11.62M downloads)
+Source Commit : 20cad5a (main, sweep scripts)
+loom-port     : 0.2.0.dev0 (nightly bbb57cc, --platform=amdgpu:gfx1151)
+Run Date      : 2026-12-15
+==========================================================================================
+
+------------------------------------------------------------------------------------------
+[Attempt #23 | Hub #29] DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF
+  URL                 : https://huggingface.co/DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF
+  Revision            : 656cb7ad4d195117c79944ff077a534cd4714819
+  Downloads           : 2,437,653
+  GGUF Architecture   : qwen35
+  Quant / File        : Q4_K_M | Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-Q4_K_M.gguf (1 part(s), 18.047 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NM-DAU
+  Category            : Kernel template selection (select-templates)
+  Unsupported Bucket  : select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  v2 Result           : unsupported (select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NM-DAU>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: native Loom operation failed
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/023_DavidAU-Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-loom/source/checkpoint/Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-Q4_K_M.gguf"
+  | Tensors: 851 of 851
+  | Encodings: q4_K (12): 433, f32 (0): 353, q6_K (14): 64, bf16 (30): 1
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[5120, 248320] encoding=bf16 (30) member=0 offset=10994272 bytes=2542796800
+  |   "output_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=2553791072 bytes=20480
+  |   "token_embd.weight" rank=2 shape=[5120, 248320] encoding=q4_K (12) member=0 offset=2553811552 bytes=715161600
+  |   "blk.0.attn_gate.weight" rank=2 shape=[5120, 6144] encoding=q4_K (12) member=0 offset=3268973152 bytes=17694720
+  |   "blk.0.attn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=3286667872 bytes=20480
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[5120, 10240] encoding=q6_K (14) member=0 offset=3286688352 bytes=43008000
+  |   "blk.0.ffn_down.weight" rank=2 shape=[17408, 5120] encoding=q6_K (14) member=0 offset=3329696352 bytes=73113600
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[5120, 17408] encoding=q4_K (12) member=0 offset=3402809952 bytes=50135040
+  |   "blk.0.ffn_up.weight" rank=2 shape=[5120, 17408] encoding=q4_K (12) member=0 offset=3452944992 bytes=50135040
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=3503080032 bytes=20480
+  |   "blk.0.ssm_a" rank=1 shape=[48] encoding=f32 (0) member=0 offset=3503100512 bytes=192
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[5120, 48] encoding=q4_K (12) member=0 offset=3503100704 bytes=138240
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[5120, 48] encoding=q4_K (12) member=0 offset=3503238944 bytes=138240
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 10240] encoding=f32 (0) member=0 offset=3503377184 bytes=163840
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[48] encoding=f32 (0) member=0 offset=3503541024 bytes=192
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=3503541216 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[6144, 5120] encoding=q4_K (12) member=0 offset=3503541728 bytes=17694720
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 42
+  | _gguf.tensor_count = 851
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 15
+  | general.name = Qwen3.8 27B Brainwaves NM HERETIC BR LOA1
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 24
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 64
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 5120
+  | qwen35.feed_forward_length = 17408
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 6144
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 48
+  | tokenizer.ggml.bos_token_id = 248044
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #32 | Hub #40] DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF
+  URL                 : https://huggingface.co/DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF
+  Revision            : 44338b9e1de418f4b7452a8289159d6ae48774cb
+  Downloads           : 1,934,469
+  GGUF Architecture   : qwen35
+  Quant / File        : Q4_K_M | Qwen3.5-9B-The-Defiant-Fable-Uncnr-Heretic-NEO-MAX-Q4_K_M.gguf (1 part(s), 6.829 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP
+  Category            : Kernel template selection (select-templates)
+  Unsupported Bucket  : select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  v2 Result           : unsupported (select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3.5-9B-The-Defiant-Fable-Uncnr-Heretic-NEO-MAX-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: native Loom operation failed
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/032_DavidAU-Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-loom/source/checkpoint/Qwen3.5-9B-The-Defiant-Fable-Uncnr-Heretic-NEO-MAX-Q4_K_M.gguf"
+  | Tensors: 427 of 427
+  | Encodings: q4_K (12): 217, f32 (0): 177, q6_K (14): 32, bf16 (30): 1
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[4096, 248320] encoding=bf16 (30) member=0 offset=10970400 bytes=2034237440
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=2045207840 bytes=16384
+  |   "token_embd.weight" rank=2 shape=[4096, 248320] encoding=q4_K (12) member=0 offset=2045224224 bytes=572129280
+  |   "blk.0.attn_gate.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=2617353504 bytes=9437184
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=2626790688 bytes=16384
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[4096, 8192] encoding=q6_K (14) member=0 offset=2626807072 bytes=27525120
+  |   "blk.0.ffn_down.weight" rank=2 shape=[12288, 4096] encoding=q6_K (14) member=0 offset=2654332192 bytes=41287680
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 12288] encoding=q4_K (12) member=0 offset=2695619872 bytes=28311552
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 12288] encoding=q4_K (12) member=0 offset=2723931424 bytes=28311552
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=2752242976 bytes=16384
+  |   "blk.0.ssm_a" rank=1 shape=[32] encoding=f32 (0) member=0 offset=2752259360 bytes=128
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[4096, 32] encoding=q4_K (12) member=0 offset=2752259488 bytes=73728
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[4096, 32] encoding=q4_K (12) member=0 offset=2752333216 bytes=73728
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 8192] encoding=f32 (0) member=0 offset=2752406944 bytes=131072
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[32] encoding=f32 (0) member=0 offset=2752538016 bytes=128
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=2752538144 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=2752538656 bytes=9437184
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 63
+  | _gguf.tensor_count = 427
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 15
+  | general.name = Qwen3.5 9B DS9 USS Defiant NM
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 16
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 32
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 4096
+  | qwen35.feed_forward_length = 12288
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 4096
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 32
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #38 | Hub #47] turintech/Qwen3.5-4B-Artemis-GGUF
+  URL                 : https://huggingface.co/turintech/Qwen3.5-4B-Artemis-GGUF
+  Revision            : 3bbf108f2fcf5bd7f1bd1a0b029026356cd4b033
+  Downloads           : 1,762,102
+  GGUF Architecture   : qwen35
+  Quant / File        : Q4_K_M | Qwen3.5-4B-Artemis-Q4_K_M.gguf (1 part(s), 2.714 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : Qwen/Qwen3.5-4B
+  Category            : Kernel template selection (select-templates)
+  Unsupported Bucket  : select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  v2 Result           : unsupported (select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3.5-4B-Artemis-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from Qwen/Qwen3.5-4B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: native Loom operation failed
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/038_turintech-Qwen3.5-4B-Artemis-loom/source/checkpoint/Qwen3.5-4B-Artemis-Q4_K_M.gguf"
+  | Tensors: 426 of 426
+  | Encodings: f32 (0): 177, q4_K (12): 144, q5_K (13): 57, q6_K (14): 48
+  | Global + blk.0 tensors (first 20):
+  |   "output_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=10968288 bytes=10240
+  |   "token_embd.weight" rank=2 shape=[2560, 248320] encoding=q5_K (13) member=0 offset=10978528 bytes=437043200
+  |   "blk.0.attn_gate.weight" rank=2 shape=[2560, 4096] encoding=q4_K (12) member=0 offset=448021728 bytes=5898240
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=453919968 bytes=10240
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[2560, 8192] encoding=q5_K (13) member=0 offset=453930208 bytes=14417920
+  |   "blk.0.ffn_down.weight" rank=2 shape=[9216, 2560] encoding=q5_K (13) member=0 offset=468348128 bytes=16220160
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[2560, 9216] encoding=q4_K (12) member=0 offset=484568288 bytes=13271040
+  |   "blk.0.ffn_up.weight" rank=2 shape=[2560, 9216] encoding=q4_K (12) member=0 offset=497839328 bytes=13271040
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=511110368 bytes=10240
+  |   "blk.0.ssm_a" rank=1 shape=[32] encoding=f32 (0) member=0 offset=511120608 bytes=128
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[2560, 32] encoding=q4_K (12) member=0 offset=511120736 bytes=46080
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[2560, 32] encoding=q4_K (12) member=0 offset=511166816 bytes=46080
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 8192] encoding=f32 (0) member=0 offset=511212896 bytes=131072
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[32] encoding=f32 (0) member=0 offset=511343968 bytes=128
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=511344096 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[4096, 2560] encoding=q6_K (14) member=0 offset=511344608 bytes=8601600
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 48
+  | _gguf.tensor_count = 426
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 15
+  | general.name = Qwen3.5 4B Artemis
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 16
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.recurrent_layers = <array[32]>
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 32
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 2560
+  | qwen35.feed_forward_length = 9216
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 4096
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 32
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #40 | Hub #49] turintech/Qwen3.5-9B-Artemis-GGUF
+  URL                 : https://huggingface.co/turintech/Qwen3.5-9B-Artemis-GGUF
+  Revision            : 5559580169f9e97801574707ee911b78d849353d
+  Downloads           : 1,731,816
+  GGUF Architecture   : qwen35
+  Quant / File        : Q4_K_M | Qwen3.5-9B-Artemis-Q4_K_M.gguf (1 part(s), 5.661 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : Qwen/Qwen3.5-9B
+  Category            : Kernel template selection (select-templates)
+  Unsupported Bucket  : select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  v2 Result           : unsupported (select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3.5-9B-Artemis-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from Qwen/Qwen3.5-9B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: native Loom operation failed
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/040_turintech-Qwen3.5-9B-Artemis-loom/source/checkpoint/Qwen3.5-9B-Artemis-Q4_K_M.gguf"
+  | Tensors: 427 of 427
+  | Encodings: f32 (0): 177, q4_K (12): 113, q6_K (14): 64, q8_0 (8): 48, q5_K (13): 25
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[4096, 248320] encoding=q5_K (13) member=0 offset=10967904 bytes=699269120
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=710237024 bytes=16384
+  |   "token_embd.weight" rank=2 shape=[4096, 248320] encoding=q4_K (12) member=0 offset=710253408 bytes=572129280
+  |   "blk.0.attn_gate.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=1282382688 bytes=9437184
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=1291819872 bytes=16384
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[4096, 8192] encoding=q4_K (12) member=0 offset=1291836256 bytes=18874368
+  |   "blk.0.ffn_down.weight" rank=2 shape=[12288, 4096] encoding=q6_K (14) member=0 offset=1310710624 bytes=41287680
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 12288] encoding=q4_K (12) member=0 offset=1351998304 bytes=28311552
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 12288] encoding=q4_K (12) member=0 offset=1380309856 bytes=28311552
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=1408621408 bytes=16384
+  |   "blk.0.ssm_a" rank=1 shape=[32] encoding=f32 (0) member=0 offset=1408637792 bytes=128
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[4096, 32] encoding=q8_0 (8) member=0 offset=1408637920 bytes=139264
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[4096, 32] encoding=q8_0 (8) member=0 offset=1408777184 bytes=139264
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 8192] encoding=f32 (0) member=0 offset=1408916448 bytes=131072
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[32] encoding=f32 (0) member=0 offset=1409047520 bytes=128
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=1409047648 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[4096, 4096] encoding=q6_K (14) member=0 offset=1409048160 bytes=13762560
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 41
+  | _gguf.tensor_count = 427
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 15
+  | general.name = Qwen3.5 9B Artemis
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 16
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.recurrent_layers = <array[32]>
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 32
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 4096
+  | qwen35.feed_forward_length = 12288
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 4096
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 32
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #64 | Hub #77] turintech/Qwen3.5-2B-Artemis-GGUF
+  URL                 : https://huggingface.co/turintech/Qwen3.5-2B-Artemis-GGUF
+  Revision            : 37a943548b69d21b659ca05565548535e285cd30
+  Downloads           : 1,205,185
+  GGUF Architecture   : qwen35
+  Quant / File        : Q4_K_M | Qwen3.5-2B-Artemis-Q4_K_M.gguf (1 part(s), 1.280 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : Qwen/Qwen3.5-2B
+  Category            : Kernel template selection (select-templates)
+  Unsupported Bucket  : select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  v2 Result           : unsupported (select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3.5-2B-Artemis-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from Qwen/Qwen3.5-2B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: native Loom operation failed
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/064_turintech-Qwen3.5-2B-Artemis-loom/source/checkpoint/Qwen3.5-2B-Artemis-Q4_K_M.gguf"
+  | Tensors: 320 of 320
+  | Encodings: f32 (0): 133, q5_K (13): 66, q6_K (14): 41, f16 (1): 36, q4_K (12): 35, iq4_XS (23): 9
+  | Global + blk.0 tensors (first 20):
+  |   "output_norm.weight" rank=1 shape=[2048] encoding=f32 (0) member=0 offset=10961568 bytes=8192
+  |   "token_embd.weight" rank=2 shape=[2048, 248320] encoding=q5_K (13) member=0 offset=10969760 bytes=349634560
+  |   "blk.0.attn_gate.weight" rank=2 shape=[2048, 2048] encoding=q5_K (13) member=0 offset=360604320 bytes=2883584
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2048] encoding=f32 (0) member=0 offset=363487904 bytes=8192
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[2048, 6144] encoding=q5_K (13) member=0 offset=363496096 bytes=8650752
+  |   "blk.0.ffn_down.weight" rank=2 shape=[6144, 2048] encoding=q6_K (14) member=0 offset=372146848 bytes=10321920
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[2048, 6144] encoding=q5_K (13) member=0 offset=382468768 bytes=8650752
+  |   "blk.0.ffn_up.weight" rank=2 shape=[2048, 6144] encoding=q5_K (13) member=0 offset=391119520 bytes=8650752
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[2048] encoding=f32 (0) member=0 offset=399770272 bytes=8192
+  |   "blk.0.ssm_a" rank=1 shape=[16] encoding=f32 (0) member=0 offset=399778464 bytes=64
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[2048, 16] encoding=f16 (1) member=0 offset=399778528 bytes=65536
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[2048, 16] encoding=f16 (1) member=0 offset=399844064 bytes=65536
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 6144] encoding=f32 (0) member=0 offset=399909600 bytes=98304
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[16] encoding=f32 (0) member=0 offset=400007904 bytes=64
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=400007968 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[2048, 2048] encoding=q6_K (14) member=0 offset=400008480 bytes=3440640
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 41
+  | _gguf.tensor_count = 320
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 15
+  | general.name = Qwen3.5 2B Artemis
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 8
+  | qwen35.attention.head_count_kv = 2
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.recurrent_layers = <array[24]>
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 24
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 2048
+  | qwen35.feed_forward_length = 6144
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 2048
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 16
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #71 | Hub #87] turintech/Qwen3.5-0.8B-Artemis-GGUF
+  URL                 : https://huggingface.co/turintech/Qwen3.5-0.8B-Artemis-GGUF
+  Revision            : f54960d4620b338f8f83e61dad7c7b0badb23b33
+  Downloads           : 1,126,013
+  GGUF Architecture   : qwen35
+  Quant / File        : Q4_K_M | Qwen3.5-0.8B-Artemis-Q4_K_M.gguf (1 part(s), 0.532 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : Qwen/Qwen3.5-0.8B
+  Category            : Kernel template selection (select-templates)
+  Unsupported Bucket  : select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  v2 Result           : unsupported (select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3.5-0.8B-Artemis-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from Qwen/Qwen3.5-0.8B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: native Loom operation failed
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/071_turintech-Qwen3.5-0.8B-Artemis-loom/source/checkpoint/Qwen3.5-0.8B-Artemis-Q4_K_M.gguf"
+  | Tensors: 320 of 320
+  | Encodings: f32 (0): 133, q5_K (13): 68, q6_K (14): 54, f16 (1): 36, q4_K (12): 27, q8_0 (8): 2
+  | Global + blk.0 tensors (first 20):
+  |   "output_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=10961984 bytes=4096
+  |   "token_embd.weight" rank=2 shape=[1024, 248320] encoding=q5_K (13) member=0 offset=10966080 bytes=174817280
+  |   "blk.0.attn_gate.weight" rank=2 shape=[1024, 2048] encoding=q8_0 (8) member=0 offset=185783360 bytes=2228224
+  |   "blk.0.attn_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=188011584 bytes=4096
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[1024, 6144] encoding=q5_K (13) member=0 offset=188015680 bytes=4325376
+  |   "blk.0.ffn_down.weight" rank=2 shape=[3584, 1024] encoding=q5_K (13) member=0 offset=192341056 bytes=2523136
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[1024, 3584] encoding=q4_K (12) member=0 offset=194864192 bytes=2064384
+  |   "blk.0.ffn_up.weight" rank=2 shape=[1024, 3584] encoding=q5_K (13) member=0 offset=196928576 bytes=2523136
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=199451712 bytes=4096
+  |   "blk.0.ssm_a" rank=1 shape=[16] encoding=f32 (0) member=0 offset=199455808 bytes=64
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[1024, 16] encoding=f16 (1) member=0 offset=199455872 bytes=32768
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[1024, 16] encoding=f16 (1) member=0 offset=199488640 bytes=32768
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 6144] encoding=f32 (0) member=0 offset=199521408 bytes=98304
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[16] encoding=f32 (0) member=0 offset=199619712 bytes=64
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=199619776 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[2048, 1024] encoding=q8_0 (8) member=0 offset=199620288 bytes=2228224
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 48
+  | _gguf.tensor_count = 320
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 15
+  | general.name = Qwen3.5 0.8B Artemis
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 8
+  | qwen35.attention.head_count_kv = 2
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.recurrent_layers = <array[24]>
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 24
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 1024
+  | qwen35.feed_forward_length = 3584
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 2048
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 16
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #155 | Hub #192] ggml-org/Qwen3.5-4B-GGUF
+  URL                 : https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF
+  Revision            : 8d43d974efc48399cb58957ad49c8b26bf5a109c
+  Downloads           : 438,684
+  GGUF Architecture   : qwen35
+  Quant / File        : Q4_K_M | Qwen3.5-4B-Q4_K_M.gguf (1 part(s), 3.032 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : Qwen/Qwen3.5-4B
+  Category            : Kernel template selection (select-templates)
+  Unsupported Bucket  : select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  v2 Result           : unsupported (select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3.5-4B-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from Qwen/Qwen3.5-4B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: native Loom operation failed
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/155_ggml-org-Qwen3.5-4B-loom/source/checkpoint/Qwen3.5-4B-Q4_K_M.gguf"
+  | Tensors: 426 of 426
+  | Encodings: f32 (0): 177, q8_0 (8): 152, q4_K (12): 97
+  | Global + blk.0 tensors (first 20):
+  |   "output_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=10968000 bytes=10240
+  |   "token_embd.weight" rank=2 shape=[2560, 248320] encoding=q4_K (12) member=0 offset=10978240 bytes=357580800
+  |   "blk.0.attn_gate.weight" rank=2 shape=[2560, 4096] encoding=q8_0 (8) member=0 offset=368559040 bytes=11141120
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=379700160 bytes=10240
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[2560, 8192] encoding=q8_0 (8) member=0 offset=379710400 bytes=22282240
+  |   "blk.0.ffn_down.weight" rank=2 shape=[9216, 2560] encoding=q4_K (12) member=0 offset=401992640 bytes=13271040
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[2560, 9216] encoding=q4_K (12) member=0 offset=415263680 bytes=13271040
+  |   "blk.0.ffn_up.weight" rank=2 shape=[2560, 9216] encoding=q4_K (12) member=0 offset=428534720 bytes=13271040
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=441805760 bytes=10240
+  |   "blk.0.ssm_a" rank=1 shape=[32] encoding=f32 (0) member=0 offset=441816000 bytes=128
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[2560, 32] encoding=q8_0 (8) member=0 offset=441816128 bytes=87040
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[2560, 32] encoding=q8_0 (8) member=0 offset=441903168 bytes=87040
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 8192] encoding=f32 (0) member=0 offset=441990208 bytes=131072
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[32] encoding=f32 (0) member=0 offset=442121280 bytes=128
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=442121408 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[4096, 2560] encoding=q8_0 (8) member=0 offset=442121920 bytes=11141120
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 44
+  | _gguf.tensor_count = 426
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 15
+  | general.name = Qwen3.5-4B
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 16
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.recurrent_layers = <array[32]>
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 32
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 2560
+  | qwen35.feed_forward_length = 9216
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 4096
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 32
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.clean_spaces = False
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.normalizer.nfc = True
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #171 | Hub #214] DavidAU/Qwen3.6-27B-Fable-Fusion-711-Uncensored-Heretic-NM-DAU-NEO-MAX-MTP-GGUF
+  URL                 : https://huggingface.co/DavidAU/Qwen3.6-27B-Fable-Fusion-711-Uncensored-Heretic-NM-DAU-NEO-MAX-MTP-GGUF
+  Revision            : b94ea1674d0099bf143034b94eaaa4e81e113406
+  Downloads           : 368,749
+  GGUF Architecture   : qwen35
+  Quant / File        : Q4_K_M | Qwen3.6-27B-Fable-Fus-711-UnHeretic-NM-DAU-NEO-MAX-NEO-Q4_K_M.gguf (1 part(s), 18.047 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : DavidAU/Qwen3.6-27B-Fable-Fusion-711-Uncensored-Heretic-NM-DAU-MTP
+  Category            : Kernel template selection (select-templates)
+  Unsupported Bucket  : select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  v2 Result           : unsupported (select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3.6-27B-Fable-Fus-711-UnHeretic-NM-DAU-NEO-MAX-NEO-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from DavidAU/Qwen3.6-27B-Fable-Fusion-711-Uncensored-Heretic-NM-DAU-MTP>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: native Loom operation failed
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/171_DavidAU-Qwen3.6-27B-Fable-Fusion-711-Uncensored-Heretic-NM-DAU-NEO-MAX-MTP-loom/source/checkpoint/Qwen3.6-27B-Fable-Fus-711-UnHeretic-NM-DAU-NEO-MAX-NEO-Q4_K_M.gguf"
+  | Tensors: 851 of 851
+  | Encodings: q4_K (12): 433, f32 (0): 353, q6_K (14): 64, bf16 (30): 1
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[5120, 248320] encoding=bf16 (30) member=0 offset=10996256 bytes=2542796800
+  |   "output_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=2553793056 bytes=20480
+  |   "token_embd.weight" rank=2 shape=[5120, 248320] encoding=q4_K (12) member=0 offset=2553813536 bytes=715161600
+  |   "blk.0.attn_gate.weight" rank=2 shape=[5120, 6144] encoding=q4_K (12) member=0 offset=3268975136 bytes=17694720
+  |   "blk.0.attn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=3286669856 bytes=20480
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[5120, 10240] encoding=q6_K (14) member=0 offset=3286690336 bytes=43008000
+  |   "blk.0.ffn_down.weight" rank=2 shape=[17408, 5120] encoding=q6_K (14) member=0 offset=3329698336 bytes=73113600
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[5120, 17408] encoding=q4_K (12) member=0 offset=3402811936 bytes=50135040
+  |   "blk.0.ffn_up.weight" rank=2 shape=[5120, 17408] encoding=q4_K (12) member=0 offset=3452946976 bytes=50135040
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=3503082016 bytes=20480
+  |   "blk.0.ssm_a" rank=1 shape=[48] encoding=f32 (0) member=0 offset=3503102496 bytes=192
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[5120, 48] encoding=q4_K (12) member=0 offset=3503102688 bytes=138240
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[5120, 48] encoding=q4_K (12) member=0 offset=3503240928 bytes=138240
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 10240] encoding=f32 (0) member=0 offset=3503379168 bytes=163840
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[48] encoding=f32 (0) member=0 offset=3503543008 bytes=192
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=3503543200 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[6144, 5120] encoding=q4_K (12) member=0 offset=3503543712 bytes=17694720
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 69
+  | _gguf.tensor_count = 851
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 15
+  | general.name = Qwen3.6 27B Architect Polaris2 Fable B F451 NM
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 24
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 64
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 5120
+  | qwen35.feed_forward_length = 17408
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 6144
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 48
+  | tokenizer.ggml.bos_token_id = 248044
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #200 | Hub #253] DavidAU/Qwen3.8-27B-Cold-Fusion-GAIN-V1.1-NM-DAU-NEO-MAX-MTP-GGUF
+  URL                 : https://huggingface.co/DavidAU/Qwen3.8-27B-Cold-Fusion-GAIN-V1.1-NM-DAU-NEO-MAX-MTP-GGUF
+  Revision            : fb7a7e0e0f1d739fbb946d9b1d9feded2dd3917d
+  Downloads           : 291,144
+  GGUF Architecture   : qwen35
+  Quant / File        : Q4_K_M | Qwen3.8-27B-Cold-Fusion-GAIN-V1.1-NM-DAU-NEO-MAX-NEO-Q4_K_M.gguf (1 part(s), 18.047 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : DavidAU/Qwen3.8-27B-Cold-Fusion-GAIN-V1.1
+  Category            : Kernel template selection (select-templates)
+  Unsupported Bucket  : select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  v2 Result           : unsupported (select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3.8-27B-Cold-Fusion-GAIN-V1.1-NM-DAU-NEO-MAX-NEO-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from DavidAU/Qwen3.8-27B-Cold-Fusion-GAIN-V1.1>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: native Loom operation failed
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <llm.projection.project_packed>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/200_DavidAU-Qwen3.8-27B-Cold-Fusion-GAIN-V1.1-NM-DAU-NEO-MAX-MTP-loom/source/checkpoint/Qwen3.8-27B-Cold-Fusion-GAIN-V1.1-NM-DAU-NEO-MAX-NEO-Q4_K_M.gguf"
+  | Tensors: 851 of 851
+  | Encodings: q4_K (12): 433, f32 (0): 353, q6_K (14): 64, bf16 (30): 1
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[5120, 248320] encoding=bf16 (30) member=0 offset=10994240 bytes=2542796800
+  |   "output_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=2553791040 bytes=20480
+  |   "token_embd.weight" rank=2 shape=[5120, 248320] encoding=q4_K (12) member=0 offset=2553811520 bytes=715161600
+  |   "blk.0.attn_gate.weight" rank=2 shape=[5120, 6144] encoding=q4_K (12) member=0 offset=3268973120 bytes=17694720
+  |   "blk.0.attn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=3286667840 bytes=20480
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[5120, 10240] encoding=q6_K (14) member=0 offset=3286688320 bytes=43008000
+  |   "blk.0.ffn_down.weight" rank=2 shape=[17408, 5120] encoding=q6_K (14) member=0 offset=3329696320 bytes=73113600
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[5120, 17408] encoding=q4_K (12) member=0 offset=3402809920 bytes=50135040
+  |   "blk.0.ffn_up.weight" rank=2 shape=[5120, 17408] encoding=q4_K (12) member=0 offset=3452944960 bytes=50135040
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=3503080000 bytes=20480
+  |   "blk.0.ssm_a" rank=1 shape=[48] encoding=f32 (0) member=0 offset=3503100480 bytes=192
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[5120, 48] encoding=q4_K (12) member=0 offset=3503100672 bytes=138240
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[5120, 48] encoding=q4_K (12) member=0 offset=3503238912 bytes=138240
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 10240] encoding=f32 (0) member=0 offset=3503377152 bytes=163840
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[48] encoding=f32 (0) member=0 offset=3503540992 bytes=192
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=3503541184 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[6144, 5120] encoding=q4_K (12) member=0 offset=3503541696 bytes=17694720
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 42
+  | _gguf.tensor_count = 851
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 15
+  | general.name = 27B Qwen3.8 GAIN 2.0 V1.1 NOR
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 24
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 64
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 5120
+  | qwen35.feed_forward_length = 17408
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 6144
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 48
+  | tokenizer.ggml.bos_token_id = 248044
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #253 | Hub #324] lmstudio-community/Bonsai-27B-GGUF
+  URL                 : https://huggingface.co/lmstudio-community/Bonsai-27B-GGUF
+  Revision            : f4e1b84fac8d99a340cc87d06cd572dbe8a974d5
+  Downloads           : 205,574
+  GGUF Architecture   : qwen35
+  Quant / File        : Q1_0 | Bonsai-27B-Q1_0.gguf (1 part(s), 3.803 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : prism-ml/Bonsai-27B-unpacked
+  Category            : Kernel template selection (select-templates)
+  Unsupported Bucket  : select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  v2 Result           : unsupported (select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Bonsai-27B-Q1_0.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from prism-ml/Bonsai-27B-unpacked>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: native Loom operation failed
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/253_lmstudio-community-Bonsai-27B-loom/source/checkpoint/Bonsai-27B-Q1_0.gguf"
+  | Tensors: 851 of 851
+  | Encodings: q1_0 (41): 498, f32 (0): 353
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[5120, 248320] encoding=q1_0 (41) member=0 offset=10992800 bytes=178790400
+  |   "output_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=189783200 bytes=20480
+  |   "token_embd.weight" rank=2 shape=[5120, 248320] encoding=q1_0 (41) member=0 offset=189803680 bytes=178790400
+  |   "blk.0.attn_gate.weight" rank=2 shape=[5120, 6144] encoding=q1_0 (41) member=0 offset=368594080 bytes=4423680
+  |   "blk.0.attn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=373017760 bytes=20480
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[5120, 10240] encoding=q1_0 (41) member=0 offset=373038240 bytes=7372800
+  |   "blk.0.ffn_down.weight" rank=2 shape=[17408, 5120] encoding=q1_0 (41) member=0 offset=380411040 bytes=12533760
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[5120, 17408] encoding=q1_0 (41) member=0 offset=392944800 bytes=12533760
+  |   "blk.0.ffn_up.weight" rank=2 shape=[5120, 17408] encoding=q1_0 (41) member=0 offset=405478560 bytes=12533760
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=418012320 bytes=20480
+  |   "blk.0.ssm_a" rank=1 shape=[48] encoding=f32 (0) member=0 offset=418032800 bytes=192
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[5120, 48] encoding=q1_0 (41) member=0 offset=418032992 bytes=34560
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[5120, 48] encoding=q1_0 (41) member=0 offset=418067552 bytes=34560
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 10240] encoding=f32 (0) member=0 offset=418102112 bytes=163840
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[48] encoding=f32 (0) member=0 offset=418265952 bytes=192
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=418266144 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[6144, 5120] encoding=q1_0 (41) member=0 offset=418266656 bytes=4423680
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 39
+  | _gguf.tensor_count = 851
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 40
+  | general.name = Bonsai-27B
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 24
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 64
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 5120
+  | qwen35.feed_forward_length = 17408
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 6144
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 48
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.bos_token_id = 248044
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #355 | Hub #463] prism-ml/Bonsai-27B-gguf
+  URL                 : https://huggingface.co/prism-ml/Bonsai-27B-gguf
+  Revision            : f10afb355f104535e3e3e98cf7ab7795c72bd292
+  Downloads           : 121,732
+  GGUF Architecture   : qwen35
+  Quant / File        : Q1_0 | Bonsai-27B-Q1_0.gguf (1 part(s), 3.803 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : Qwen/Qwen3.6-27B
+  Category            : Kernel template selection (select-templates)
+  Unsupported Bucket  : select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  v2 Result           : unsupported (select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Bonsai-27B-Q1_0.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from Qwen/Qwen3.6-27B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: native Loom operation failed
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.embedding_encoding>: all_rejected
+  | select-templates cannot resolve template.apply against template family <loom_port.qwen.output_encoding>: all_rejected
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/355_prism-ml-Bonsai-27B-loom/source/checkpoint/Bonsai-27B-Q1_0.gguf"
+  | Tensors: 851 of 851
+  | Encodings: q1_0 (41): 498, f32 (0): 353
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[5120, 248320] encoding=q1_0 (41) member=0 offset=10992704 bytes=178790400
+  |   "output_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=189783104 bytes=20480
+  |   "token_embd.weight" rank=2 shape=[5120, 248320] encoding=q1_0 (41) member=0 offset=189803584 bytes=178790400
+  |   "blk.0.attn_gate.weight" rank=2 shape=[5120, 6144] encoding=q1_0 (41) member=0 offset=368593984 bytes=4423680
+  |   "blk.0.attn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=373017664 bytes=20480
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[5120, 10240] encoding=q1_0 (41) member=0 offset=373038144 bytes=7372800
+  |   "blk.0.ffn_down.weight" rank=2 shape=[17408, 5120] encoding=q1_0 (41) member=0 offset=380410944 bytes=12533760
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[5120, 17408] encoding=q1_0 (41) member=0 offset=392944704 bytes=12533760
+  |   "blk.0.ffn_up.weight" rank=2 shape=[5120, 17408] encoding=q1_0 (41) member=0 offset=405478464 bytes=12533760
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=418012224 bytes=20480
+  |   "blk.0.ssm_a" rank=1 shape=[48] encoding=f32 (0) member=0 offset=418032704 bytes=192
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[5120, 48] encoding=q1_0 (41) member=0 offset=418032896 bytes=34560
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[5120, 48] encoding=q1_0 (41) member=0 offset=418067456 bytes=34560
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 10240] encoding=f32 (0) member=0 offset=418102016 bytes=163840
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[48] encoding=f32 (0) member=0 offset=418265856 bytes=192
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=418266048 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[6144, 5120] encoding=q1_0 (41) member=0 offset=418266560 bytes=4423680
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 37
+  | _gguf.tensor_count = 851
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 40
+  | general.name = Bonsai-27B
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 24
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 64
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 5120
+  | qwen35.feed_forward_length = 17408
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 6144
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 48
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.bos_token_id = 248044
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>

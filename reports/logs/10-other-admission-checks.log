@@ -1,0 +1,813 @@
+==========================================================================================
+LOOM-PORT UNSUPPORTED DIAGNOSTIC LOGS — Other admission checks
+Category Slug : 10-other-admission-checks
+Models        : 10 checkpoints (1.40M downloads)
+Source Commit : 20cad5a (main, sweep scripts)
+loom-port     : 0.2.0.dev0 (nightly bbb57cc, --platform=amdgpu:gfx1151)
+Run Date      : 2026-12-15
+==========================================================================================
+
+------------------------------------------------------------------------------------------
+[Attempt #209 | Hub #265] Qwen/Qwen3-Embedding-0.6B-GGUF
+  URL                 : https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF
+  Revision            : 370f27d7550e0def9b39c1f16d3fbaa13aa67728
+  Downloads           : 274,244
+  GGUF Architecture   : qwen3
+  Quant / File        : Q8_0 | Qwen3-Embedding-0.6B-Q8_0.gguf (1 part(s), 0.639 GB)
+  Context Length / Cap: 32768 / 32768
+  External Tokenizer  : Qwen/Qwen3-0.6B-Base
+  Category            : Other admission checks
+  Unsupported Bucket  : unsupported architecture feature: qwen3.pooling_type
+  v2 Result           : unsupported (unsupported architecture feature: qwen3.pooling_type)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3-Embedding-0.6B-Q8_0.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=32768 --tokenizer=<tokenizer.json from Qwen/Qwen3-0.6B-Base>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported architecture feature: qwen3.pooling_type
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen3"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/209_Qwen-Qwen3-Embedding-0.6B-loom/source/checkpoint/Qwen3-Embedding-0.6B-Q8_0.gguf"
+  | Tensors: 310 of 310
+  | Encodings: q8_0 (8): 197, f32 (0): 113
+  | Global + blk.0 tensors (first 20):
+  |   "output_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=5945536 bytes=4096
+  |   "token_embd.weight" rank=2 shape=[1024, 151669] encoding=q8_0 (8) member=0 offset=5949632 bytes=165015872
+  |   "blk.0.attn_k.weight" rank=2 shape=[1024, 1024] encoding=q8_0 (8) member=0 offset=170965504 bytes=1114112
+  |   "blk.0.attn_k_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=172079616 bytes=512
+  |   "blk.0.attn_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=172080128 bytes=4096
+  |   "blk.0.attn_output.weight" rank=2 shape=[2048, 1024] encoding=q8_0 (8) member=0 offset=172084224 bytes=2228224
+  |   "blk.0.attn_q.weight" rank=2 shape=[1024, 2048] encoding=q8_0 (8) member=0 offset=174312448 bytes=2228224
+  |   "blk.0.attn_q_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=176540672 bytes=512
+  |   "blk.0.attn_v.weight" rank=2 shape=[1024, 1024] encoding=q8_0 (8) member=0 offset=176541184 bytes=1114112
+  |   "blk.0.ffn_down.weight" rank=2 shape=[3072, 1024] encoding=q8_0 (8) member=0 offset=177655296 bytes=3342336
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[1024, 3072] encoding=q8_0 (8) member=0 offset=180997632 bytes=3342336
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[1024] encoding=f32 (0) member=0 offset=184339968 bytes=4096
+  |   "blk.0.ffn_up.weight" rank=2 shape=[1024, 3072] encoding=q8_0 (8) member=0 offset=184344064 bytes=3342336
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 36
+  | _gguf.tensor_count = 310
+  | _gguf.version = 3
+  | general.architecture = qwen3
+  | general.file_type = 7
+  | general.name = Qwen3 Embedding 0.6b
+  | general.quantization_version = 2
+  | qwen3.attention.head_count = 16
+  | qwen3.attention.head_count_kv = 8
+  | qwen3.attention.key_length = 128
+  | qwen3.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen3.attention.value_length = 128
+  | qwen3.block_count = 28
+  | qwen3.context_length = 32768
+  | qwen3.embedding_length = 1024
+  | qwen3.feed_forward_length = 3072
+  | qwen3.pooling_type = 3
+  | qwen3.rope.freq_base = 1000000.0
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = True
+  | tokenizer.ggml.bos_token_id = 151643
+  | tokenizer.ggml.eos_token_id = 151643
+  | tokenizer.ggml.eot_token_id = 151645
+  | tokenizer.ggml.merges = <array[151387]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 151643
+  | tokenizer.ggml.pre = qwen2
+  | tokenizer.ggml.token_type = <array[151669]>
+  | tokenizer.ggml.tokens = <array[151669]>
+
+------------------------------------------------------------------------------------------
+[Attempt #267 | Hub #346] empero-ai/Qwythos-9B-v2-GGUF
+  URL                 : https://huggingface.co/empero-ai/Qwythos-9B-v2-GGUF
+  Revision            : 97c11b03687f194b300efbdb4760d9bc4021b759
+  Downloads           : 187,015
+  GGUF Architecture   : qwen35
+  Quant / File        : Q4_K_M | Qwythos-9B-v2-Q4_K_M.gguf (1 part(s), 5.736 GB)
+  Context Length / Cap: 1048576 / 40960
+  External Tokenizer  : empero-ai/Qwythos-9B-v2
+  Category            : Other admission checks
+  Unsupported Bucket  : inconsistent Qwen numerical or unsupported rotary facts
+  v2 Result           : unsupported (inconsistent Qwen numerical or unsupported rotary facts)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwythos-9B-v2-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from empero-ai/Qwythos-9B-v2>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: inconsistent Qwen numerical or unsupported rotary facts
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/267_empero-ai-Qwythos-9B-v2-loom/source/checkpoint/Qwythos-9B-v2-Q4_K_M.gguf"
+  | Tensors: 427 of 427
+  | Encodings: f32 (0): 177, q4_K (12): 145, q6_K (14): 57, q8_0 (8): 48
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[4096, 248320] encoding=q6_K (14) member=0 offset=10967808 bytes=834355200
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=845323008 bytes=16384
+  |   "token_embd.weight" rank=2 shape=[4096, 248320] encoding=q4_K (12) member=0 offset=845339392 bytes=572129280
+  |   "blk.0.attn_gate.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=1417468672 bytes=9437184
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=1426905856 bytes=16384
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[4096, 8192] encoding=q6_K (14) member=0 offset=1426922240 bytes=27525120
+  |   "blk.0.ffn_down.weight" rank=2 shape=[12288, 4096] encoding=q6_K (14) member=0 offset=1454447360 bytes=41287680
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 12288] encoding=q4_K (12) member=0 offset=1495735040 bytes=28311552
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 12288] encoding=q4_K (12) member=0 offset=1524046592 bytes=28311552
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=1552358144 bytes=16384
+  |   "blk.0.ssm_a" rank=1 shape=[32] encoding=f32 (0) member=0 offset=1552374528 bytes=128
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[4096, 32] encoding=q8_0 (8) member=0 offset=1552374656 bytes=139264
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[4096, 32] encoding=q8_0 (8) member=0 offset=1552513920 bytes=139264
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 8192] encoding=f32 (0) member=0 offset=1552653184 bytes=131072
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[32] encoding=f32 (0) member=0 offset=1552784256 bytes=128
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=1552784384 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[4096, 4096] encoding=q6_K (14) member=0 offset=1552784896 bytes=13762560
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 38
+  | _gguf.tensor_count = 427
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 15
+  | general.name = Qwythos-9B-v2
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 16
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 32
+  | qwen35.context_length = 1048576
+  | qwen35.embedding_length = 4096
+  | qwen35.feed_forward_length = 12288
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.rope.scaling.factor = 4.0
+  | qwen35.rope.scaling.original_context_length = 262144
+  | qwen35.rope.scaling.type = yarn
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 4096
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 32
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #287 | Hub #373] LiquidAI/LFM2.5-8B-A1B-GGUF
+  URL                 : https://huggingface.co/LiquidAI/LFM2.5-8B-A1B-GGUF
+  Revision            : 49c14831707011e64d70b2ebd8462ba08d608434
+  Downloads           : 169,427
+  GGUF Architecture   : lfm2moe
+  Quant / File        : Q4_K_M | LFM2.5-8B-A1B-Q4_K_M.gguf (1 part(s), 5.156 GB)
+  Context Length / Cap: 128000 / 40960
+  External Tokenizer  : LiquidAI/LFM2.5-8B-A1B
+  Category            : Other admission checks
+  Unsupported Bucket  : unsupported selected routing operation geometry
+  v2 Result           : unsupported (unsupported selected routing operation geometry)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=LFM2.5-8B-A1B-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from LiquidAI/LFM2.5-8B-A1B>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported selected routing operation geometry
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "lfm2moe"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/287_LiquidAI-LFM2.5-8B-A1B-loom/source/checkpoint/LFM2.5-8B-A1B-Q4_K_M.gguf"
+  | Tensors: 256 of 256
+  | Encodings: f32 (0): 123, q4_K (12): 118, q6_K (14): 15
+  | Global + blk.0 tensors (first 20):
+  |   "token_embd.weight" rank=2 shape=[2048, 128000] encoding=q6_K (14) member=0 offset=8238560 bytes=215040000
+  |   "token_embd_norm.weight" rank=1 shape=[2048] encoding=f32 (0) member=0 offset=223278560 bytes=8192
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2048] encoding=f32 (0) member=0 offset=223286752 bytes=8192
+  |   "blk.0.ffn_down.weight" rank=2 shape=[7168, 2048] encoding=q6_K (14) member=0 offset=223294944 bytes=12042240
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[2048, 7168] encoding=q4_K (12) member=0 offset=235337184 bytes=8257536
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[2048] encoding=f32 (0) member=0 offset=243594720 bytes=8192
+  |   "blk.0.ffn_up.weight" rank=2 shape=[2048, 7168] encoding=q4_K (12) member=0 offset=243602912 bytes=8257536
+  |   "blk.0.shortconv.conv.weight" rank=2 shape=[3, 2048] encoding=f32 (0) member=0 offset=251860448 bytes=24576
+  |   "blk.0.shortconv.in_proj.weight" rank=2 shape=[2048, 6144] encoding=q4_K (12) member=0 offset=251885024 bytes=7077888
+  |   "blk.0.shortconv.out_proj.weight" rank=2 shape=[2048, 2048] encoding=q4_K (12) member=0 offset=258962912 bytes=2359296
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 39
+  | _gguf.tensor_count = 256
+  | _gguf.version = 3
+  | general.architecture = lfm2moe
+  | general.file_type = 15
+  | general.name = Feb5E04Da4910Dd56D33F0Cd03747Ff298C1E801
+  | general.quantization_version = 2
+  | lfm2moe.attention.head_count = 32
+  | lfm2moe.attention.head_count_kv = <array[24]>
+  | lfm2moe.attention.layer_norm_rms_epsilon = 9.999999747378752e-06
+  | lfm2moe.block_count = 24
+  | lfm2moe.context_length = 128000
+  | lfm2moe.embedding_length = 2048
+  | lfm2moe.expert_count = 32
+  | lfm2moe.expert_feed_forward_length = 1792
+  | lfm2moe.expert_gating_func = 2
+  | lfm2moe.expert_used_count = 4
+  | lfm2moe.feed_forward_length = 7168
+  | lfm2moe.leading_dense_block_count = 2
+  | lfm2moe.rope.freq_base = 5000000.0
+  | lfm2moe.shortconv.l_cache = 3
+  | lfm2moe.vocab_size = 128000
+  | tokenizer.ggml.bos_token_id = 124894
+  | tokenizer.ggml.eos_token_id = 124900
+  | tokenizer.ggml.merges = <array[293320]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 124893
+  | tokenizer.ggml.pre = lfm2
+  | tokenizer.ggml.token_type = <array[128000]>
+  | tokenizer.ggml.tokens = <array[128000]>
+
+------------------------------------------------------------------------------------------
+[Attempt #305 | Hub #397] banyohavlusu23/Qwen4-35B-A3B-Fable-5-Coding-Distilled-GGUF
+  URL                 : https://huggingface.co/banyohavlusu23/Qwen4-35B-A3B-Fable-5-Coding-Distilled-GGUF
+  Revision            : d08636e859248c83d79e0e66c6d08d1d73f89e2f
+  Downloads           : 150,442
+  GGUF Architecture   : qwen4exp
+  Quant / File        : Q4_K_M | Qwen4-35B-A3B-Fable-5-Coding-Distilled-GGUF-Q4_K_M.gguf (1 part(s), 21.998 GB)
+  Context Length / Cap: 1048576 / 40960
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Other admission checks
+  Unsupported Bucket  : PLE physical table does not contain every logical hash row
+  v2 Result           : not in v2 sweep
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen4-35B-A3B-Fable-5-Coding-Distilled-GGUF-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: PLE physical table does not contain every logical hash row
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen4exp"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/305_banyohavlusu23-Qwen4-35B-A3B-Fable-5-Coding-Distilled-loom/source/checkpoint/Qwen4-35B-A3B-Fable-5-Coding-Distilled-GGUF-Q4_K_M.gguf"
+  | Tensors: 911 of 911
+  | Encodings: q4_K (12): 468, f32 (0): 335, q6_K (14): 85, bf16 (30): 22, f16 (1): 1
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[2048, 248320] encoding=q6_K (14) member=0 offset=11006432 bytes=417177600
+  |   "output_hc_down.weight" rank=2 shape=[8192, 256] encoding=q4_K (12) member=0 offset=428184032 bytes=1179648
+  |   "output_hc_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=429363680 bytes=32768
+  |   "output_hc_up.weight" rank=2 shape=[256, 8192] encoding=q4_K (12) member=0 offset=429396448 bytes=1179648
+  |   "token_embd.weight" rank=2 shape=[2048, 248320] encoding=q4_K (12) member=0 offset=430576096 bytes=286064640
+  |   "blk.0.attn_qkv_gate.weight" rank=2 shape=[2048, 12288] encoding=q6_K (14) member=0 offset=716640736 bytes=20643840
+  |   "blk.0.ffn_down_exps.weight" rank=3 shape=[512, 2048, 256] encoding=q6_K (14) member=0 offset=737284576 bytes=220200960
+  |   "blk.0.ffn_down_shexp.weight" rank=2 shape=[512, 2048] encoding=q6_K (14) member=0 offset=957485536 bytes=860160
+  |   "blk.0.ffn_gate_exps.weight" rank=3 shape=[2048, 512, 256] encoding=q4_K (12) member=0 offset=958345696 bytes=150994944
+  |   "blk.0.ffn_gate_inp.weight" rank=2 shape=[2048, 256] encoding=f32 (0) member=0 offset=1109340640 bytes=2097152
+  |   "blk.0.ffn_gate_inp_shexp.weight" rank=1 shape=[2048] encoding=f32 (0) member=0 offset=1111437792 bytes=8192
+  |   "blk.0.ffn_gate_shexp.weight" rank=2 shape=[2048, 512] encoding=q4_K (12) member=0 offset=1111445984 bytes=589824
+  |   "blk.0.ffn_up_exps.weight" rank=3 shape=[2048, 512, 256] encoding=q4_K (12) member=0 offset=1112035808 bytes=150994944
+  |   "blk.0.ffn_up_shexp.weight" rank=2 shape=[2048, 512] encoding=q4_K (12) member=0 offset=1263030752 bytes=589824
+  |   "blk.0.hc_attn_down_inject.weight" rank=2 shape=[8192, 260] encoding=q4_K (12) member=0 offset=1263620576 bytes=1198080
+  |   "blk.0.hc_attn_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=1264818656 bytes=32768
+  |   "blk.0.hc_attn_up.weight" rank=2 shape=[256, 8192] encoding=q4_K (12) member=0 offset=1264851424 bytes=1179648
+  |   "blk.0.hc_ffn_down_inject.weight" rank=2 shape=[8192, 260] encoding=q6_K (14) member=0 offset=1266031072 bytes=1747200
+  |   "blk.0.hc_ffn_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=1267778272 bytes=32768
+  |   "blk.0.hc_ffn_up.weight" rank=2 shape=[256, 8192] encoding=q4_K (12) member=0 offset=1267811040 bytes=1179648
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 61
+  | _gguf.tensor_count = 911
+  | _gguf.version = 3
+  | general.architecture = qwen4exp
+  | general.file_type = 15
+  | general.name = Merged_Bf16
+  | general.quantization_version = 2
+  | qwen4exp.attention.compress_ratios = <array[41]>
+  | qwen4exp.attention.head_count = 16
+  | qwen4exp.attention.head_count_kv = 2
+  | qwen4exp.attention.indexer.head_count = 4
+  | qwen4exp.attention.indexer.key_length = 128
+  | qwen4exp.attention.indexer.top_k = 2048
+  | qwen4exp.attention.key_length = 256
+  | qwen4exp.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen4exp.attention.recurrent_layers = <array[41]>
+  | qwen4exp.attention.value_length = 256
+  | qwen4exp.block_count = 41
+  | qwen4exp.context_length = 1048576
+  | qwen4exp.embedding_length = 2048
+  | qwen4exp.embedding_length_per_layer_input = 128
+  | qwen4exp.expert_count = 256
+  | qwen4exp.expert_feed_forward_length = 512
+  | qwen4exp.expert_shared_feed_forward_length = 512
+  | qwen4exp.expert_used_count = 8
+  | qwen4exp.full_attention_interval = 4
+  | qwen4exp.hyper_connection.count = 4
+  | qwen4exp.hyper_connection.low_rank = 256
+  | qwen4exp.nextn_predict_layers = 1
+  | qwen4exp.ple.conv_kernel = 4
+  | qwen4exp.ple.eos_token_id = 248044
+  | qwen4exp.ple.head_offsets = [0, 10000019, 20000098, 30000201, 40000322, 50000461, 60000602, 70000771, 80000960, 90001183, 100001412, 110001659, 120001912, 130002173, 140002444, 150002747]
+  | qwen4exp.ple.head_vocab_sizes = [10000019, 10000079, 10000103, 10000121, 10000139, 10000141, 10000169, 10000189, 10000223, 10000229, 10000247, 10000253, 10000261, 10000271, 10000303, 10000339]
+  | qwen4exp.ple.heads_per_ngram = 8
+  | qwen4exp.ple.image_token_id = 248056
+  | qwen4exp.ple.layer_multipliers = [23703573157769, 20109073645365, 8052911324071]
+  | qwen4exp.ple.layers = [1]
+  | qwen4exp.ple.ngram_size = 3
+  | qwen4exp.rope.dimension_count = 64
+  | qwen4exp.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen4exp.rope.freq_base = 10000000.0
+  | qwen4exp.ssm.conv_kernel = 4
+  | qwen4exp.ssm.group_count = 16
+  | qwen4exp.ssm.inner_size = 4096
+  | qwen4exp.ssm.state_size = 128
+
+------------------------------------------------------------------------------------------
+[Attempt #324 | Hub #424] DavidAU/Qwen3.6-40B-Claude-4.6-Opus-Deckard-Heretic-Uncensored-Thinking-NEO-CODE-Di-IMatrix-MAX-GGUF
+  URL                 : https://huggingface.co/DavidAU/Qwen3.6-40B-Claude-4.6-Opus-Deckard-Heretic-Uncensored-Thinking-NEO-CODE-Di-IMatrix-MAX-GGUF
+  Revision            : 55e8e0c9ac4376539f3ab91c16f53db4e3a6f2b4
+  Downloads           : 139,741
+  GGUF Architecture   : qwen35
+  Quant / File        : Q4_K_M | Qwen3.6-40B-Deck-Opus-NEO-CODE-HERE-2T-OT-Q4_K_M.gguf (1 part(s), 24.254 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : DavidAU/Qwen3.6-40B-Claude-4.6-Opus-Deckard-Heretic-Uncensored-Thinking
+  Category            : Other admission checks
+  Unsupported Bucket  : Qwen configuration requires supported layer identities and SSM facts
+  v2 Result           : unsupported (Qwen configuration requires supported layer identities and SSM facts)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3.6-40B-Deck-Opus-NEO-CODE-HERE-2T-OT-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from DavidAU/Qwen3.6-40B-Claude-4.6-Opus-Deckard-Heretic-Uncensored-Thinking>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: Qwen configuration requires supported layer identities and SSM facts
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/324_DavidAU-Qwen3.6-40B-Claude-4.6-Opus-Deckard-Heretic-Uncensored-Thinking-NEO-CODE-Di-IMatrix-MAX-loom/source/checkpoint/Qwen3.6-40B-Deck-Opus-NEO-CODE-HERE-2T-OT-Q4_K_M.gguf"
+  | Tensors: 1275 of 1275
+  | Encodings: f32 (0): 529, q4_K (12): 505, q6_K (14): 240, q8_0 (8): 1
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[5120, 248320] encoding=q8_0 (8) member=0 offset=11018272 bytes=1350860800
+  |   "output_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1361879072 bytes=20480
+  |   "token_embd.weight" rank=2 shape=[5120, 248320] encoding=q4_K (12) member=0 offset=1361899552 bytes=715161600
+  |   "blk.0.attn_gate.weight" rank=2 shape=[5120, 6144] encoding=q4_K (12) member=0 offset=2077061152 bytes=17694720
+  |   "blk.0.attn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=2094755872 bytes=20480
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[5120, 10240] encoding=q6_K (14) member=0 offset=2094776352 bytes=43008000
+  |   "blk.0.ffn_down.weight" rank=2 shape=[17408, 5120] encoding=q6_K (14) member=0 offset=2137784352 bytes=73113600
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[5120, 17408] encoding=q4_K (12) member=0 offset=2210897952 bytes=50135040
+  |   "blk.0.ffn_up.weight" rank=2 shape=[5120, 17408] encoding=q4_K (12) member=0 offset=2261032992 bytes=50135040
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=2311168032 bytes=20480
+  |   "blk.0.ssm_a" rank=1 shape=[48] encoding=f32 (0) member=0 offset=2311188512 bytes=192
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[5120, 48] encoding=q6_K (14) member=0 offset=2311188704 bytes=201600
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[5120, 48] encoding=q6_K (14) member=0 offset=2311390304 bytes=201600
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 10240] encoding=f32 (0) member=0 offset=2311591904 bytes=163840
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[48] encoding=f32 (0) member=0 offset=2311755744 bytes=192
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=2311755936 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[6144, 5120] encoding=q4_K (12) member=0 offset=2311756448 bytes=17694720
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 43
+  | _gguf.tensor_count = 1275
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 15
+  | general.name = Qwen3.6 Vl 40B Deckard Uncensored ClaudeOpus250x
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 24
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 96
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 5120
+  | qwen35.feed_forward_length = 17408
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 6144
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 48
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.bos_token_id = 248044
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #390 | Hub #513] Jimesarrice/Qwen4-35B-A3B-Uncensored-AD-Strata-IQ4_XS-HF
+  URL                 : https://huggingface.co/Jimesarrice/Qwen4-35B-A3B-Uncensored-AD-Strata-IQ4_XS-HF
+  Revision            : 74973e3b2c10c51e316282195933a764109158d6
+  Downloads           : 105,698
+  GGUF Architecture   : qwen4exp
+  Quant / File        : IQ4_XS | strata/trunk40-Uncensored-AD-IQ4_XS.gguf (1 part(s), 21.715 GB)
+  Context Length / Cap: 1048576 / 40960
+  External Tokenizer  : none (embedded GGUF)
+  Category            : Other admission checks
+  Unsupported Bucket  : PLE physical table does not contain every logical hash row
+  v2 Result           : unsupported (PLE physical table does not contain every logical hash row)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=strata/trunk40-Uncensored-AD-IQ4_XS.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: PLE physical table does not contain every logical hash row
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen4exp"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/390_Jimesarrice-Qwen4-35B-A3B-Uncensored-AD-Strata-IQ4_XS-HF-loom/source/checkpoint/strata/trunk40-Uncensored-AD-IQ4_XS.gguf"
+  | Tensors: 1021 of 1021
+  | Encodings: q8_0 (8): 556, f32 (0): 324, iq4_XS (23): 60, q5_K (13): 30, q4_K (12): 30, bf16 (30): 21
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[2048, 248320] encoding=q8_0 (8) member=0 offset=11012928 bytes=540344320
+  |   "output_hc_down.weight" rank=2 shape=[8192, 256] encoding=q8_0 (8) member=0 offset=551357248 bytes=2228224
+  |   "output_hc_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=553585472 bytes=32768
+  |   "output_hc_up.weight" rank=2 shape=[256, 8192] encoding=q8_0 (8) member=0 offset=553618240 bytes=2228224
+  |   "token_embd.weight" rank=2 shape=[2048, 248320] encoding=q8_0 (8) member=0 offset=555846464 bytes=540344320
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[2048, 8192] encoding=q8_0 (8) member=0 offset=1096190784 bytes=17825792
+  |   "blk.0.attn_gate.weight" rank=2 shape=[2048, 4096] encoding=q8_0 (8) member=0 offset=1114016576 bytes=8912896
+  |   "blk.0.ffn_down_exps.weight" rank=3 shape=[512, 2048, 256] encoding=q5_K (13) member=0 offset=1122929472 bytes=184549376
+  |   "blk.0.ffn_down_shexp.weight" rank=2 shape=[512, 2048] encoding=q8_0 (8) member=0 offset=1307478848 bytes=1114112
+  |   "blk.0.ffn_gate_exps.weight" rank=3 shape=[2048, 512, 256] encoding=q5_K (13) member=0 offset=1308592960 bytes=184549376
+  |   "blk.0.ffn_gate_inp.weight" rank=2 shape=[2048, 256] encoding=f32 (0) member=0 offset=1493142336 bytes=2097152
+  |   "blk.0.ffn_gate_inp_shexp.weight" rank=1 shape=[2048] encoding=f32 (0) member=0 offset=1495239488 bytes=8192
+  |   "blk.0.ffn_gate_shexp.weight" rank=2 shape=[2048, 512] encoding=q8_0 (8) member=0 offset=1495247680 bytes=1114112
+  |   "blk.0.ffn_up_exps.weight" rank=3 shape=[2048, 512, 256] encoding=q5_K (13) member=0 offset=1496361792 bytes=184549376
+  |   "blk.0.ffn_up_shexp.weight" rank=2 shape=[2048, 512] encoding=q8_0 (8) member=0 offset=1680911168 bytes=1114112
+  |   "blk.0.hc_attn_down.weight" rank=2 shape=[8192, 256] encoding=q8_0 (8) member=0 offset=1682025280 bytes=2228224
+  |   "blk.0.hc_attn_inject.weight" rank=2 shape=[8192, 4] encoding=q8_0 (8) member=0 offset=1684253504 bytes=34816
+  |   "blk.0.hc_attn_norm.weight" rank=1 shape=[8192] encoding=f32 (0) member=0 offset=1684288320 bytes=32768
+  |   "blk.0.hc_attn_up.weight" rank=2 shape=[256, 8192] encoding=q8_0 (8) member=0 offset=1684321088 bytes=2228224
+  |   "blk.0.hc_ffn_down.weight" rank=2 shape=[8192, 256] encoding=q8_0 (8) member=0 offset=1686549312 bytes=2228224
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 65
+  | _gguf.tensor_count = 1021
+  | _gguf.version = 3
+  | general.architecture = qwen4exp
+  | general.file_type = 30
+  | general.name = Qwen4-35B-A3B-Uncensored
+  | general.quantization_version = 2
+  | qwen4exp.attention.compress_ratios = <array[40]>
+  | qwen4exp.attention.head_count = 16
+  | qwen4exp.attention.head_count_kv = 2
+  | qwen4exp.attention.indexer.head_count = 4
+  | qwen4exp.attention.indexer.key_length = 128
+  | qwen4exp.attention.indexer.top_k = 2048
+  | qwen4exp.attention.key_length = 256
+  | qwen4exp.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen4exp.attention.recurrent_layers = <array[40]>
+  | qwen4exp.attention.value_length = 256
+  | qwen4exp.block_count = 40
+  | qwen4exp.context_length = 1048576
+  | qwen4exp.embedding_length = 2048
+  | qwen4exp.embedding_length_per_layer_input = 128
+  | qwen4exp.expert_count = 256
+  | qwen4exp.expert_feed_forward_length = 512
+  | qwen4exp.expert_shared_feed_forward_length = 512
+  | qwen4exp.expert_used_count = 8
+  | qwen4exp.full_attention_interval = 4
+  | qwen4exp.hyper_connection.count = 4
+  | qwen4exp.hyper_connection.low_rank = 256
+  | qwen4exp.ple.conv_kernel = 4
+  | qwen4exp.ple.eos_token_id = 248044
+  | qwen4exp.ple.head_offsets = [0, 10000019, 20000098, 30000201, 40000322, 50000461, 60000602, 70000771, 80000960, 90001183, 100001412, 110001659, 120001912, 130002173, 140002444, 150002747]
+  | qwen4exp.ple.head_vocab_sizes = [10000019, 10000079, 10000103, 10000121, 10000139, 10000141, 10000169, 10000189, 10000223, 10000229, 10000247, 10000253, 10000261, 10000271, 10000303, 10000339]
+  | qwen4exp.ple.heads_per_ngram = 8
+  | qwen4exp.ple.image_token_id = 248056
+  | qwen4exp.ple.layer_multipliers = [23703573157769, 20109073645365, 8052911324071]
+  | qwen4exp.ple.layers = [1]
+  | qwen4exp.ple.ngram_size = 3
+  | qwen4exp.rope.dimension_count = 64
+  | qwen4exp.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen4exp.rope.freq_base = 10000000.0
+  | qwen4exp.ssm.conv_kernel = 4
+  | qwen4exp.ssm.group_count = 16
+  | qwen4exp.ssm.inner_size = 4096
+  | qwen4exp.ssm.state_size = 128
+  | qwen4exp.ssm.time_step_rank = 32
+
+------------------------------------------------------------------------------------------
+[Attempt #412 | Hub #540] empero-ai/Qwythos-9B-Claude-Mythos-5-1M-GGUF
+  URL                 : https://huggingface.co/empero-ai/Qwythos-9B-Claude-Mythos-5-1M-GGUF
+  Revision            : 5cebd89dd078b033c26988248740ddadf40f2fbd
+  Downloads           : 97,136
+  GGUF Architecture   : qwen35
+  Quant / File        : Q4_K_M | Qwythos-9B-Claude-Mythos-5-1M-Q4_K_M.gguf (1 part(s), 5.629 GB)
+  Context Length / Cap: 1048576 / 40960
+  External Tokenizer  : empero-ai/Qwythos-9B-Claude-Mythos-5-1M
+  Category            : Other admission checks
+  Unsupported Bucket  : inconsistent Qwen numerical or unsupported rotary facts
+  v2 Result           : unsupported (inconsistent Qwen numerical or unsupported rotary facts)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwythos-9B-Claude-Mythos-5-1M-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from empero-ai/Qwythos-9B-Claude-Mythos-5-1M>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: inconsistent Qwen numerical or unsupported rotary facts
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/412_empero-ai-Qwythos-9B-Claude-Mythos-5-1M-loom/source/checkpoint/Qwythos-9B-Claude-Mythos-5-1M-Q4_K_M.gguf"
+  | Tensors: 427 of 427
+  | Encodings: q4_K (12): 217, f32 (0): 177, q6_K (14): 33
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[4096, 248320] encoding=q6_K (14) member=0 offset=10967712 bytes=834355200
+  |   "output_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=845322912 bytes=16384
+  |   "token_embd.weight" rank=2 shape=[4096, 248320] encoding=q4_K (12) member=0 offset=845339296 bytes=572129280
+  |   "blk.0.attn_gate.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=1417468576 bytes=9437184
+  |   "blk.0.attn_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=1426905760 bytes=16384
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[4096, 8192] encoding=q6_K (14) member=0 offset=1426922144 bytes=27525120
+  |   "blk.0.ffn_down.weight" rank=2 shape=[12288, 4096] encoding=q6_K (14) member=0 offset=1454447264 bytes=41287680
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[4096, 12288] encoding=q4_K (12) member=0 offset=1495734944 bytes=28311552
+  |   "blk.0.ffn_up.weight" rank=2 shape=[4096, 12288] encoding=q4_K (12) member=0 offset=1524046496 bytes=28311552
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[4096] encoding=f32 (0) member=0 offset=1552358048 bytes=16384
+  |   "blk.0.ssm_a" rank=1 shape=[32] encoding=f32 (0) member=0 offset=1552374432 bytes=128
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[4096, 32] encoding=q4_K (12) member=0 offset=1552374560 bytes=73728
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[4096, 32] encoding=q4_K (12) member=0 offset=1552448288 bytes=73728
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 8192] encoding=f32 (0) member=0 offset=1552522016 bytes=131072
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[32] encoding=f32 (0) member=0 offset=1552653088 bytes=128
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=1552653216 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[4096, 4096] encoding=q4_K (12) member=0 offset=1552653728 bytes=9437184
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 35
+  | _gguf.tensor_count = 427
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 15
+  | general.name = Qwythos 9B Claude Mythos 5 1M
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 16
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 32
+  | qwen35.context_length = 1048576
+  | qwen35.embedding_length = 4096
+  | qwen35.feed_forward_length = 12288
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.rope.scaling.factor = 4.0
+  | qwen35.rope.scaling.original_context_length = 262144
+  | qwen35.rope.scaling.type = yarn
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 4096
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 32
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
+
+------------------------------------------------------------------------------------------
+[Attempt #421 | Hub #552] KBlueLeaf/TIPO-v2.1-1B-A200M
+  URL                 : https://huggingface.co/KBlueLeaf/TIPO-v2.1-1B-A200M
+  Revision            : f5a318524a4ab30cdbbf51816cf406170f454e65
+  Downloads           : 94,027
+  GGUF Architecture   : dots1
+  Quant / File        : Q8_0 | gguf/TIPO-v2.1-1B-A200M-Q8_0.gguf (1 part(s), 1.073 GB)
+  Context Length / Cap: 4096 / 4096
+  External Tokenizer  : KBlueLeaf/TIPO-v2.1-1B-A200M
+  Category            : Other admission checks
+  Unsupported Bucket  : unsupported decoder routing policy
+  v2 Result           : unsupported (unsupported decoder routing policy)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=gguf/TIPO-v2.1-1B-A200M-Q8_0.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=4096 --tokenizer=<tokenizer.json from KBlueLeaf/TIPO-v2.1-1B-A200M>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported decoder routing policy
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "dots1"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/421_KBlueLeaf-TIPO-v2.1-1B-A200M-loom/source/checkpoint/gguf/TIPO-v2.1-1B-A200M-Q8_0.gguf"
+  | Tensors: 254 of 254
+  | Encodings: q8_0 (8): 159, f32 (0): 80, f16 (1): 15
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[768, 65536] encoding=q8_0 (8) member=0 offset=2494144 bytes=53477376
+  |   "output_norm.weight" rank=1 shape=[768] encoding=f32 (0) member=0 offset=55971520 bytes=3072
+  |   "token_embd.weight" rank=2 shape=[768, 65536] encoding=q8_0 (8) member=0 offset=55974592 bytes=53477376
+  |   "blk.0.attn_k.weight" rank=2 shape=[768, 768] encoding=q8_0 (8) member=0 offset=109451968 bytes=626688
+  |   "blk.0.attn_k_norm.weight" rank=1 shape=[64] encoding=f32 (0) member=0 offset=110078656 bytes=256
+  |   "blk.0.attn_norm.weight" rank=1 shape=[768] encoding=f32 (0) member=0 offset=110078912 bytes=3072
+  |   "blk.0.attn_output.weight" rank=2 shape=[768, 768] encoding=q8_0 (8) member=0 offset=110081984 bytes=626688
+  |   "blk.0.attn_q.weight" rank=2 shape=[768, 768] encoding=q8_0 (8) member=0 offset=110708672 bytes=626688
+  |   "blk.0.attn_q_norm.weight" rank=1 shape=[64] encoding=f32 (0) member=0 offset=111335360 bytes=256
+  |   "blk.0.attn_v.weight" rank=2 shape=[768, 768] encoding=q8_0 (8) member=0 offset=111335616 bytes=626688
+  |   "blk.0.ffn_down.weight" rank=2 shape=[2048, 768] encoding=q8_0 (8) member=0 offset=111962304 bytes=1671168
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[768, 2048] encoding=q8_0 (8) member=0 offset=113633472 bytes=1671168
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[768] encoding=f32 (0) member=0 offset=115304640 bytes=3072
+  |   "blk.0.ffn_up.weight" rank=2 shape=[768, 2048] encoding=q8_0 (8) member=0 offset=115307712 bytes=1671168
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 34
+  | _gguf.tensor_count = 254
+  | _gguf.version = 3
+  | dots1.attention.head_count = 12
+  | dots1.attention.head_count_kv = 12
+  | dots1.attention.key_length = 64
+  | dots1.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | dots1.attention.value_length = 64
+  | dots1.block_count = 16
+  | dots1.context_length = 4096
+  | dots1.embedding_length = 768
+  | dots1.expert_count = 64
+  | dots1.expert_feed_forward_length = 384
+  | dots1.expert_gating_func = 2
+  | dots1.expert_shared_count = 1
+  | dots1.expert_used_count = 8
+  | dots1.expert_weights_norm = True
+  | dots1.expert_weights_scale = 1.0
+  | dots1.feed_forward_length = 2048
+  | dots1.leading_dense_block_count = 1
+  | dots1.rope.dimension_count = 64
+  | dots1.rope.freq_base = 100000.0
+  | dots1.vocab_size = 65536
+  | general.architecture = dots1
+  | general.file_type = 7
+  | general.quantization_version = 2
+  | tokenizer.ggml.add_bos_token = True
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 64000
+  | tokenizer.ggml.eos_token_id = 64001
+  | tokenizer.ggml.merges = <array[63741]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 64002
+  | tokenizer.ggml.pre = default
+  | tokenizer.ggml.token_type = <array[65536]>
+  | tokenizer.ggml.tokens = <array[65536]>
+  | tokenizer.ggml.unknown_token_id = 64003
+
+------------------------------------------------------------------------------------------
+[Attempt #428 | Hub #565] Qwen/Qwen3-Embedding-4B-GGUF
+  URL                 : https://huggingface.co/Qwen/Qwen3-Embedding-4B-GGUF
+  Revision            : f4602530db1d980e16da9d7d3a70294cf5c190be
+  Downloads           : 90,405
+  GGUF Architecture   : qwen3
+  Quant / File        : Q4_K_M | Qwen3-Embedding-4B-Q4_K_M.gguf (1 part(s), 2.497 GB)
+  Context Length / Cap: 40960 / 40960
+  External Tokenizer  : Qwen/Qwen3-4B-Base
+  Category            : Other admission checks
+  Unsupported Bucket  : unsupported architecture feature: qwen3.pooling_type
+  v2 Result           : unsupported (unsupported architecture feature: qwen3.pooling_type)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3-Embedding-4B-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from Qwen/Qwen3-4B-Base>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported architecture feature: qwen3.pooling_type
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen3"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/428_Qwen-Qwen3-Embedding-4B-loom/source/checkpoint/Qwen3-Embedding-4B-Q4_K_M.gguf"
+  | Tensors: 398 of 398
+  | Encodings: q4_K (12): 216, f32 (0): 145, q6_K (14): 37
+  | Global + blk.0 tensors (first 20):
+  |   "output_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=5948960 bytes=10240
+  |   "token_embd.weight" rank=2 shape=[2560, 151665] encoding=q6_K (14) member=0 offset=5959200 bytes=318496500
+  |   "blk.0.attn_k.weight" rank=2 shape=[2560, 1024] encoding=q4_K (12) member=0 offset=324455712 bytes=1474560
+  |   "blk.0.attn_k_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=325930272 bytes=512
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=325930784 bytes=10240
+  |   "blk.0.attn_output.weight" rank=2 shape=[4096, 2560] encoding=q4_K (12) member=0 offset=325941024 bytes=5898240
+  |   "blk.0.attn_q.weight" rank=2 shape=[2560, 4096] encoding=q4_K (12) member=0 offset=331839264 bytes=5898240
+  |   "blk.0.attn_q_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=337737504 bytes=512
+  |   "blk.0.attn_v.weight" rank=2 shape=[2560, 1024] encoding=q6_K (14) member=0 offset=337738016 bytes=2150400
+  |   "blk.0.ffn_down.weight" rank=2 shape=[9728, 2560] encoding=q6_K (14) member=0 offset=339888416 bytes=20428800
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[2560, 9728] encoding=q4_K (12) member=0 offset=360317216 bytes=14008320
+  |   "blk.0.ffn_norm.weight" rank=1 shape=[2560] encoding=f32 (0) member=0 offset=374325536 bytes=10240
+  |   "blk.0.ffn_up.weight" rank=2 shape=[2560, 9728] encoding=q4_K (12) member=0 offset=374335776 bytes=14008320
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 36
+  | _gguf.tensor_count = 398
+  | _gguf.version = 3
+  | general.architecture = qwen3
+  | general.file_type = 15
+  | general.name = Qwen3 Embedding 4B
+  | general.quantization_version = 2
+  | qwen3.attention.head_count = 32
+  | qwen3.attention.head_count_kv = 8
+  | qwen3.attention.key_length = 128
+  | qwen3.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen3.attention.value_length = 128
+  | qwen3.block_count = 36
+  | qwen3.context_length = 40960
+  | qwen3.embedding_length = 2560
+  | qwen3.feed_forward_length = 9728
+  | qwen3.pooling_type = 3
+  | qwen3.rope.freq_base = 1000000.0
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = True
+  | tokenizer.ggml.bos_token_id = 151643
+  | tokenizer.ggml.eos_token_id = 151643
+  | tokenizer.ggml.eot_token_id = 151645
+  | tokenizer.ggml.merges = <array[151387]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.padding_token_id = 151643
+  | tokenizer.ggml.pre = qwen2
+  | tokenizer.ggml.token_type = <array[151665]>
+  | tokenizer.ggml.tokens = <array[151665]>
+
+------------------------------------------------------------------------------------------
+[Attempt #430 | Hub #568] DavidAU/Qwen3.8-40B-Ultimate-Heretic-Uncensored-Turbo-Brilliance-2.0-50x-NEO-GGUF
+  URL                 : https://huggingface.co/DavidAU/Qwen3.8-40B-Ultimate-Heretic-Uncensored-Turbo-Brilliance-2.0-50x-NEO-GGUF
+  Revision            : 44fee9c6c76f4d69864eddb05ecb35c3abd743ff
+  Downloads           : 90,067
+  GGUF Architecture   : qwen35
+  Quant / File        : Q8_0 | Qwen3.8-40B-Ultimate-Heretic-Uncn-Turbo-Brilli-50x-AGI-NEO-Q8_0.gguf (1 part(s), 41.538 GB)
+  Context Length / Cap: 262144 / 40960
+  External Tokenizer  : DavidAU/Qwen3.8-40B-Ultimate-Heretic-Uncensored
+  Category            : Other admission checks
+  Unsupported Bucket  : Qwen configuration requires supported layer identities and SSM facts
+  v2 Result           : unsupported (Qwen configuration requires supported layer identities and SSM facts)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Qwen3.8-40B-Ultimate-Heretic-Uncn-Turbo-Brilli-50x-AGI-NEO-Q8_0.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from DavidAU/Qwen3.8-40B-Ultimate-Heretic-Uncensored>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: Qwen configuration requires supported layer identities and SSM facts
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "qwen35"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/430_DavidAU-Qwen3.8-40B-Ultimate-Heretic-Uncensored-Turbo-Brilliance-2.0-50x-NEO-loom/source/checkpoint/Qwen3.8-40B-Ultimate-Heretic-Uncn-Turbo-Brilli-50x-AGI-NEO-Q8_0.gguf"
+  | Tensors: 1275 of 1275
+  | Encodings: q8_0 (8): 746, f32 (0): 529
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[5120, 248320] encoding=q8_0 (8) member=0 offset=11258880 bytes=1350860800
+  |   "output_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=1362119680 bytes=20480
+  |   "token_embd.weight" rank=2 shape=[5120, 248320] encoding=q8_0 (8) member=0 offset=1362140160 bytes=1350860800
+  |   "blk.0.attn_gate.weight" rank=2 shape=[5120, 6144] encoding=q8_0 (8) member=0 offset=2713000960 bytes=33423360
+  |   "blk.0.attn_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=2746424320 bytes=20480
+  |   "blk.0.attn_qkv.weight" rank=2 shape=[5120, 10240] encoding=q8_0 (8) member=0 offset=2746444800 bytes=55705600
+  |   "blk.0.ffn_down.weight" rank=2 shape=[17408, 5120] encoding=q8_0 (8) member=0 offset=2802150400 bytes=94699520
+  |   "blk.0.ffn_gate.weight" rank=2 shape=[5120, 17408] encoding=q8_0 (8) member=0 offset=2896849920 bytes=94699520
+  |   "blk.0.ffn_up.weight" rank=2 shape=[5120, 17408] encoding=q8_0 (8) member=0 offset=2991549440 bytes=94699520
+  |   "blk.0.post_attention_norm.weight" rank=1 shape=[5120] encoding=f32 (0) member=0 offset=3086248960 bytes=20480
+  |   "blk.0.ssm_a" rank=1 shape=[48] encoding=f32 (0) member=0 offset=3086269440 bytes=192
+  |   "blk.0.ssm_alpha.weight" rank=2 shape=[5120, 48] encoding=q8_0 (8) member=0 offset=3086269632 bytes=261120
+  |   "blk.0.ssm_beta.weight" rank=2 shape=[5120, 48] encoding=q8_0 (8) member=0 offset=3086530752 bytes=261120
+  |   "blk.0.ssm_conv1d.weight" rank=2 shape=[4, 10240] encoding=f32 (0) member=0 offset=3086791872 bytes=163840
+  |   "blk.0.ssm_dt.bias" rank=1 shape=[48] encoding=f32 (0) member=0 offset=3086955712 bytes=192
+  |   "blk.0.ssm_norm.weight" rank=1 shape=[128] encoding=f32 (0) member=0 offset=3086955904 bytes=512
+  |   "blk.0.ssm_out.weight" rank=2 shape=[6144, 5120] encoding=q8_0 (8) member=0 offset=3086956416 bytes=33423360
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 46
+  | _gguf.tensor_count = 1275
+  | _gguf.version = 3
+  | general.architecture = qwen35
+  | general.file_type = 7
+  | general.name = 40B Qwen3.8 R16 It Vl X2 Deckard HERE ClaudeOpus250x
+  | general.quantization_version = 2
+  | qwen35.attention.head_count = 24
+  | qwen35.attention.head_count_kv = 4
+  | qwen35.attention.key_length = 256
+  | qwen35.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | qwen35.attention.recurrent_layers = <array[96]>
+  | qwen35.attention.value_length = 256
+  | qwen35.block_count = 96
+  | qwen35.context_length = 262144
+  | qwen35.embedding_length = 5120
+  | qwen35.feed_forward_length = 17408
+  | qwen35.full_attention_interval = 4
+  | qwen35.rope.dimension_count = 64
+  | qwen35.rope.dimension_sections = [11, 11, 10, 0]
+  | qwen35.rope.freq_base = 10000000.0
+  | qwen35.ssm.conv_kernel = 4
+  | qwen35.ssm.group_count = 16
+  | qwen35.ssm.inner_size = 6144
+  | qwen35.ssm.state_size = 128
+  | qwen35.ssm.time_step_rank = 48
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.bos_token_id = 248044
+  | tokenizer.ggml.clean_spaces = False
+  | tokenizer.ggml.eos_token_id = 248046
+  | tokenizer.ggml.merges = <array[247587]>
+  | tokenizer.ggml.model = gpt2
+  | tokenizer.ggml.normalizer.nfc = True
+  | tokenizer.ggml.padding_token_id = 248044
+  | tokenizer.ggml.pre = qwen35
+  | tokenizer.ggml.token_type = <array[248320]>
+  | tokenizer.ggml.tokens = <array[248320]>
