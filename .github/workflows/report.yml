@@ -94,3 +94,38 @@ jobs:
           name: report-hub
           path: hub
           retention-days: 30
+
+  # docs_preview only: commit the artifacts as docs/assets/report-data.js to the
+  # branch the run was dispatched on.
+  publish:
+    needs: [coverage, hub]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref_name == 'dholanda/docs_preview' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: report-*
+          path: artifacts
+      - name: Build docs/assets/report-data.js
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: coverage=${{ needs.coverage.result }},hub=${{ needs.hub.result }}
+        run: >-
+          python3 docs/build_data.py --artifacts artifacts --run-url "$RUN_URL"
+          --commit "$GITHUB_SHA" --results "$RESULTS"
+      - name: Commit and push
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          git add docs/assets/report-data.js docs/assets/avatars
+          if git diff --cached --quiet; then echo "No changes."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update the report data" -m "$RUN_URL"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
