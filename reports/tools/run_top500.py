@@ -165,6 +165,20 @@ def normalize_unsupported_reason(detail):
     return d[:140] if d else "unknown_error"
 
 
+def error_line(log_text, default):
+    # Chat template rejections end with a "Missing Jinja features" listing that
+    # quotes template source, so the last line is not the error.
+    if "Missing Jinja features" in log_text:
+        errors = [
+            line.strip()
+            for line in log_text.splitlines()
+            if line.strip().startswith("loom-port: ")
+        ]
+        if errors:
+            return errors[-1]
+    return draft_sync._last_line(log_text, default)
+
+
 def process_one(meta, api, hf_token):
     checkpoint = meta["checkpoint"]
     hub_rank = meta["hub_rank"]
@@ -285,7 +299,7 @@ def process_one(meta, api, hf_token):
         rec["export_seconds"] = round(time.monotonic() - t_exp, 2)
         log_text = getattr(proc, "stdout", "") or ""
         if proc.returncode != 0:
-            detail = draft_sync._last_line(
+            detail = error_line(
                 log_text, f"loom-port exited with code {proc.returncode}"
             )
             rec["state"] = "unsupported"

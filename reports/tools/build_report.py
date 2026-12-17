@@ -152,6 +152,25 @@ def pct(a, b):
     return a / b * 100 if b else 0.0
 
 
+def jinja_error(out):
+    # Chat template rejections end with a "Missing Jinja features" listing that
+    # quotes template source, so the sweep's last-line detail is not the error.
+    if "Missing Jinja features" not in out:
+        return None
+    errors = [
+        line.strip()[len("loom-port: ") :]
+        for line in out.splitlines()
+        if line.strip().startswith("loom-port: ")
+    ]
+    return errors[-1] if errors else None
+
+
+for r in unsup:
+    err = jinja_error(diag_by_cp[r["checkpoint"]].get("loom_port_output") or "")
+    if err:
+        r["detail"] = "loom-port: " + err
+        r["unsupported_bucket"] = err[:140]
+
 cat_items = collections.defaultdict(list)
 rec_cat = {}
 for r in unsup:
