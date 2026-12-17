@@ -1,17 +1,17 @@
 ==========================================================================================
 LOOM-PORT UNSUPPORTED DIAGNOSTIC LOGS — Context / prefill / loop capacity (Inkling2)
 Category Slug : 06-inkling2-context-capacity
-Models        : 17 checkpoints (18.84M downloads)
-Source Commit : 20cad5a (main, sweep scripts)
-loom-port     : 0.2.0.dev0 (nightly bbb57cc, --platform=amdgpu:gfx1151)
-Run Date      : 2026-12-15
+Models        : 20 checkpoints (21.58M downloads)
+Source Commit : c78994a (main, sweep scripts)
+loom-port     : 0.2.0.dev0 (nightly c78994a, --platform=amdgpu:gfx1151)
+Run Date      : 2026-12-17
 ==========================================================================================
 
 ------------------------------------------------------------------------------------------
-[Attempt #4 | Hub #4] unsloth/Inkling-2-Mini-GGUF
+[Attempt #3 | Hub #3] unsloth/Inkling-2-Mini-GGUF
   URL                 : https://huggingface.co/unsloth/Inkling-2-Mini-GGUF
   Revision            : 8078d149286eec7193795413b9e0643da6d11fa1
-  Downloads           : 8,827,731
+  Downloads           : 9,758,751
   GGUF Architecture   : inkling2_loop
   Quant / File        : UD-Q4_K_XL | Inkling-2-Mini-UD-Q4_K_XL.gguf (1 part(s), 17.630 GB)
   Context Length / Cap: 1048576 / 40960
@@ -29,7 +29,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/004_unsloth-Inkling-2-Mini-loom/source/checkpoint/Inkling-2-Mini-UD-Q4_K_XL.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/003_unsloth-Inkling-2-Mini-loom/source/checkpoint/Inkling-2-Mini-UD-Q4_K_XL.gguf"
   | Tensors: 744 of 744
   | Encodings: f32 (0): 518, q8_0 (8): 154, nvfp4 (40): 40, bf16 (30): 32
   | Global + blk.0 tensors (first 20):
@@ -102,10 +102,10 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #9 | Hub #11] AtomicChat/Inkling-2-Mini-Uncensored-GGUF
+[Attempt #8 | Hub #10] AtomicChat/Inkling-2-Mini-Uncensored-GGUF
   URL                 : https://huggingface.co/AtomicChat/Inkling-2-Mini-Uncensored-GGUF
   Revision            : 2e6b4ff97f7db71b30bf472fb76d7bf66b60f9c8
-  Downloads           : 5,069,782
+  Downloads           : 5,678,240
   GGUF Architecture   : inkling2_loop
   Quant / File        : Q8_0 | Inkling-2-Mini-Uncensored-Q8_0.gguf (1 part(s), 27.820 GB)
   Context Length / Cap: 1048576 / 40960
@@ -123,7 +123,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/009_AtomicChat-Inkling-2-Mini-Uncensored-loom/source/checkpoint/Inkling-2-Mini-Uncensored-Q8_0.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/008_AtomicChat-Inkling-2-Mini-Uncensored-loom/source/checkpoint/Inkling-2-Mini-Uncensored-Q8_0.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 478, q8_0 (8): 226
   | Global + blk.0 tensors (first 20):
@@ -196,10 +196,10 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #58 | Hub #71] ggml-org/Inkling-2-Mini-GGUF
+[Attempt #61 | Hub #74] ggml-org/Inkling-2-Mini-GGUF
   URL                 : https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF
   Revision            : 0bdc580634ceac4c4d921f452777bf44228de9af
-  Downloads           : 1,270,283
+  Downloads           : 1,296,670
   GGUF Architecture   : inkling2_loop
   Quant / File        : Q8_0 | Inkling-2-Mini-Q8_0.gguf (1 part(s), 27.820 GB)
   Context Length / Cap: 1048576 / 40960
@@ -217,7 +217,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/058_ggml-org-Inkling-2-Mini-loom/source/checkpoint/Inkling-2-Mini-Q8_0.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/061_ggml-org-Inkling-2-Mini-loom/source/checkpoint/Inkling-2-Mini-Q8_0.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 478, q8_0 (8): 226
   | Global + blk.0 tensors (first 20):
@@ -290,10 +290,10 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #125 | Hub #153] lmstudio-community/Inkling-2-Mini-GGUF
+[Attempt #127 | Hub #158] lmstudio-community/Inkling-2-Mini-GGUF
   URL                 : https://huggingface.co/lmstudio-community/Inkling-2-Mini-GGUF
   Revision            : 23c938b028945d4b0fa9f71fb603b5cd1a683e71
-  Downloads           : 596,527
+  Downloads           : 611,332
   GGUF Architecture   : inkling2_loop
   Quant / File        : Q4_K_M | Inkling-2-Mini-Q4_K_M.gguf (1 part(s), 17.478 GB)
   Context Length / Cap: 1048576 / 40960
@@ -311,7 +311,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/125_lmstudio-community-Inkling-2-Mini-loom/source/checkpoint/Inkling-2-Mini-Q4_K_M.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/127_lmstudio-community-Inkling-2-Mini-loom/source/checkpoint/Inkling-2-Mini-Q4_K_M.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 478, q4_K (12): 189, q6_K (14): 13, q8_0 (8): 12, q5_0 (6): 12
   | Global + blk.0 tensors (first 20):
@@ -384,10 +384,10 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #130 | Hub #160] nokeepai/Inkling-2-Mini-Unbound-GGUF
+[Attempt #129 | Hub #160] nokeepai/Inkling-2-Mini-Unbound-GGUF
   URL                 : https://huggingface.co/nokeepai/Inkling-2-Mini-Unbound-GGUF
   Revision            : 6b0dba38f61bee699689542ec2a9a82750f04341
-  Downloads           : 569,946
+  Downloads           : 601,822
   GGUF Architecture   : inkling2_loop
   Quant / File        : Q4_K_M | Inkling-2-Mini-Unbound-Q4_K_M.gguf (1 part(s), 17.563 GB)
   Context Length / Cap: 1048576 / 40960
@@ -405,7 +405,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/130_nokeepai-Inkling-2-Mini-Unbound-loom/source/checkpoint/Inkling-2-Mini-Unbound-Q4_K_M.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/129_nokeepai-Inkling-2-Mini-Unbound-loom/source/checkpoint/Inkling-2-Mini-Unbound-Q4_K_M.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 478, q4_K (12): 165, q8_0 (8): 36, q6_K (14): 13, q5_0 (6): 12
   | Global + blk.0 tensors (first 20):
@@ -478,10 +478,10 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #136 | Hub #166] sergiogmn/Inkling-2-Mini-Cyber-GGUF
+[Attempt #139 | Hub #172] sergiogmn/Inkling-2-Mini-Cyber-GGUF
   URL                 : https://huggingface.co/sergiogmn/Inkling-2-Mini-Cyber-GGUF
   Revision            : 0e63937a2437f06fd9f81572d6137dc2c1eb5656
-  Downloads           : 545,827
+  Downloads           : 552,199
   GGUF Architecture   : inkling2_loop
   Quant / File        : Q8_0 | Inkling-2-Mini-Cyber-Q8_0.gguf (1 part(s), 27.820 GB)
   Context Length / Cap: 1048576 / 40960
@@ -499,7 +499,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/136_sergiogmn-Inkling-2-Mini-Cyber-loom/source/checkpoint/Inkling-2-Mini-Cyber-Q8_0.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/139_sergiogmn-Inkling-2-Mini-Cyber-loom/source/checkpoint/Inkling-2-Mini-Cyber-Q8_0.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 478, q8_0 (8): 226
   | Global + blk.0 tensors (first 20):
@@ -572,10 +572,198 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #193 | Hub #245] ccore/Inkling-2-Mini-3D-Coder
+[Attempt #148 | Hub #186] ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF
+  URL                 : https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF
+  Revision            : f0da1097633dd7c2f5733e4077cff861be122245
+  Downloads           : 480,980
+  GGUF Architecture   : inkling2_loop
+  Quant / File        : IQ3_S | Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf (1 part(s), 11.425 GB)
+  Context Length / Cap: 1048576 / 40960
+  External Tokenizer  : thinkingmachines/Inkling-2-Mini
+  Category            : Context / prefill / loop capacity (Inkling2)
+  Unsupported Bucket  : unsupported configuration token/context capacities
+  v2 Result           : unsupported (unable to read bounded GGUF metadata: unsupported GGUF tensor encoding)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from thinkingmachines/Inkling-2-Mini>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported configuration token/context capacities
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "inkling2_loop"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/148_ISTA-DASLab-Inkling-2-Mini-GSQ-RCO-loom/source/checkpoint/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf"
+  | Tensors: 704 of 704
+  | Encodings: f32 (0): 478, bf16 (30): 57, q6_K (14): 49, q5_K (13): 29, q4_K (12): 22, iq4_NL (20): 21, q8_0 (8): 11, iq4_XS (23): 10, iq2_XXS (16): 6, iq3_xxs (18): 6, iq3_S (21): 4, q2_0 (42): 3, iq1_S (19): 3, iq2_S (22): 3, iq2_XS (17): 2
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[2304, 201024] encoding=q5_K (13) member=0 offset=11977856 bytes=318422016
+  |   "output_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=330399872 bytes=9216
+  |   "output_res_query.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=330409088 bytes=9216
+  |   "token_embd.weight" rank=2 shape=[2304, 201024] encoding=bf16 (30) member=0 offset=330418304 bytes=926318592
+  |   "token_embd_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=1256736896 bytes=9216
+  |   "blk.0.attn_gate.weight" rank=2 shape=[2304, 3072] encoding=q5_K (13) member=0 offset=1256746112 bytes=4866048
+  |   "blk.0.attn_k.weight" rank=2 shape=[2304, 1024] encoding=q5_K (13) member=0 offset=1261612160 bytes=1622016
+  |   "blk.0.attn_k_conv.weight" rank=2 shape=[4, 1024] encoding=f32 (0) member=0 offset=1263234176 bytes=16384
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=1263250560 bytes=9216
+  |   "blk.0.attn_output.weight" rank=2 shape=[3072, 2304] encoding=q6_K (14) member=0 offset=1263259776 bytes=5806080
+  |   "blk.0.attn_post_conv.weight" rank=2 shape=[4, 2304] encoding=f32 (0) member=0 offset=1269065856 bytes=36864
+  |   "blk.0.attn_q.weight" rank=2 shape=[2304, 3072] encoding=q4_K (12) member=0 offset=1269102720 bytes=3981312
+  |   "blk.0.attn_q_clip.weight" rank=2 shape=[128, 24] encoding=f32 (0) member=0 offset=1273084032 bytes=12288
+  |   "blk.0.attn_rel.weight" rank=2 shape=[2304, 384] encoding=bf16 (30) member=0 offset=1273096320 bytes=1769472
+  |   "blk.0.attn_rel_bias.weight" rank=2 shape=[16, 1024] encoding=f32 (0) member=0 offset=1274865792 bytes=65536
+  |   "blk.0.attn_rel_clip.weight" rank=2 shape=[16, 24] encoding=f32 (0) member=0 offset=1274931328 bytes=1536
+  |   "blk.0.attn_sink_proj.weight" rank=2 shape=[2304, 24] encoding=bf16 (30) member=0 offset=1274932864 bytes=110592
+  |   "blk.0.attn_v.weight" rank=2 shape=[2304, 1024] encoding=q5_K (13) member=0 offset=1275043456 bytes=1622016
+  |   "blk.0.attn_v_conv.weight" rank=2 shape=[4, 1024] encoding=f32 (0) member=0 offset=1276665472 bytes=16384
+  |   "blk.0.exp_probs_b.bias" rank=1 shape=[128] encoding=f32 (0) member=0 offset=1276681856 bytes=512
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 66
+  | _gguf.tensor_count = 704
+  | _gguf.version = 3
+  | general.architecture = inkling2_loop
+  | general.file_type = 26
+  | general.name = Inkling 2 Mini GSQ-RCO
+  | general.quantization_version = 2
+  | inkling2_loop.activation.situ_beta = 4.0
+  | inkling2_loop.activation.situ_linear_beta = 25.0
+  | inkling2_loop.attention.head_count = <array[24]>
+  | inkling2_loop.attention.head_count_kv = <array[24]>
+  | inkling2_loop.attention.key_length = 128
+  | inkling2_loop.attention.key_length_swa = 128
+  | inkling2_loop.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | inkling2_loop.attention.log_scale_alpha = 0.10000000149011612
+  | inkling2_loop.attention.log_scale_floor = 8192
+  | inkling2_loop.attention.qk_clip = 22.627416610717773
+  | inkling2_loop.attention.relative_clip = 8.0
+  | inkling2_loop.attention.relative_extent = 1024
+  | inkling2_loop.attention.relative_length = 16
+  | inkling2_loop.attention.sliding_window = 1024
+  | inkling2_loop.attention.sliding_window_pattern = <array[24]>
+  | inkling2_loop.attention.value_length = 128
+  | inkling2_loop.attention.value_length_swa = 128
+  | inkling2_loop.attn_res.block_size = 6
+  | inkling2_loop.block_count = 24
+  | inkling2_loop.context_length = 1048576
+  | inkling2_loop.embedding_length = 2304
+  | inkling2_loop.expert_count = 128
+  | inkling2_loop.expert_feed_forward_length = 1152
+  | inkling2_loop.expert_used_count = 8
+  | inkling2_loop.expert_weights_scale = 8.0
+  | inkling2_loop.feed_forward_length = 1152
+  | inkling2_loop.final_logit_softcapping = 30.0
+  | inkling2_loop.loop.count = 3
+  | inkling2_loop.loop.end = 18
+  | inkling2_loop.loop.gate_rank = 64
+  | inkling2_loop.loop.start = 6
+  | inkling2_loop.loop.varying = False
+  | inkling2_loop.rope.dimension_count = 0
+  | inkling2_loop.shortconv.l_cache = 4
+  | inkling2_loop.vocab_size = 201024
+  | inkling2_loop.vocab_size_unpadded = 200058
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+
+------------------------------------------------------------------------------------------
+[Attempt #154 | Hub #193] AtomicChat/Inkling-2-Mini-GGUF
+  URL                 : https://huggingface.co/AtomicChat/Inkling-2-Mini-GGUF
+  Revision            : 412917a4dbf42232b5366e00e5913926e63f2973
+  Downloads           : 464,760
+  GGUF Architecture   : inkling2
+  Quant / File        : Q4_K_M | Inkling-2-Mini-Q4_K_M.gguf (1 part(s), 17.383 GB)
+  Context Length / Cap: 1048576 / 40960
+  External Tokenizer  : thinkingmachines/Inkling-2-Mini
+  Category            : Context / prefill / loop capacity (Inkling2)
+  Unsupported Bucket  : unsupported configuration token/context capacities
+  v2 Result           : unsupported (unsupported architecture: inkling2)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Inkling-2-Mini-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from thinkingmachines/Inkling-2-Mini>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported configuration token/context capacities
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "inkling2"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/154_AtomicChat-Inkling-2-Mini-loom/source/checkpoint/Inkling-2-Mini-Q4_K_M.gguf"
+  | Tensors: 694 of 694
+  | Encodings: f32 (0): 324, q4_K (12): 237, q5_0 (6): 108, q6_K (14): 13, q8_0 (8): 12
+  | Global + blk.0 tensors (first 20):
+  |   "loop_kv_res_query.weight" rank=2 shape=[2304, 24] encoding=f32 (0) member=0 offset=11976192 bytes=221184
+  |   "loop_res_query.weight" rank=2 shape=[2304, 24] encoding=f32 (0) member=0 offset=12197376 bytes=221184
+  |   "output.weight" rank=2 shape=[2304, 201024] encoding=q6_K (14) member=0 offset=12418560 bytes=379935360
+  |   "output_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=392353920 bytes=9216
+  |   "output_res_query.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=392363136 bytes=9216
+  |   "token_embd.weight" rank=2 shape=[2304, 201024] encoding=q4_K (12) member=0 offset=392372352 bytes=260527104
+  |   "token_embd_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=652899456 bytes=9216
+  |   "blk.0.attn_gate.weight" rank=2 shape=[2304, 3072] encoding=q4_K (12) member=0 offset=652908672 bytes=3981312
+  |   "blk.0.attn_k.weight" rank=2 shape=[2304, 1024] encoding=q4_K (12) member=0 offset=656889984 bytes=1327104
+  |   "blk.0.attn_k_conv.weight" rank=2 shape=[4, 1024] encoding=f32 (0) member=0 offset=658217088 bytes=16384
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=658233472 bytes=9216
+  |   "blk.0.attn_output.weight" rank=2 shape=[3072, 2304] encoding=q4_K (12) member=0 offset=658242688 bytes=3981312
+  |   "blk.0.attn_post_conv.weight" rank=2 shape=[4, 2304] encoding=f32 (0) member=0 offset=662224000 bytes=36864
+  |   "blk.0.attn_q.weight" rank=2 shape=[2304, 3072] encoding=q4_K (12) member=0 offset=662260864 bytes=3981312
+  |   "blk.0.attn_q_clip.weight" rank=2 shape=[128, 24] encoding=f32 (0) member=0 offset=666242176 bytes=12288
+  |   "blk.0.attn_rel.weight" rank=2 shape=[2304, 384] encoding=q4_K (12) member=0 offset=666254464 bytes=497664
+  |   "blk.0.attn_rel_bias.weight" rank=2 shape=[16, 1024] encoding=f32 (0) member=0 offset=666752128 bytes=65536
+  |   "blk.0.attn_rel_clip.weight" rank=2 shape=[16, 24] encoding=f32 (0) member=0 offset=666817664 bytes=1536
+  |   "blk.0.attn_sink_proj.weight" rank=2 shape=[2304, 24] encoding=q4_K (12) member=0 offset=666819200 bytes=31104
+  |   "blk.0.attn_v.weight" rank=2 shape=[2304, 1024] encoding=q6_K (14) member=0 offset=666850304 bytes=1935360
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 57
+  | _gguf.tensor_count = 694
+  | _gguf.version = 3
+  | general.architecture = inkling2
+  | general.file_type = 15
+  | general.name = Inkling-2-Mini
+  | general.quantization_version = 2
+  | inkling2.activation.situ_beta = 4.0
+  | inkling2.activation.situ_linear_beta = 25.0
+  | inkling2.attention.head_count = <array[48]>
+  | inkling2.attention.head_count_kv = <array[48]>
+  | inkling2.attention.key_length = 128
+  | inkling2.attention.key_length_swa = 128
+  | inkling2.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | inkling2.attention.log_scale_alpha = 0.10000000149011612
+  | inkling2.attention.log_scale_floor = 8192
+  | inkling2.attention.qk_clip = 22.627416610717773
+  | inkling2.attention.relative_clip = 8.0
+  | inkling2.attention.relative_extent = 1024
+  | inkling2.attention.relative_length = 16
+  | inkling2.attention.sliding_window = 1024
+  | inkling2.attention.sliding_window_pattern = <array[48]>
+  | inkling2.attention.value_length = 128
+  | inkling2.attention.value_length_swa = 128
+  | inkling2.attn_res.block_size = 6
+  | inkling2.block_count = 48
+  | inkling2.context_length = 1048576
+  | inkling2.embedding_length = 2304
+  | inkling2.expert_count = 128
+  | inkling2.expert_feed_forward_length = 1152
+  | inkling2.expert_used_count = 8
+  | inkling2.expert_weights_scale = 8.0
+  | inkling2.feed_forward_length = 1152
+  | inkling2.final_logit_softcapping = 30.0
+  | inkling2.loop.core_end = 18
+  | inkling2.loop.core_start = 6
+  | inkling2.loop.gate_rank = 64
+  | inkling2.num_loops = 3
+  | inkling2.rope.dimension_count = 0
+  | inkling2.shortconv.l_cache = 4
+  | inkling2.vocab_size = 201024
+  | inkling2.vocab_size_unpadded = 200058
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+  | tokenizer.ggml.clean_spaces = False
+
+------------------------------------------------------------------------------------------
+[Attempt #196 | Hub #250] ccore/Inkling-2-Mini-3D-Coder
   URL                 : https://huggingface.co/ccore/Inkling-2-Mini-3D-Coder
   Revision            : 4f0da7ac82069f402dc4efe401c40374c288350a
-  Downloads           : 308,142
+  Downloads           : 313,963
   GGUF Architecture   : inkling2_loop
   Quant / File        : Q4_K_M | gguf/Inkling-2-Mini-3D-Coder-Q4_K_M.gguf (1 part(s), 17.478 GB)
   Context Length / Cap: 1048576 / 40960
@@ -593,7 +781,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/193_ccore-Inkling-2-Mini-3D-Coder-loom/source/checkpoint/gguf/Inkling-2-Mini-3D-Coder-Q4_K_M.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/196_ccore-Inkling-2-Mini-3D-Coder-loom/source/checkpoint/gguf/Inkling-2-Mini-3D-Coder-Q4_K_M.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 478, q4_K (12): 189, q6_K (14): 13, q8_0 (8): 12, q5_0 (6): 12
   | Global + blk.0 tensors (first 20):
@@ -666,10 +854,10 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #215 | Hub #272] Abiray/Inkling-2-Mini-Uncensored-GGUF
+[Attempt #218 | Hub #277] Abiray/Inkling-2-Mini-Uncensored-GGUF
   URL                 : https://huggingface.co/Abiray/Inkling-2-Mini-Uncensored-GGUF
   Revision            : 4f86d37974746901ab40a9a34bcd309ca64a4c83
-  Downloads           : 261,175
+  Downloads           : 270,737
   GGUF Architecture   : inkling2_loop
   Quant / File        : Q4_K_M | Inkling-2-Mini-Uncensored-Q4_K_M.gguf (1 part(s), 17.478 GB)
   Context Length / Cap: 1048576 / 40960
@@ -687,7 +875,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/215_Abiray-Inkling-2-Mini-Uncensored-loom/source/checkpoint/Inkling-2-Mini-Uncensored-Q4_K_M.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/218_Abiray-Inkling-2-Mini-Uncensored-loom/source/checkpoint/Inkling-2-Mini-Uncensored-Q4_K_M.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 478, q4_K (12): 189, q6_K (14): 13, q8_0 (8): 12, q5_0 (6): 12
   | Global + blk.0 tensors (first 20):
@@ -760,10 +948,10 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #232 | Hub #292] AtomicChat/Inkling-2-Mini-Hermes-Agent-LoRA
+[Attempt #233 | Hub #298] AtomicChat/Inkling-2-Mini-Hermes-Agent-LoRA
   URL                 : https://huggingface.co/AtomicChat/Inkling-2-Mini-Hermes-Agent-LoRA
   Revision            : 9abe79568bf21dd60ca23ee98b8007c7b766fddc
-  Downloads           : 246,429
+  Downloads           : 251,483
   GGUF Architecture   : inkling2_loop
   Quant / File        : Q4_K | Inkling-2-Mini-Hermes-AD-Q4_K.gguf (1 part(s), 16.950 GB)
   Context Length / Cap: 1048576 / 40960
@@ -781,7 +969,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/232_AtomicChat-Inkling-2-Mini-Hermes-Agent-LoRA-loom/source/checkpoint/Inkling-2-Mini-Hermes-AD-Q4_K.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/233_AtomicChat-Inkling-2-Mini-Hermes-Agent-LoRA-loom/source/checkpoint/Inkling-2-Mini-Hermes-AD-Q4_K.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 334, q8_0 (8): 226, f16 (1): 96, q5_0 (6): 24, q4_K (12): 24
   | Global + blk.0 tensors (first 20):
@@ -854,10 +1042,10 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #240 | Hub #306] caveman-so/caveling-2-mini-GGUF
+[Attempt #250 | Hub #319] caveman-so/caveling-2-mini-GGUF
   URL                 : https://huggingface.co/caveman-so/caveling-2-mini-GGUF
   Revision            : 8486ba807cf223bd3fd4db19f2507da71d41bb6f
-  Downloads           : 227,782
+  Downloads           : 229,552
   GGUF Architecture   : inkling2_loop
   Quant / File        : Q4_K_M | Caveling-2-Mini-Q4_K_M.gguf (1 part(s), 18.399 GB)
   Context Length / Cap: 1048576 / 40960
@@ -875,7 +1063,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/240_caveman-so-caveling-2-mini-loom/source/checkpoint/Caveling-2-Mini-Q4_K_M.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/250_caveman-so-caveling-2-mini-loom/source/checkpoint/Caveling-2-Mini-Q4_K_M.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 478, bf16 (30): 168, q4_K (12): 33, q8_0 (8): 12, q5_0 (6): 12, q6_K (14): 1
   | Global + blk.0 tensors (first 20):
@@ -948,10 +1136,10 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #257 | Hub #333] bartowski/Inkling-2-Mini-GGUF
+[Attempt #260 | Hub #336] bartowski/Inkling-2-Mini-GGUF
   URL                 : https://huggingface.co/bartowski/Inkling-2-Mini-GGUF
   Revision            : ad66863fd3b7f3236c0b7a0862412c9e00f78a6e
-  Downloads           : 196,089
+  Downloads           : 210,011
   GGUF Architecture   : inkling2_loop
   Quant / File        : Q4_K_M | Inkling-2-Mini-Q4_K_M.gguf (1 part(s), 18.658 GB)
   Context Length / Cap: 1048576 / 40960
@@ -969,7 +1157,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/257_bartowski-Inkling-2-Mini-loom/source/checkpoint/Inkling-2-Mini-Q4_K_M.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/260_bartowski-Inkling-2-Mini-loom/source/checkpoint/Inkling-2-Mini-Q4_K_M.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 510, q8_0 (8): 158, q4_K (12): 19, q5_0 (6): 12, q5_K (13): 4, q6_K (14): 1
   | Global + blk.0 tensors (first 20):
@@ -1042,10 +1230,10 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #302 | Hub #393] huihui-ai/Huihui-Inkling-2-Mini-abliterated-GGUF
+[Attempt #292 | Hub #382] huihui-ai/Huihui-Inkling-2-Mini-abliterated-GGUF
   URL                 : https://huggingface.co/huihui-ai/Huihui-Inkling-2-Mini-abliterated-GGUF
   Revision            : 6d8e0e402357e249dca44ff401f6aac1a0bda256
-  Downloads           : 152,443
+  Downloads           : 173,947
   GGUF Architecture   : inkling2_loop
   Quant / File        : UD-Q4_K_XL | unsloth/Inkling-2-Mini-UD-Q4_K_XL.gguf (1 part(s), 17.630 GB)
   Context Length / Cap: 1048576 / 40960
@@ -1063,7 +1251,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/302_huihui-ai-Huihui-Inkling-2-Mini-abliterated-loom/source/checkpoint/unsloth/Inkling-2-Mini-UD-Q4_K_XL.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/292_huihui-ai-Huihui-Inkling-2-Mini-abliterated-loom/source/checkpoint/unsloth/Inkling-2-Mini-UD-Q4_K_XL.gguf"
   | Tensors: 744 of 744
   | Encodings: f32 (0): 518, q8_0 (8): 154, nvfp4 (40): 40, bf16 (30): 32
   | Global + blk.0 tensors (first 20):
@@ -1136,10 +1324,10 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #306 | Hub #399] DavidAU/Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-V2.0-50X-NEO-GGUF
+[Attempt #307 | Hub #400] DavidAU/Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-V2.0-50X-NEO-GGUF
   URL                 : https://huggingface.co/DavidAU/Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-V2.0-50X-NEO-GGUF
   Revision            : 819b77f8c3c4108bcb33c5593a32b546b9e46a51
-  Downloads           : 149,436
+  Downloads           : 162,650
   GGUF Architecture   : inkling2_loop
   Quant / File        : Q4_K_M | Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-50X-V2-AGI-NEO-Q4_K_M.gguf (1 part(s), 17.478 GB)
   Context Length / Cap: 1048576 / 40960
@@ -1157,7 +1345,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/306_DavidAU-Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-V2.0-50X-NEO-loom/source/checkpoint/Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-50X-V2-AGI-NEO-Q4_K_M.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/307_DavidAU-Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-V2.0-50X-NEO-loom/source/checkpoint/Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-50X-V2-AGI-NEO-Q4_K_M.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 478, q4_K (12): 189, q6_K (14): 13, q8_0 (8): 12, q5_0 (6): 12
   | Global + blk.0 tensors (first 20):
@@ -1230,10 +1418,10 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #314 | Hub #409] ggml-org-dev/stories15M
+[Attempt #324 | Hub #424] ggml-org-dev/stories15M
   URL                 : https://huggingface.co/ggml-org-dev/stories15M
   Revision            : 7ab42450e893fb3e3e2831676418ebf062aa5be6
-  Downloads           : 145,823
+  Downloads           : 150,383
   GGUF Architecture   : llama
   Quant / File        : Q8_0 | stories15M-q8_0.gguf (1 part(s), 0.027 GB)
   Context Length / Cap: 128 / 128
@@ -1251,7 +1439,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "llama"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/314_ggml-org-dev-stories15M-loom/source/checkpoint/stories15M-q8_0.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/324_ggml-org-dev-stories15M-loom/source/checkpoint/stories15M-q8_0.gguf"
   | Tensors: 57 of 57
   | Encodings: q8_0 (8): 44, f32 (0): 13
   | Global + blk.0 tensors (first 20):
@@ -1294,28 +1482,28 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.unknown_token_id = 0
 
 ------------------------------------------------------------------------------------------
-[Attempt #392 | Hub #515] ggml-org/TML-d24-varloop-research-GGUF
+[Attempt #400 | Hub #530] ggml-org/TML-d24-varloop-research-GGUF
   URL                 : https://huggingface.co/ggml-org/TML-d24-varloop-research-GGUF
   Revision            : 7af7f5e17b57395455bd8a37d8cfefa98824ca6e
-  Downloads           : 105,512
+  Downloads           : 105,691
   GGUF Architecture   : inkling2_loop
   Quant / File        : Q8_0 | TML-d24-varloop-research-Q8_0.gguf (1 part(s), 27.820 GB)
   Context Length / Cap: 1048576 / 40960
   External Tokenizer  : thinkingmachines/TML-d24-varloop-research
   Category            : Context / prefill / loop capacity (Inkling2)
-  Unsupported Bucket  : unsupported varying Inkling loop
+  Unsupported Bucket  : unsupported configuration token/context capacities
   v2 Result           : unsupported (unsupported varying Inkling loop)
   Exit Code           : 1
   Repro Command       : loom-port --gguf=TML-d24-varloop-research-Q8_0.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from thinkingmachines/TML-d24-varloop-research>
 
   --- Full loom-port stdout/stderr ---
-  | loom-port: unsupported varying Inkling loop
+  | loom-port: unsupported configuration token/context capacities
 
   --- loom-model-inspect --catalog summary ---
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/392_ggml-org-TML-d24-varloop-research-loom/source/checkpoint/TML-d24-varloop-research-Q8_0.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/400_ggml-org-TML-d24-varloop-research-loom/source/checkpoint/TML-d24-varloop-research-Q8_0.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 478, q8_0 (8): 226
   | Global + blk.0 tensors (first 20):
@@ -1388,10 +1576,104 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #450 | Hub #592] OBLITERATUS/Inkling-2-Mini-OBLITERATED
+[Attempt #434 | Hub #581] benthecarman/Inkling-2-Mini-uncensored-GGUF
+  URL                 : https://huggingface.co/benthecarman/Inkling-2-Mini-uncensored-GGUF
+  Revision            : 40d5e2c3ad539f613386295676dcc4129fee61a6
+  Downloads           : 92,978
+  GGUF Architecture   : inkling2_loop
+  Quant / File        : Q4_K_M | Inkling-2-Mini-uncensored-Q4_K_M.gguf (1 part(s), 17.478 GB)
+  Context Length / Cap: 1048576 / 40960
+  External Tokenizer  : thinkingmachines/Inkling-2-Mini
+  Category            : Context / prefill / loop capacity (Inkling2)
+  Unsupported Bucket  : unsupported configuration token/context capacities
+  v2 Result           : unsupported (unsupported configuration token/context capacities)
+  Exit Code           : 1
+  Repro Command       : loom-port --gguf=Inkling-2-Mini-uncensored-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from thinkingmachines/Inkling-2-Mini>
+
+  --- Full loom-port stdout/stderr ---
+  | loom-port: unsupported configuration token/context capacities
+
+  --- loom-model-inspect --catalog summary ---
+  | GGUF catalog
+  | Architecture: "inkling2_loop"
+  | Members: 1
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/434_benthecarman-Inkling-2-Mini-uncensored-loom/source/checkpoint/Inkling-2-Mini-uncensored-Q4_K_M.gguf"
+  | Tensors: 704 of 704
+  | Encodings: f32 (0): 478, q4_K (12): 189, q6_K (14): 13, q8_0 (8): 12, q5_0 (6): 12
+  | Global + blk.0 tensors (first 20):
+  |   "output.weight" rank=2 shape=[2304, 201024] encoding=q6_K (14) member=0 offset=11977568 bytes=379935360
+  |   "output_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=391912928 bytes=9216
+  |   "output_res_query.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=391922144 bytes=9216
+  |   "token_embd.weight" rank=2 shape=[2304, 201024] encoding=q4_K (12) member=0 offset=391931360 bytes=260527104
+  |   "token_embd_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=652458464 bytes=9216
+  |   "blk.0.attn_gate.weight" rank=2 shape=[2304, 3072] encoding=q4_K (12) member=0 offset=652467680 bytes=3981312
+  |   "blk.0.attn_k.weight" rank=2 shape=[2304, 1024] encoding=q4_K (12) member=0 offset=656448992 bytes=1327104
+  |   "blk.0.attn_k_conv.weight" rank=2 shape=[4, 1024] encoding=f32 (0) member=0 offset=657776096 bytes=16384
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=657792480 bytes=9216
+  |   "blk.0.attn_output.weight" rank=2 shape=[3072, 2304] encoding=q4_K (12) member=0 offset=657801696 bytes=3981312
+  |   "blk.0.attn_post_conv.weight" rank=2 shape=[4, 2304] encoding=f32 (0) member=0 offset=661783008 bytes=36864
+  |   "blk.0.attn_q.weight" rank=2 shape=[2304, 3072] encoding=q4_K (12) member=0 offset=661819872 bytes=3981312
+  |   "blk.0.attn_q_clip.weight" rank=2 shape=[128, 24] encoding=f32 (0) member=0 offset=665801184 bytes=12288
+  |   "blk.0.attn_rel.weight" rank=2 shape=[2304, 384] encoding=q4_K (12) member=0 offset=665813472 bytes=497664
+  |   "blk.0.attn_rel_bias.weight" rank=2 shape=[16, 1024] encoding=f32 (0) member=0 offset=666311136 bytes=65536
+  |   "blk.0.attn_rel_clip.weight" rank=2 shape=[16, 24] encoding=f32 (0) member=0 offset=666376672 bytes=1536
+  |   "blk.0.attn_sink_proj.weight" rank=2 shape=[2304, 24] encoding=q4_K (12) member=0 offset=666378208 bytes=31104
+  |   "blk.0.attn_v.weight" rank=2 shape=[2304, 1024] encoding=q6_K (14) member=0 offset=666409312 bytes=1935360
+  |   "blk.0.attn_v_conv.weight" rank=2 shape=[4, 1024] encoding=f32 (0) member=0 offset=668344672 bytes=16384
+  |   "blk.0.exp_probs_b.bias" rank=1 shape=[128] encoding=f32 (0) member=0 offset=668361056 bytes=512
+
+  --- GGUF metadata (architecture & tokenizer keys) ---
+  | _gguf.kv_count = 60
+  | _gguf.tensor_count = 704
+  | _gguf.version = 3
+  | general.architecture = inkling2_loop
+  | general.file_type = 15
+  | general.name = Inkling 2 Mini Uncensored
+  | general.quantization_version = 2
+  | inkling2_loop.activation.situ_beta = 4.0
+  | inkling2_loop.activation.situ_linear_beta = 25.0
+  | inkling2_loop.attention.head_count = <array[24]>
+  | inkling2_loop.attention.head_count_kv = <array[24]>
+  | inkling2_loop.attention.key_length = 128
+  | inkling2_loop.attention.key_length_swa = 128
+  | inkling2_loop.attention.layer_norm_rms_epsilon = 9.999999974752427e-07
+  | inkling2_loop.attention.log_scale_alpha = 0.10000000149011612
+  | inkling2_loop.attention.log_scale_floor = 8192
+  | inkling2_loop.attention.qk_clip = 22.627416610717773
+  | inkling2_loop.attention.relative_clip = 8.0
+  | inkling2_loop.attention.relative_extent = 1024
+  | inkling2_loop.attention.relative_length = 16
+  | inkling2_loop.attention.sliding_window = 1024
+  | inkling2_loop.attention.sliding_window_pattern = <array[24]>
+  | inkling2_loop.attention.value_length = 128
+  | inkling2_loop.attention.value_length_swa = 128
+  | inkling2_loop.attn_res.block_size = 6
+  | inkling2_loop.block_count = 24
+  | inkling2_loop.context_length = 1048576
+  | inkling2_loop.embedding_length = 2304
+  | inkling2_loop.expert_count = 128
+  | inkling2_loop.expert_feed_forward_length = 1152
+  | inkling2_loop.expert_used_count = 8
+  | inkling2_loop.expert_weights_scale = 8.0
+  | inkling2_loop.feed_forward_length = 1152
+  | inkling2_loop.final_logit_softcapping = 30.0
+  | inkling2_loop.loop.count = 3
+  | inkling2_loop.loop.end = 18
+  | inkling2_loop.loop.gate_rank = 64
+  | inkling2_loop.loop.start = 6
+  | inkling2_loop.loop.varying = False
+  | inkling2_loop.rope.dimension_count = 0
+  | inkling2_loop.shortconv.l_cache = 4
+  | inkling2_loop.vocab_size = 201024
+  | inkling2_loop.vocab_size_unpadded = 200058
+  | tokenizer.ggml.add_bos_token = False
+  | tokenizer.ggml.add_eos_token = False
+
+------------------------------------------------------------------------------------------
+[Attempt #460 | Hub #611] OBLITERATUS/Inkling-2-Mini-OBLITERATED
   URL                 : https://huggingface.co/OBLITERATUS/Inkling-2-Mini-OBLITERATED
   Revision            : c36a0ec6815b53feb95be185bdab6fac0241bcc0
-  Downloads           : 85,937
+  Downloads           : 87,812
   GGUF Architecture   : inkling2_loop
   Quant / File        : IQ4_NL | Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf (1 part(s), 15.305 GB)
   Context Length / Cap: 1048576 / 40960
@@ -1409,7 +1691,7 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/450_OBLITERATUS-Inkling-2-Mini-OBLITERATED-loom/source/checkpoint/Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/460_OBLITERATUS-Inkling-2-Mini-OBLITERATED-loom/source/checkpoint/Inkling-2-Mini-OBLITERATED-v2e-IQ4_NL.gguf"
   | Tensors: 704 of 704
   | Encodings: f32 (0): 478, iq4_NL (20): 219, q5_1 (7): 6, q6_K (14): 1
   | Global + blk.0 tensors (first 20):
@@ -1482,19 +1764,19 @@ Run Date      : 2026-12-15
   | tokenizer.ggml.add_eos_token = False
 
 ------------------------------------------------------------------------------------------
-[Attempt #494 | Hub #648] benthecarman/Inkling-2-Mini-uncensored-GGUF
-  URL                 : https://huggingface.co/benthecarman/Inkling-2-Mini-uncensored-GGUF
-  Revision            : 40d5e2c3ad539f613386295676dcc4129fee61a6
-  Downloads           : 76,604
+[Attempt #485 | Hub #640] Abiray/Inkling-2-Mini-Unbound-Uncensored-v3.1-GSQ-RCO-GGUF
+  URL                 : https://huggingface.co/Abiray/Inkling-2-Mini-Unbound-Uncensored-v3.1-GSQ-RCO-GGUF
+  Revision            : f13ee5490a117e52a49150d8c017bc5f8011d126
+  Downloads           : 83,597
   GGUF Architecture   : inkling2_loop
-  Quant / File        : Q4_K_M | Inkling-2-Mini-uncensored-Q4_K_M.gguf (1 part(s), 17.478 GB)
+  Quant / File        : IQ3_S | Inkling-2-Mini-Unbound-Uncensored-v3.1-GSQ-RCO-IQ3_S.gguf (1 part(s), 11.636 GB)
   Context Length / Cap: 1048576 / 40960
   External Tokenizer  : thinkingmachines/Inkling-2-Mini
   Category            : Context / prefill / loop capacity (Inkling2)
   Unsupported Bucket  : unsupported configuration token/context capacities
-  v2 Result           : not in v2 sweep
+  v2 Result           : unsupported (unable to read bounded GGUF metadata: unsupported GGUF tensor encoding)
   Exit Code           : 1
-  Repro Command       : loom-port --gguf=Inkling-2-Mini-uncensored-Q4_K_M.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from thinkingmachines/Inkling-2-Mini>
+  Repro Command       : loom-port --gguf=Inkling-2-Mini-Unbound-Uncensored-v3.1-GSQ-RCO-IQ3_S.gguf --output-dir=<out_dir> --prefill-capacity=512 --context-capacity=40960 --tokenizer=<tokenizer.json from thinkingmachines/Inkling-2-Mini>
 
   --- Full loom-port stdout/stderr ---
   | loom-port: unsupported configuration token/context capacities
@@ -1503,38 +1785,38 @@ Run Date      : 2026-12-15
   | GGUF catalog
   | Architecture: "inkling2_loop"
   | Members: 1
-  |   0 "/tmp/top500-loom-port-experiment-v3/diag_work/494_benthecarman-Inkling-2-Mini-uncensored-loom/source/checkpoint/Inkling-2-Mini-uncensored-Q4_K_M.gguf"
+  |   0 "/tmp/top500-loom-port-experiment-v4/diag_work/485_Abiray-Inkling-2-Mini-Unbound-Uncensored-v3.1-GSQ-RCO-loom/source/checkpoint/Inkling-2-Mini-Unbound-Uncensored-v3.1-GSQ-RCO-IQ3_S.gguf"
   | Tensors: 704 of 704
-  | Encodings: f32 (0): 478, q4_K (12): 189, q6_K (14): 13, q8_0 (8): 12, q5_0 (6): 12
+  | Encodings: f32 (0): 478, q8_0 (8): 120, bf16 (30): 57, iq4_NL (20): 21, iq2_XXS (16): 6, iq3_xxs (18): 6, iq3_S (21): 4, q2_0 (42): 3, iq1_S (19): 3, iq2_S (22): 3, iq2_XS (17): 2, q5_K (13): 1
   | Global + blk.0 tensors (first 20):
-  |   "output.weight" rank=2 shape=[2304, 201024] encoding=q6_K (14) member=0 offset=11977568 bytes=379935360
-  |   "output_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=391912928 bytes=9216
-  |   "output_res_query.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=391922144 bytes=9216
-  |   "token_embd.weight" rank=2 shape=[2304, 201024] encoding=q4_K (12) member=0 offset=391931360 bytes=260527104
-  |   "token_embd_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=652458464 bytes=9216
-  |   "blk.0.attn_gate.weight" rank=2 shape=[2304, 3072] encoding=q4_K (12) member=0 offset=652467680 bytes=3981312
-  |   "blk.0.attn_k.weight" rank=2 shape=[2304, 1024] encoding=q4_K (12) member=0 offset=656448992 bytes=1327104
-  |   "blk.0.attn_k_conv.weight" rank=2 shape=[4, 1024] encoding=f32 (0) member=0 offset=657776096 bytes=16384
-  |   "blk.0.attn_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=657792480 bytes=9216
-  |   "blk.0.attn_output.weight" rank=2 shape=[3072, 2304] encoding=q4_K (12) member=0 offset=657801696 bytes=3981312
-  |   "blk.0.attn_post_conv.weight" rank=2 shape=[4, 2304] encoding=f32 (0) member=0 offset=661783008 bytes=36864
-  |   "blk.0.attn_q.weight" rank=2 shape=[2304, 3072] encoding=q4_K (12) member=0 offset=661819872 bytes=3981312
-  |   "blk.0.attn_q_clip.weight" rank=2 shape=[128, 24] encoding=f32 (0) member=0 offset=665801184 bytes=12288
-  |   "blk.0.attn_rel.weight" rank=2 shape=[2304, 384] encoding=q4_K (12) member=0 offset=665813472 bytes=497664
-  |   "blk.0.attn_rel_bias.weight" rank=2 shape=[16, 1024] encoding=f32 (0) member=0 offset=666311136 bytes=65536
-  |   "blk.0.attn_rel_clip.weight" rank=2 shape=[16, 24] encoding=f32 (0) member=0 offset=666376672 bytes=1536
-  |   "blk.0.attn_sink_proj.weight" rank=2 shape=[2304, 24] encoding=q4_K (12) member=0 offset=666378208 bytes=31104
-  |   "blk.0.attn_v.weight" rank=2 shape=[2304, 1024] encoding=q6_K (14) member=0 offset=666409312 bytes=1935360
-  |   "blk.0.attn_v_conv.weight" rank=2 shape=[4, 1024] encoding=f32 (0) member=0 offset=668344672 bytes=16384
-  |   "blk.0.exp_probs_b.bias" rank=1 shape=[128] encoding=f32 (0) member=0 offset=668361056 bytes=512
+  |   "output.weight" rank=2 shape=[2304, 201024] encoding=q5_K (13) member=0 offset=11977888 bytes=318422016
+  |   "output_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=330399904 bytes=9216
+  |   "output_res_query.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=330409120 bytes=9216
+  |   "token_embd.weight" rank=2 shape=[2304, 201024] encoding=bf16 (30) member=0 offset=330418336 bytes=926318592
+  |   "token_embd_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=1256736928 bytes=9216
+  |   "blk.0.attn_gate.weight" rank=2 shape=[2304, 3072] encoding=q8_0 (8) member=0 offset=1256746144 bytes=7520256
+  |   "blk.0.attn_k.weight" rank=2 shape=[2304, 1024] encoding=q8_0 (8) member=0 offset=1264266400 bytes=2506752
+  |   "blk.0.attn_k_conv.weight" rank=2 shape=[4, 1024] encoding=f32 (0) member=0 offset=1266773152 bytes=16384
+  |   "blk.0.attn_norm.weight" rank=1 shape=[2304] encoding=f32 (0) member=0 offset=1266789536 bytes=9216
+  |   "blk.0.attn_output.weight" rank=2 shape=[3072, 2304] encoding=q8_0 (8) member=0 offset=1266798752 bytes=7520256
+  |   "blk.0.attn_post_conv.weight" rank=2 shape=[4, 2304] encoding=f32 (0) member=0 offset=1274319008 bytes=36864
+  |   "blk.0.attn_q.weight" rank=2 shape=[2304, 3072] encoding=q8_0 (8) member=0 offset=1274355872 bytes=7520256
+  |   "blk.0.attn_q_clip.weight" rank=2 shape=[128, 24] encoding=f32 (0) member=0 offset=1281876128 bytes=12288
+  |   "blk.0.attn_rel.weight" rank=2 shape=[2304, 384] encoding=bf16 (30) member=0 offset=1281888416 bytes=1769472
+  |   "blk.0.attn_rel_bias.weight" rank=2 shape=[16, 1024] encoding=f32 (0) member=0 offset=1283657888 bytes=65536
+  |   "blk.0.attn_rel_clip.weight" rank=2 shape=[16, 24] encoding=f32 (0) member=0 offset=1283723424 bytes=1536
+  |   "blk.0.attn_sink_proj.weight" rank=2 shape=[2304, 24] encoding=bf16 (30) member=0 offset=1283724960 bytes=110592
+  |   "blk.0.attn_v.weight" rank=2 shape=[2304, 1024] encoding=q8_0 (8) member=0 offset=1283835552 bytes=2506752
+  |   "blk.0.attn_v_conv.weight" rank=2 shape=[4, 1024] encoding=f32 (0) member=0 offset=1286342304 bytes=16384
+  |   "blk.0.exp_probs_b.bias" rank=1 shape=[128] encoding=f32 (0) member=0 offset=1286358688 bytes=512
 
   --- GGUF metadata (architecture & tokenizer keys) ---
-  | _gguf.kv_count = 60
+  | _gguf.kv_count = 66
   | _gguf.tensor_count = 704
   | _gguf.version = 3
   | general.architecture = inkling2_loop
-  | general.file_type = 15
-  | general.name = Inkling 2 Mini Uncensored
+  | general.file_type = 26
+  | general.name = Inkling-2-Mini-Unbound-Uncensored-v3.1-GSQ-RCO-IQ3_S
   | general.quantization_version = 2
   | inkling2_loop.activation.situ_beta = 4.0
   | inkling2_loop.activation.situ_linear_beta = 25.0
