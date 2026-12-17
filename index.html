@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>loom-port v0.2.0</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 46rem; margin: 0 auto; padding: clamp(1.5rem, 6vw, 4rem); }
+    .logo { display: block; width: 3rem; height: 3rem; }
+    h1 { margin: 1rem 0 0.5rem; line-height: 1.15; }
+    .banner { display: block; width: 100%; margin: 1.5rem 0; }
+    nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <img class="logo" src="assets/logo.svg" alt="Loom Port logo">
+    <h1>loom-port v0.2.0</h1>
+    <p>Loom Port exports local GGUF checkpoints to Loom bytecode and serving packages.
+      Install the Linux wheel with <code>pip install loom-port</code> once v0.2.0 is published.
+      The previous Python release remains available with <code>pip install loom-port==0.1.0</code>.</p>
+    <pre>loom-port --version
+loom-model-inspect --version
+loom-model-inspect --gguf=model.gguf
+loom-port model.gguf --platform=auto --output=model.loombc</pre>
+    <img class="banner" src="assets/loom-port.png" alt="Loom Port banner">
+    <nav aria-label="Project links">
+      <a href="https://github.com/loom-fun/loom-port">GitHub repository</a>
+      <a href="https://github.com/loom-fun/loom-port/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/loom-fun/loom-port/tree/v0.1.0">v0.1.0 tag</a>
+    </nav>
+  </main>
+</body>
+</html>
