@@ -7,12 +7,10 @@ function createNavbar() {
       <div class="nav-inner">
         <a class="wordmark" href="index.html" aria-label="loom-port report"><img src="assets/logo.svg" alt="">loom-port</a>
         <nav class="nav-links">
-          ${link('#how', 'How it works')}
           ${link('#models', 'Models')}
           ${link('#speedup', 'Speedup')}
           ${link('#coverage', 'Coverage')}
           ${link('#time', 'Conversion time')}
-          ${link('#limitations', 'Limitations')}
         </nav>
         <div class="nav-ext">
           <a href="https://github.com/loom-fun/loom-port" target="_blank" rel="noopener">loom-port ↗</a>

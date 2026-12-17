@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/styles.css?v=16">
   <script src="assets/report-data.js?v=7"></script>
-  <script src="assets/navbar.js?v=7"></script>
+  <script src="assets/navbar.js?v=8"></script>
   <script src="assets/footer.js?v=4"></script>
 </head>
 <body data-page="report">
@@ -54,72 +54,10 @@
       </div>
     </section>
 
-    <section class="sec" id="how">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-idx"><b>01</b> / how it works</div>
-          <div>
-            <h2>How it works.</h2>
-          </div>
-        </div>
-        <div class="how">
-          <div>
-            <h3>Reliable generation</h3>
-            <svg class="dg" viewBox="0 0 460 190" role="img" aria-label="The GGUF header is broken into requirement units, each checked against the maintained Loom programs, then the package is generated">
-              <defs><marker id="dgA1" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="ah" d="M0,0 L8,4 L0,8 z"/></marker></defs>
-              <rect x="8" y="70" width="80" height="50"/><text class="t" x="48" y="92" text-anchor="middle">GGUF</text><text x="48" y="108" text-anchor="middle">header</text>
-              <path d="M88,95 L116,33" marker-end="url(#dgA1)"/><path d="M88,95 L116,73" marker-end="url(#dgA1)"/><path d="M88,95 L116,113" marker-end="url(#dgA1)"/><path d="M88,95 L116,153" marker-end="url(#dgA1)"/>
-              <rect x="118" y="20" width="124" height="26"/><text x="180" y="37" text-anchor="middle">arch</text>
-              <rect x="118" y="60" width="124" height="26"/><text x="180" y="77" text-anchor="middle">tensor roles</text>
-              <rect x="118" y="100" width="124" height="26"/><text x="180" y="117" text-anchor="middle">weight fmt·shape</text>
-              <rect x="118" y="140" width="124" height="26"/><text x="180" y="157" text-anchor="middle">metadata keys</text>
-              <text class="okc" x="256" y="37" text-anchor="middle">✓</text><text class="okc" x="256" y="77" text-anchor="middle">✓</text><text class="okc" x="256" y="117" text-anchor="middle">✓</text><text class="okc" x="256" y="157" text-anchor="middle">✓</text>
-              <rect class="ref" x="270" y="14" width="80" height="158"/><text class="t" x="310" y="84" text-anchor="middle">maintained</text><text class="t" x="310" y="99" text-anchor="middle">programs</text><text class="s" x="310" y="116" text-anchor="middle">validated</text><text class="s" x="310" y="129" text-anchor="middle">on hardware</text>
-              <path d="M350,95 L366,95" marker-end="url(#dgA1)"/>
-              <rect class="ok" x="368" y="70" width="84" height="50"/><text class="t" x="410" y="92" text-anchor="middle">Loom</text><text x="410" y="108" text-anchor="middle">package</text>
-              <text class="s" x="410" y="138" text-anchor="middle">seconds · no LLM</text>
-            </svg>
-            <p>loom-port keeps a set of maintained Loom programs for the architectures it supports (dense, routed MoE, latent-attention and recurrent decoders), each validated on real hardware. To convert a model, it breaks the GGUF into requirement units: the architecture, each tensor role, each weight's format and shape, and the structural metadata keys (sliding window, softcap, ssm.*, ...). If every unit is covered, it derives the model's configuration from the GGUF and links the maintained programs into a package, in seconds and with no LLM. The weights stay in the GGUF.</p>
-          </div>
-          <div>
-            <h3>Re-Specialization</h3>
-            <svg class="dg" viewBox="0 0 460 190" role="img" aria-label="A unit that differs only in sizes or settings is re-specialized; a new unit stops the conversion">
-              <defs><marker id="dgA2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="ah" d="M0,0 L8,4 L0,8 z"/></marker></defs>
-              <rect x="8" y="70" width="120" height="50"/><text class="t" x="68" y="92" text-anchor="middle">Q4_K</text><text x="68" y="108" text-anchor="middle">2048 × 11008</text>
-              <text class="s" x="68" y="140" text-anchor="middle">validated:</text><text class="s" x="68" y="153" text-anchor="middle">3584 × 18944</text>
-              <path d="M128,95 L160,95 L160,45 L260,45" marker-end="url(#dgA2)"/>
-              <path d="M160,95 L160,145 L260,145" marker-end="url(#dgA2)"/>
-              <text class="s" x="211" y="38" text-anchor="middle">sizes / settings</text>
-              <text class="s" x="211" y="138" text-anchor="middle">unit is new</text>
-              <rect class="ok" x="262" y="20" width="190" height="50"/><text class="t okc" x="357" y="41" text-anchor="middle">re-specialize</text><text class="s" x="357" y="58" text-anchor="middle">validated kernel/settings</text>
-              <rect class="bad" x="262" y="120" width="190" height="50"/><text class="t badc" x="357" y="141" text-anchor="middle">stop</text><text class="s" x="357" y="158" text-anchor="middle">new arch, role, key, format</text>
-            </svg>
-            <p>When a unit differs only in its sizes or settings (for example, a Q4_K weight of 2048 × 11008 when the validated Q4_K weights are 3584 × 18944, or a 2048-token sliding window when the validated models use 1024 and 4096), we re-specialize the validated kernel/settings. We stop when a unit is new, meaning an architecture, tensor role, metadata key or weight format that no maintained program covers.</p>
-          </div>
-          <div>
-            <h3>Feedback Loop</h3>
-            <svg class="dg" viewBox="0 0 460 190" role="img" aria-label="The top Hugging Face GGUFs are re-exported nightly, changed packages benchmarked, refusals listed and fixed in the converter">
-              <defs><marker id="dgA3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="ah" d="M0,0 L8,4 L0,8 z"/></marker></defs>
-              <rect x="8" y="20" width="180" height="46"/><text class="t" x="98" y="40" text-anchor="middle">top 500 GGUFs</text><text class="s" x="98" y="56" text-anchor="middle">re-exported nightly</text>
-              <rect x="272" y="20" width="180" height="46"/><text class="t" x="362" y="40" text-anchor="middle">changed packages</text><text class="s" x="362" y="56" text-anchor="middle">auto-benchmarked</text>
-              <rect x="272" y="124" width="180" height="46"/><text class="t" x="362" y="144" text-anchor="middle">coverage check</text><text class="s" x="362" y="160" text-anchor="middle">refusals and slow paths</text>
-              <rect class="ok" x="8" y="124" width="180" height="46"/><text class="t" x="98" y="144" text-anchor="middle">PR → converter</text><text class="s" x="98" y="160" text-anchor="middle">gaps fixed</text>
-              <path d="M188,43 L270,43" marker-end="url(#dgA3)"/>
-              <path d="M362,66 L362,122" marker-end="url(#dgA3)"/>
-              <path d="M272,147 L190,147" marker-end="url(#dgA3)"/>
-              <path d="M98,124 L98,68" marker-end="url(#dgA3)"/>
-              <text class="s" x="230" y="99" text-anchor="middle">continuous</text>
-            </svg>
-            <p>After every nightly build, draft-sync re-exports the 500 most-downloaded LLM GGUFs on Hugging Face and publishes the ones whose programs changed to loom-draft. DevLab then benchmarks every new or changed package against llama.cpp ROCm. The models loom-port refuses, and why, are listed below; those gaps become the next changes to the converter.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
     <section class="sec" id="models">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>02</b> / models</div>
+          <div class="sec-idx"><b>01</b> / models</div>
           <div>
             <h2>Explore the converted models.</h2>
             <p>The whole point of such a converter is to allow users to convert their own models. That said, we still decided to upload some of the ones we converted to <a href="https://huggingface.co/loom-draft" target="_blank" rel="noopener">Hugging Face</a> as a way to demonstrate the capabilities. Below are the ones with a Strix Halo measurement, sorted by speedup over llama.cpp ROCm. Click one to open it on Hugging Face.</p>
@@ -132,7 +70,7 @@
     <section class="sec" id="speedup">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>03</b> / speedup</div>
+          <div class="sec-idx"><b>02</b> / speedup</div>
           <div>
             <h2 id="speedHead">Speed against llama.cpp.</h2>
             <p>Every converted model above that has a Strix Halo measurement, on prompt processing (pp) and decode separately. One dot per model for each workload, on a log scale centred on parity with llama.cpp ROCm on the same weights. The bold tick and the right-hand column are the average: the geometric mean over the models.</p>
@@ -145,7 +83,7 @@
     <section class="sec" id="coverage">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>04</b> / coverage</div>
+          <div class="sec-idx"><b>03</b> / coverage</div>
           <div>
             <h2>How much of the top 500 converts with no LLM.</h2>
             <p id="covLede">The target set is the 500 most-downloaded LLM GGUF repositories on Hugging Face that draft-sync can fetch, with audio, diffusion, embedding and other non-LLM repositories left out. A model is ported when <code>loom-port</code> exports it with a validated tokenizer and its card renders. It isn't proven on a GPU until DevLab runs it.</p>
@@ -158,38 +96,13 @@
     <section class="sec" id="time">
       <div class="wrap">
         <div class="sec-head">
-          <div class="sec-idx"><b>05</b> / conversion time</div>
+          <div class="sec-idx"><b>04</b> / conversion time</div>
           <div>
             <h2>Seconds per model.</h2>
             <p>draft-sync exports the target set one model at a time on a GitHub-hosted runner. An export builds the package from the GGUF without copying its weights, and no GPU is used.</p>
           </div>
         </div>
         <div id="timeBody"></div>
-      </div>
-    </section>
-
-    <section class="sec" id="limitations">
-      <div class="wrap">
-        <div class="sec-head">
-          <div class="sec-idx"><b>06</b> / limitations</div>
-          <div>
-            <h2>Limitations.</h2>
-          </div>
-        </div>
-        <div class="ix-facts">
-          <div>
-            <h3>one quantization per model</h3>
-            <p>draft-sync converts one GGUF per repository, preferring Q4_K_XL, then Q4_K_M, then Q8_0 and other quantizations. We still need to measure how each model's other quantizations compare.</p>
-          </div>
-          <div>
-            <h3>one platform: Ryzen AI Halo</h3>
-            <p>Packages are published for gfx1151 and measured on Ryzen AI Halo (Strix Halo). We still need to see how the approach extends to other hardware architectures.</p>
-          </div>
-          <div>
-            <h3>accuracy: speed only</h3>
-            <p>This page measures speed. We still need accuracy tests, such as perplexity and task benchmarks, and checks at long context.</p>
-          </div>
-        </div>
       </div>
     </section>
   </main>
