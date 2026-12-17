@@ -1,7 +1,10 @@
-// Renders the report page from window.REPORT_DATA (docs/assets/report-data.js, written by docs/build_data.py).
+// Renders the report page from window.REPORT_DATA (assets/report-data.js on the gh-pages branch, written by
+// docs/build_data.py in report.yml).
 
 (() => {
   const D = window.REPORT_DATA || {};
+  // Avatar paths in the data are relative to the site that holds it, not to this page.
+  const SITE = new URL('..', new URL(document.getElementById('report-data')?.src || 'assets/', location.href));
   const REASONS = [
     ['arch', 'New architecture', 'Add the architecture to the converter'],
     ['feature', 'New feature in a known architecture', 'Extend the architecture (pooling, RoPE scaling, routing, tensor layout, ...)'],
@@ -70,7 +73,7 @@
       const org = (m.checkpoint || '').split('/')[0];
       if (!org || !(org in AVATARS)) return '<span class="av av-na"></span>';
       return AVATARS[org]
-        ? `<img class="av" src="${esc(AVATARS[org])}" alt="" title="${esc(org)}" loading="lazy" referrerpolicy="no-referrer">`
+        ? `<img class="av" src="${esc(new URL(AVATARS[org], SITE).href)}" alt="" title="${esc(org)}" loading="lazy" referrerpolicy="no-referrer">`
         : `<span class="av av-na" title="${esc(org)}">${esc(org.charAt(0).toUpperCase())}</span>`;
     };
     $('modelsBody').innerHTML = `<label class="board-search"><span>&gt;</span><input type="search" id="mxQ" placeholder="search ${models.length} models, e.g. qwen, gemma, 8b" autocomplete="off" spellcheck="false"><span class="bs-count" id="mxCount"></span></label>`
